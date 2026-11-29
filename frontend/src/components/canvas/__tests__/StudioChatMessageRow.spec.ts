@@ -74,6 +74,22 @@ describe('studio chat rendering', () => {
     wrapper.unmount()
   })
 
+  it('opens the live reasoning and collapses it when the answer starts', async () => {
+    const message = reactive<StudioChatMessage>({ id: 'reply', role: 'assistant', status: 'streaming', content: '' })
+    const wrapper = row(message)
+    expect(wrapper.find('details').exists()).toBe(false)
+    message.reasoning = '<img src=x onerror="boom">'
+    await nextTick()
+    expect(wrapper.get('details').attributes()).toHaveProperty('open')
+    expect(wrapper.get('.chat-reasoning-text').text()).toBe(message.reasoning)
+    expect(wrapper.find('img').exists()).toBe(false)
+    message.content = '回答'
+    await nextTick()
+    expect(wrapper.get('details').attributes()).not.toHaveProperty('open')
+    expect(wrapper.get('.chat-live-text').text()).toBe('回答')
+    wrapper.unmount()
+  })
+
   it('updates elapsed time during silence and clears the timer on the first text', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-11-25T10:00:00Z'))

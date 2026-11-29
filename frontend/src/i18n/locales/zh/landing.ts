@@ -35,6 +35,7 @@ export default {
     "you": "你",
     "assistant": "助手",
     "thinking": "正在等待回复…",
+    "reasoning": "思考过程",
     "waitingElapsed": "已等待 {seconds} 秒",
     "stopped": "回复已停止，已保留现有内容。",
     "requestFailed": "回复失败，请检查密钥或稍后重试。",

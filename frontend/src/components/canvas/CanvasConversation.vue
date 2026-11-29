@@ -158,6 +158,7 @@ function scrollToBottom() { if (scroller.value) scroller.value.scrollTop = scrol
 watch(() => [chatActiveId.value, activeChat.value?.messages.length], async () => { await nextTick(); scrollToBottom() }, { flush: 'post', immediate: true })
 watch([
   () => activeChat.value?.messages.at(-1)?.content,
+  () => activeChat.value?.messages.at(-1)?.reasoning,
   () => activeChat.value?.messages.at(-1)?.status
 ], async () => {
   if (atBottom.value) { await nextTick(); scrollToBottom() }

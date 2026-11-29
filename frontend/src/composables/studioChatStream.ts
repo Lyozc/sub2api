@@ -11,6 +11,23 @@ function messageText(message?: { content?: unknown; refusal?: unknown }): string
   return textContent(message?.content) || textContent(message?.refusal)
 }
 
+function reasoningText(message?: {
+  reasoning_content?: unknown
+  reasoning?: unknown
+  thinking?: unknown
+  reasoning_details?: unknown
+}): string {
+  const text = [message?.reasoning_content, message?.reasoning, message?.thinking]
+    .find((value): value is string => typeof value === 'string' && value.length > 0)
+  if (text) return text
+  if (!Array.isArray(message?.reasoning_details)) return ''
+  return message.reasoning_details.map(part => {
+    if (part?.type === 'reasoning.summary' && typeof part.summary === 'string') return part.summary
+    if (part?.type === 'reasoning.text' && typeof part.text === 'string') return part.text
+    return ''
+  }).join('')
+}
+
 // Older gateway versions return only this message, including in saved chats.
 export const studioChatHTTP2ErrorMessage = 'Upstream HTTP/2 stream failed'
 
@@ -24,7 +41,8 @@ export async function readStudioChatResponse(
   response: Response,
   append: (text: string) => void,
   signal: AbortSignal,
-  onActivity?: (modelProgress: boolean) => void
+  onActivity?: (modelProgress: boolean) => void,
+  appendReasoning?: (text: string) => void
 ): Promise<string | undefined> {
   if (!response.ok) {
     const body = await response.json().catch(() => null)
@@ -36,12 +54,15 @@ export async function readStudioChatResponse(
     const choice = body.choices?.[0]
     const text = messageText(choice?.message)
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
+    const reasoning = reasoningText(choice?.message)
+    if (reasoning) appendReasoning?.(reasoning)
     if (text) append(text)
     return choice?.finish_reason
   }
   if (!response.body) throw new Error('Empty response stream')
   const reader = response.body.getReader(), decoder = new TextDecoder()
   let pending = '', data: string[] = [], finished = false, terminal = false, hasText = false
+  let hasReasoning = false
   let finishReason: string | undefined
   let drainTimer: number | undefined
   const abort = () => { void reader.cancel().catch(() => {}) }
@@ -54,14 +75,18 @@ export async function readStudioChatResponse(
     if (body.error) throw new Error(errorText(body))
     const choice = body.choices?.[0]
     const delta = choice?.delta
+    const reasoning = reasoningText(delta) || (!hasReasoning ? reasoningText(choice?.message) : '')
+    if (reasoning) {
+      appendReasoning?.(reasoning)
+      hasReasoning = true
+    }
     const text = messageText(delta) || (!hasText ? messageText(choice?.message) : '')
     if (text) {
       append(text)
       hasText = true
     }
-    // Reasoning can precede the visible answer by minutes. Count its arrival
-    // as model progress without surfacing or persisting the reasoning itself.
-    if (text || delta?.reasoning_content || delta?.reasoning || delta?.reasoning_details?.length) onActivity?.(true)
+    // Even opaque reasoning blocks indicate that the model is making progress.
+    if (text || reasoning || delta?.reasoning_details?.length) onActivity?.(true)
     if (choice?.finish_reason && !finished) {
       finished = true
       finishReason = choice.finish_reason

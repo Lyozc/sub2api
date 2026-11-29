@@ -68,6 +68,20 @@ describe('chat response parsing', () => {
       expect(append.mock.calls).toEqual([['完整答案']])
     }
   })
+  it('reads public reasoning separately from the answer in both response formats', async () => {
+    const seed = (choice: object) => `data: ${JSON.stringify({ choices: [choice] })}\n\n`
+    const fallback = { message: { content: 'Answer', reasoning_content: '思考摘要' } }
+    const chunks = seed({ delta: { reasoning: '思考' } }) + seed({ delta: { reasoning_details: [
+      { type: 'reasoning.summary', summary: '摘要' },
+      { type: 'reasoning.encrypted', data: 'opaque', text: 'opaque' }
+    ] } }) + seed(fallback) + 'data: [DONE]\n\n'
+    for (const response of [stream(chunks), Response.json({ choices: [fallback] })]) {
+      const answer = vi.fn(), reasoning = vi.fn()
+      await readStudioChatResponse(response, answer, new AbortController().signal, undefined, reasoning)
+      expect(reasoning.mock.calls.flat().join('')).toBe('思考摘要')
+      expect(answer.mock.calls).toEqual([['Answer']])
+    }
+  })
   it('finishes a completed choice even when the provider keeps its connection open', async () => {
     vi.useFakeTimers()
     const upstream = openChatStream()
@@ -241,10 +255,11 @@ describe('studio chat workflow', () => {
     // Longer than both timeout windows in total, but reasoning is progressing.
     for (let i = 0; i < 5; i++) {
       await vi.advanceTimersByTimeAsync(4 * minute)
-      upstream.write('data: {"choices":[{"delta":{"reasoning_content":"private"}}]}\n\n')
+      upstream.write('data: {"choices":[{"delta":{"reasoning_content":"upstream reasoning "}}]}\n\n')
       await vi.advanceTimersByTimeAsync(1)
     }
-    expect(reply).toMatchObject({ content: '', status: 'streaming' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(reply).toMatchObject({ content: '', reasoning: 'upstream reasoning '.repeat(5), status: 'streaming' })
     upstream.write(delta('第一'))
     await vi.advanceTimersByTimeAsync(1)
     expect(reply.content).toBe('第一')
@@ -255,7 +270,7 @@ describe('studio chat workflow', () => {
     await sending
     expect(reply).toMatchObject({ content: '第一段文字', status: 'done' })
     expect(engine.chatBusy.value).toBe(false)
-    expect(JSON.stringify(await loadStudioChatHistory('user-1', () => true))).not.toContain('private')
+    expect(JSON.stringify(await loadStudioChatHistory('user-1', () => true))).not.toContain('upstream reasoning')
   })
   it('releases a stalled run and keeps partial text even if heartbeats continue', async () => {
     const engine = await import('../useStudioChat')

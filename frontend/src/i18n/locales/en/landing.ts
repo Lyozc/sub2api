@@ -35,6 +35,7 @@ export default {
     "you": "You",
     "assistant": "Assistant",
     "thinking": "Waiting for a reply…",
+    "reasoning": "Reasoning",
     "waitingElapsed": "{seconds}s elapsed",
     "stopped": "Reply stopped. Existing text has been kept.",
     "requestFailed": "Reply failed. Check your key or try again later.",

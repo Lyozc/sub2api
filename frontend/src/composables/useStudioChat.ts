@@ -278,20 +278,25 @@ export async function sendChat(retry = false) {
   const conversationId = conversation.id
   let watchdog: ReturnType<typeof watchChatActivity> | undefined
   let clientRequestId: string | undefined
-  let pendingText = ''
+  const pending = { content: '', reasoning: '' }
   let textTimer: number | undefined
   function flushText() {
     window.clearTimeout(textTimer)
     textTimer = undefined
-    if (pendingText && state.current() && !removed.has(conversationId)) responseMessage.content += pendingText
-    pendingText = ''
+    if (state.current() && !removed.has(conversationId)) {
+      if (pending.content) responseMessage.content += pending.content
+      if (pending.reasoning) responseMessage.reasoning = (responseMessage.reasoning || '') + pending.reasoning
+    }
+    pending.content = ''
+    pending.reasoning = ''
   }
-  function appendText(text: string) {
+  function appendText(field: keyof typeof pending, text: string) {
     if (requestController.signal.aborted || !state.current() || removed.has(conversationId)) return
-    const remaining = 200000 - responseMessage.content.length - pendingText.length
-    pendingText += text.slice(0, remaining)
-    if (text.length > remaining) throw new Error(t('studioChat.replyTooLong'))
-    if (!responseMessage.content) flushText()
+    const remaining = 200000 - (responseMessage[field]?.length || 0) - pending[field].length
+    pending[field] += text.slice(0, remaining)
+    if (field === 'content' && text.length > remaining) throw new Error(t('studioChat.replyTooLong'))
+    if (!pending[field]) return
+    if (!responseMessage[field]) flushText()
     else if (textTimer === undefined) textTimer = window.setTimeout(flushText, 50)
   }
   try {
@@ -307,7 +312,10 @@ export async function sendChat(retry = false) {
     watchdog.activity(false)
     const trace = response.headers.get('X-Client-Request-ID')
     if (trace && /^[a-zA-Z0-9._-]{1,64}$/.test(trace)) clientRequestId = trace
-    const finishReason = await readStudioChatResponse(response, appendText, requestController.signal, watchdog.activity)
+    const finishReason = await readStudioChatResponse(
+      response, text => appendText('content', text), requestController.signal, watchdog.activity,
+      text => appendText('reasoning', text)
+    )
     flushText()
     if (state.current() && !removed.has(conversation.id)) {
       if (finishReason === 'length') throw new Error(t('studioChat.outputLimit'))

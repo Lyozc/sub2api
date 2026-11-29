@@ -6,10 +6,18 @@
       <span v-if="streaming" class="chat-stream-dot" :aria-label="t('studioChat.replying')"></span>
     </div>
 
+    <details v-if="assistant && message.reasoning" class="chat-reasoning" :open="waiting">
+      <summary>
+        {{ t('studioChat.reasoning') }}
+        <span v-if="waiting" role="timer" aria-live="off">{{ t('studioChat.waitingElapsed', { seconds: elapsedSeconds }) }}</span>
+      </summary>
+      <div ref="reasoningBody" class="chat-reasoning-text" tabindex="0" aria-live="off">{{ message.reasoning }}</div>
+    </details>
+
     <div v-if="assistant && message.content && streaming" class="chat-markdown chat-live-text">{{ message.content }}</div>
     <div v-else-if="assistant && message.content" v-show="!previewVisible" class="chat-markdown" v-html="markdown"></div>
     <p v-else-if="message.content" class="chat-user-text">{{ message.content }}</p>
-    <p v-else-if="waiting" class="studio-note">
+    <p v-else-if="waiting && !message.reasoning" class="studio-note">
       {{ t('studioChat.thinking') }}
       <span role="timer" aria-live="off">{{ t('studioChat.waitingElapsed', { seconds: elapsedSeconds }) }}</span>
     </p>
@@ -70,7 +78,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
@@ -112,6 +120,13 @@ watch(waiting, (isWaiting, _, onCleanup) => {
   const timer = window.setInterval(update, 1000)
   onCleanup(() => window.clearInterval(timer))
 }, { immediate: true })
+const reasoningBody = ref<HTMLElement>()
+watch(() => props.message.reasoning, async () => {
+  const element = reasoningBody.value
+  if (!waiting.value || (element && element.scrollHeight - element.scrollTop - element.clientHeight > 24)) return
+  await nextTick()
+  if (waiting.value && reasoningBody.value) reasoningBody.value.scrollTop = reasoningBody.value.scrollHeight
+})
 
 // Rich formatting can traverse the entire reply. The template reads these
 // computed values only for settled messages, and creates srcdoc on demand.
@@ -141,6 +156,10 @@ function replayPreview() { previewRun.value++ }
 .chat-message-note { color: var(--st-muted); }
 .chat-message-error { color: var(--st-danger); }
 .chat-stream-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--st-accent); animation: pulse 1s infinite; }
+.chat-reasoning { margin-bottom: 10px; border: 1px solid var(--st-border); border-radius: 12px; background: var(--st-surface); color: var(--st-text-soft); font-size: 13px; }
+.chat-reasoning summary { padding: 8px 12px; cursor: pointer; }
+.chat-reasoning summary span { margin-inline-start: 6px; color: var(--st-muted); font-size: 11px; }
+.chat-reasoning-text { max-height: 14rem; overflow: auto; padding: 0 12px 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 .chat-markdown { font-size: 14px; line-height: 1.85; color: var(--st-text); overflow-wrap: anywhere; }
 .chat-markdown :deep(p), .chat-markdown :deep(ul), .chat-markdown :deep(ol), .chat-markdown :deep(blockquote) { margin: 0 0 12px; }
 .chat-markdown :deep(ul), .chat-markdown :deep(ol) { padding-left: 22px; list-style: revert; }

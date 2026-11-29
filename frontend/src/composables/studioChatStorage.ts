@@ -5,6 +5,7 @@ export interface StudioChatMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
+  reasoning?: string
   status: 'done' | 'streaming' | 'stopped' | 'failed'
   model?: string
   startedAt?: number
@@ -58,8 +59,8 @@ export async function loadStudioChatHistory(owner: string, current: () => boolea
 
 /** Compare and write one conversation atomically. Tombstones prevent revival. */
 export async function saveStudioChatConversation(owner: string, conversation: StudioChatConversation, current: () => boolean, deleted = false): Promise<number> {
-  // Use plain structured data, not Vue proxies. API keys are never part of this type.
-  const value = JSON.parse(JSON.stringify(conversation)) as StudioChatConversation
+  // Store plain data without the transient reasoning shown in the current session.
+  const value = JSON.parse(JSON.stringify(conversation, (key, value) => key === 'reasoning' ? undefined : value)) as StudioChatConversation
   const db = await open(owner)
   try {
     if (!current()) throw new StudioSessionChangedError()
