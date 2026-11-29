@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,12 @@ import (
 type KlingEndpoint string
 
 type klingSubmissionKeyContext struct{}
+type klingCallerContext struct{}
+
+// The handler derives the caller from the authenticated group, key and user.
+func WithKlingCaller(ctx context.Context, caller string) context.Context {
+	return context.WithValue(ctx, klingCallerContext{}, caller)
+}
 
 // WithKlingSubmissionKey carries the gateway-scoped key to the local relay.
 // It intentionally keeps the compatible synchronous acknowledgement protocol.
@@ -29,6 +36,13 @@ func WithKlingSubmissionKey(ctx context.Context, key string) context.Context {
 }
 
 const (
+	KlingEndpointImage4Generation     KlingEndpoint = "kling4_image_generation"
+	KlingEndpointFlashText            KlingEndpoint = "flash_text"
+	KlingEndpointFlashImage           KlingEndpoint = "flash_image"
+	KlingEndpointFlashOmni            KlingEndpoint = "flash_omni"
+	KlingEndpointMotion               KlingEndpoint = "motion_control"
+	KlingEndpointQueryMotion          KlingEndpoint = "query_motion"
+	KlingEndpointElements             KlingEndpoint = "elements"
 	KlingEndpointText2Video           KlingEndpoint = "text2video"
 	KlingEndpointImage2Video          KlingEndpoint = "image2video"
 	KlingEndpointImagesGeneration     KlingEndpoint = "images_generation"
@@ -48,7 +62,7 @@ const KlingEndpointImagesGenerations = KlingEndpointImagesGeneration
 func DefaultKlingModelIDs() []string {
 	// Matches what kling-multi actually accepts: legacy 1.x-2.1 versions were
 	// dropped by the web upstream and kling-v2-5 was never a valid model_name.
-	return []string{"kling-v4", "kling-v4-flash", "kling-v3-omni", "kling-v3", "kling-v2-6", "kolors"}
+	return []string{"kling-v4", "kling-v4-flash", "kling-v3-omni", "kling-v3", "kling-v2-6", "kolors", "kling-image-v4_0"}
 }
 
 // NormalizeKlingStatus keeps the upstream distinction between traditional
@@ -71,6 +85,7 @@ func NormalizeKlingStatus(status string) string {
 // KlingTaskResult is the normalized subset used for scheduling and billing.
 type KlingTaskResult struct {
 	TaskID          string
+	RawTask         json.RawMessage // Original item from a 4.0 lookup, including all outputs.
 	Status          string
 	Message         string
 	URL             string
@@ -140,6 +155,7 @@ func ParseKlingTaskResult(body []byte, endpoint KlingEndpoint) KlingTaskResult {
 		if data.IsArray() {
 			data = data.Get("0")
 		}
+		out.RawTask = json.RawMessage(data.Raw)
 		out.TaskID = strings.TrimSpace(data.Get("id").String())
 		out.Status = NormalizeKlingStatus(data.Get("status").String())
 		out.Message = strings.TrimSpace(data.Get("message").String())
@@ -173,20 +189,37 @@ func ParseKlingTaskResult(body []byte, endpoint KlingEndpoint) KlingTaskResult {
 func klingPath(endpoint KlingEndpoint, taskID string) string {
 	taskID = strings.TrimSpace(taskID)
 	switch endpoint {
+	case KlingEndpointMotion:
+		return "/v1/videos/motion-control"
+	case KlingEndpointQueryMotion:
+		return "/v1/videos/motion-control/" + url.PathEscape(taskID)
+	case KlingEndpointElements:
+		if taskID != "" {
+			return "/v1/elements/" + url.PathEscape(taskID)
+		}
+		return "/v1/elements"
 	case KlingEndpointText2Video, KlingEndpointQueryVideo:
 		if endpoint == KlingEndpointQueryVideo {
-			return "/v1/videos/text2video/" + taskID
+			return "/v1/videos/text2video/" + url.PathEscape(taskID)
 		}
 		return "/v1/videos/text2video"
 	case KlingEndpointImage2Video, KlingEndpointQueryImage:
 		if endpoint == KlingEndpointQueryImage {
-			return "/v1/videos/image2video/" + taskID
+			return "/v1/videos/image2video/" + url.PathEscape(taskID)
 		}
 		return "/v1/videos/image2video"
 	case KlingEndpointImagesGeneration:
 		return "/v1/images/generations"
 	case KlingEndpointQueryImageGeneration:
-		return "/v1/images/generations/" + taskID
+		return "/v1/images/generations/" + url.PathEscape(taskID)
+	case KlingEndpointImage4Generation:
+		return "/image-generation/kling-4.0"
+	case KlingEndpointFlashText:
+		return "/text-to-video/kling-4.0-flash"
+	case KlingEndpointFlashImage:
+		return "/image-to-video/kling-4.0-flash"
+	case KlingEndpointFlashOmni:
+		return "/omni-video/kling-4.0-flash"
 	case KlingEndpointKling4Text:
 		return "/text-to-video/kling-4.0"
 	case KlingEndpointKling4Image:
@@ -194,14 +227,14 @@ func klingPath(endpoint KlingEndpoint, taskID string) string {
 	case KlingEndpointKling4Omni:
 		return "/omni-video/kling-4.0"
 	case KlingEndpointQueryKling4:
-		return "/tasks?task_ids=" + taskID
+		return "/tasks?task_ids=" + url.QueryEscape(taskID)
 	default:
 		return ""
 	}
 }
 
 func klingIsQuery(endpoint KlingEndpoint) bool {
-	return endpoint == KlingEndpointQueryVideo || endpoint == KlingEndpointQueryImage || endpoint == KlingEndpointQueryImageGeneration || endpoint == KlingEndpointQueryKling4
+	return endpoint == KlingEndpointQueryMotion || endpoint == KlingEndpointQueryVideo || endpoint == KlingEndpointQueryImage || endpoint == KlingEndpointQueryImageGeneration || endpoint == KlingEndpointQueryKling4
 }
 
 // ForwardKling forwards one request and writes the compatible upstream body to
@@ -228,7 +261,9 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 		return nil, errors.New("unsupported kling endpoint")
 	}
 	method := http.MethodPost
-	if klingIsQuery(endpoint) {
+	if endpoint == KlingEndpointElements && c != nil {
+		method = c.Request.Method
+	} else if klingIsQuery(endpoint) {
 		method = http.MethodGet
 	}
 	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, bytes.NewReader(body))
@@ -237,13 +272,20 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	if method == http.MethodPost {
+	if method == http.MethodPost || method == http.MethodPatch {
 		req.Header.Set("Content-Type", "application/json")
 		if key, ok := ctx.Value(klingSubmissionKeyContext{}).(string); ok && key != "" {
 			req.Header.Set("Idempotency-Key", key)
 		}
 	}
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
+	// Never propagate caller-selected headers or account overrides as a tenant identity.
+	req.Header.Del("X-Kling-Caller")
+	if caller, ok := ctx.Value(klingCallerContext{}).(string); ok && caller != "" {
+		req.Header.Set("X-Kling-Caller", caller)
+	} else if endpoint == KlingEndpointElements {
+		return nil, errors.New("Kling element caller is required")
+	}
 	var resp *http.Response
 	if s != nil && s.httpUpstream != nil {
 		proxyURL := ""
@@ -284,7 +326,7 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 		message := strings.TrimSpace(gjson.GetBytes(respBody, "message").String())
 		return nil, &KlingUpstreamError{Code: code, Message: message, StatusCode: KlingErrorHTTPStatus(code), Body: respBody}
 	}
-	if !klingIsQuery(endpoint) && strings.TrimSpace(gjson.GetBytes(respBody, "data.task_id").String()) == "" && strings.TrimSpace(gjson.GetBytes(respBody, "data.id").String()) == "" {
+	if endpoint != KlingEndpointElements && !klingIsQuery(endpoint) && strings.TrimSpace(gjson.GetBytes(respBody, "data.task_id").String()) == "" && strings.TrimSpace(gjson.GetBytes(respBody, "data.id").String()) == "" {
 		return nil, &KlingUpstreamError{Code: 1201, Message: "Kling response missing task id", StatusCode: http.StatusBadGateway, Body: respBody}
 	}
 	if c != nil {

@@ -119,6 +119,18 @@ func TestKlingStudioHandlerDispatchAndBilling(t *testing.T) {
 				}
 				require.Equal(t, http.StatusNotFound, denied.Code)
 			}
+			if model == "kling-4.0" {
+				batch, result := newContext("")
+				batch.Request = httptest.NewRequest(http.MethodGet, "/kling/v1/tasks?task_ids=task,task", nil)
+				h.KlingQuery(batch, service.KlingEndpointQueryKling4)
+				require.Equal(t, http.StatusOK, result.Code)
+				require.Equal(t, []string{"task", "task"}, []string{gjson.GetBytes(result.Body.Bytes(), "data.0.id").String(), gjson.GetBytes(result.Body.Bytes(), "data.1.id").String()})
+				denied, out := newContext("")
+				denied.Request = httptest.NewRequest(http.MethodGet, "/kling/v1/tasks?task_ids=task,other", nil)
+				h.KlingQuery(denied, service.KlingEndpointQueryKling4)
+				require.Equal(t, http.StatusNotFound, out.Code)
+				require.False(t, gjson.GetBytes(out.Body.Bytes(), "data").Exists())
+			}
 			// Composite lookups must resolve the provider from the owner's binding,
 			// including old text-to-video IDs that carry no Kling prefix.
 			composite, compositeResponse := newContext("")
@@ -133,7 +145,11 @@ func TestKlingStudioHandlerDispatchAndBilling(t *testing.T) {
 			h.KlingStudioGeneration(c)
 			require.Equal(t, http.StatusPaymentRequired, w.Code, w.Body.String())
 			require.Len(t, usage.logs, 1, "rejected submissions must not charge")
-			require.Equal(t, 5, calls)
+			expectedCalls := 5
+			if model == "kling-4.0" {
+				expectedCalls += 2
+			}
+			require.Equal(t, expectedCalls, calls)
 			slots.assertReleased(t)
 		})
 	}

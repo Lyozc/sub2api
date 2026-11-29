@@ -1,12 +1,17 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -18,6 +23,9 @@ import (
 // KlingModels exposes the stable model catalog accepted by kling-multi.
 func (h *OpenAIGatewayHandler) KlingModels(c *gin.Context) {
 	models := service.DefaultKlingModelIDs()
+	if key, ok := middleware.GetAPIKeyFromContext(c); ok && key != nil && key.Group != nil && key.Group.ModelAllowlistEnabled() {
+		models = key.Group.ModelAllowlist.FilterForListing(models)
+	}
 	data := make([]gin.H, 0, len(models))
 	for _, model := range models {
 		data = append(data, gin.H{"id": model, "object": "model", "owned_by": "kling"})
@@ -27,20 +35,31 @@ func (h *OpenAIGatewayHandler) KlingModels(c *gin.Context) {
 
 // KlingSubmit forwards a traditional or Kling 4.0 generation request.
 func (h *OpenAIGatewayHandler) KlingSubmit(c *gin.Context, endpoint service.KlingEndpoint) {
-	body, err := io.ReadAll(c.Request.Body)
-	if err != nil || !service.KlingRequestJSON(body) {
+	body, err := readKlingJSONObject(c.Request.Body)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": "request body must be valid JSON"}})
 		return
 	}
 	model := service.KlingRequestModel(body)
-	if model == "" {
-		switch endpoint {
-		case service.KlingEndpointImagesGeneration:
+	switch endpoint {
+	case service.KlingEndpointImage4Generation:
+		model = "kling-image-v4_0"
+	case service.KlingEndpointFlashText, service.KlingEndpointFlashImage, service.KlingEndpointFlashOmni:
+		model = "kling-v4-flash"
+	case service.KlingEndpointKling4Text, service.KlingEndpointKling4Image, service.KlingEndpointKling4Omni:
+		model = "kling-4.0"
+	case service.KlingEndpointMotion:
+		if model != "kling-v3" && model != "kling-v2-6" {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "motion control supports kling-v3 or kling-v2-6")
+			return
+		}
+	case service.KlingEndpointImagesGeneration:
+		if model == "" {
 			model = "kling-v3"
-		case service.KlingEndpointText2Video, service.KlingEndpointImage2Video:
+		}
+	default:
+		if model == "" {
 			model = "kling-v1"
-		default:
-			model = "kling-4.0"
 		}
 	}
 	h.handleKling(c, endpoint, "", body, model)
@@ -50,7 +69,12 @@ func (h *OpenAIGatewayHandler) KlingSubmit(c *gin.Context, endpoint service.Klin
 func (h *OpenAIGatewayHandler) KlingQuery(c *gin.Context, endpoint service.KlingEndpoint) {
 	taskID := strings.TrimSpace(c.Param("task_id"))
 	if taskID == "" {
-		taskID = strings.TrimSpace(strings.Split(c.Query("task_ids"), ",")[0])
+		ids := strings.Split(c.Query("task_ids"), ",")
+		if len(ids) > 1 && endpoint == service.KlingEndpointQueryKling4 {
+			h.klingBatchQuery(c, ids)
+			return
+		}
+		taskID = strings.TrimSpace(ids[0])
 	}
 	if taskID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": "task_id is required"}})
@@ -74,32 +98,47 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"type": "api_error", "message": "User context not found"}})
 		return
 	}
-	var err error
 	if apiKey.Group != nil && !service.GroupAllowsImageGeneration(apiKey.Group) {
 		h.errorResponse(c, http.StatusForbidden, "permission_error", service.ImageGenerationPermissionMessage())
 		return
 	}
-	referenceSeconds := 0
-	if !strings.HasPrefix(string(endpoint), "query") {
-		referenceSeconds, err = service.KlingReferenceDurationSeconds(c.Request.Context(), body)
+	ctx := klingCaller(c.Request.Context(), apiKey, subject.UserID)
+	isResource := endpoint == service.KlingEndpointElements
+	isCreation := !strings.HasPrefix(string(endpoint), "query") && !isResource
+	var elementRelay int64
+	if isResource || hasKlingElementRefs(body) {
+		var err error
+		elementRelay, err = h.gatewayService.SingleKlingElementRelay(ctx, apiKey.GroupID)
 		if err != nil {
-			h.errorResponse(c, http.StatusBadRequest, "invalid_reference_video", err.Error())
+			h.errorResponse(c, http.StatusServiceUnavailable, "kling_element_relay_unavailable", "Element library requires one configured Kling relay in this group")
 			return
 		}
 	}
-	var inflightDone func()
-	if !strings.HasPrefix(string(endpoint), "query") {
+	var usage service.KlingRequestUsage
+	if isCreation {
+		if apiKey.Group != nil && !apiKey.Group.ModelAllowlist.Allows(model) && !(model == "kling-4.0" && apiKey.Group.ModelAllowlist.Allows("kling-v4")) {
+			h.errorResponse(c, http.StatusNotFound, "model_not_allowed", "Requested Kling model is not available for this group")
+			return
+		}
+		var err error
+		usage, err = service.PrepareKlingUsage(ctx, endpoint, model, body)
+		if err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
+		if usage.ImageInputSize == "8K" && !h.gatewayService.Kling8KPriceConfigured(ctx, apiKey) {
+			h.errorResponse(c, http.StatusBadRequest, "kling_8k_price_required", "Configure an 8K image model price or the group's 4K+ image price before using 8K")
+			return
+		}
 		subscription, _ := middleware.GetSubscriptionFromContext(c)
 		kind := service.InflightEstimateVideo
-		units := 1
-		if endpoint == service.KlingEndpointImagesGeneration {
+		units := usage.VideoCount
+		if usage.ImageCount > 0 {
 			kind = service.InflightEstimateImage
-			units = 1
+			units = usage.ImageCount
 		}
-		inflightDone, err = reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, service.InflightEstimateRequest{
-			Model: service.KlingBillingModel(model, body), BodyBytes: len(body), Kind: kind, Units: units,
-			VideoResolution:      service.KlingRequestResolution(body),
-			VideoDurationSeconds: service.KlingRequestDurationSeconds(body) + referenceSeconds,
+		inflightDone, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, service.InflightEstimateRequest{
+			Model: usage.BillingModel, BodyBytes: len(body), Kind: kind, Units: units, VideoResolution: usage.VideoResolution, VideoDurationSeconds: usage.VideoSeconds,
 		})
 		if err != nil {
 			status, code, message, retryAfter := billingErrorDetails(err)
@@ -111,8 +150,11 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		}
 		defer inflightDone()
 	}
-	ctx := c.Request.Context()
-	selection, err := h.selectKlingAccount(ctx, apiKey, subject.UserID, taskID, model)
+	selectionID := taskID
+	if isResource {
+		selectionID = ""
+	}
+	selection, err := h.selectKlingAccount(ctx, apiKey, subject.UserID, selectionID, model)
 	if err != nil || selection == nil || selection.Account == nil {
 		if taskID != "" {
 			c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "Video request not found"}})
@@ -125,7 +167,11 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		defer selection.ReleaseFunc()
 	}
 	account := selection.Account
-	if !strings.HasPrefix(string(endpoint), "query") {
+	if elementRelay != 0 && account.ID != elementRelay {
+		h.errorResponse(c, http.StatusServiceUnavailable, "kling_element_relay_unavailable", "Element library relay is unavailable")
+		return
+	}
+	if isCreation || isResource && c.Request.Method == http.MethodPost {
 		if key := c.GetHeader("Idempotency-Key"); key != "" {
 			// Multiple gateway users may share one relay credential. Scope their
 			// caller-provided keys before crossing that credential boundary.
@@ -153,36 +199,28 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"type": "upstream_error", "message": forwardErr.Error()}})
 		return
 	}
-	if result == nil {
+	if result == nil || isResource {
 		return
 	}
-	if result.TaskID != "" && !strings.HasPrefix(string(endpoint), "query") {
+	if result.TaskID != "" && isCreation {
 		_ = h.gatewayService.BindGrokMediaVideoRequestAccount(ctx, apiKey.GroupID, result.TaskID, subject.UserID, apiKey.ID, account.ID)
 	}
 	// Kling charges an accepted generation request once. The submit response only
 	// contains a task id, so stamp the billable unit from the endpoint here.
-	if !strings.HasPrefix(string(endpoint), "query") {
-		switch endpoint {
-		case service.KlingEndpointImagesGeneration:
-			result.ImageCount = 1
-		default:
-			result.VideoCount = 1
-		}
+	if isCreation {
+		result.ImageCount = usage.ImageCount
+		result.VideoCount = usage.VideoCount
+		result.DurationSeconds = usage.VideoSeconds
+		h.recordKlingUsage(c, apiKey, subject, account, model, taskID, result, usage)
 	}
-	if !strings.HasPrefix(string(endpoint), "query") && (result.ImageCount > 0 || result.VideoCount > 0) {
-		if result.DurationSeconds <= 0 {
-			result.DurationSeconds = service.KlingRequestDurationSeconds(body)
-		}
-		result.DurationSeconds += referenceSeconds
-		h.recordKlingUsage(c, apiKey, subject, account, model, taskID, body, result)
-	}
+
 	if responseMode == "studio" {
 		if result.TaskID == "" {
 			result.TaskID = taskID
 		}
 		reply := service.KlingStudioResponse(endpoint, result)
 		if !strings.HasPrefix(string(endpoint), "query") && result.VideoCount > 0 {
-			reply["billable_duration_seconds"] = result.DurationSeconds
+			reply["billable_duration_seconds"] = result.DurationSeconds * result.VideoCount
 		}
 		c.JSON(http.StatusOK, reply)
 	}
@@ -216,7 +254,7 @@ func (h *OpenAIGatewayHandler) selectKlingAccount(ctx context.Context, apiKey *s
 	return selection, err
 }
 
-func (h *OpenAIGatewayHandler) recordKlingUsage(c *gin.Context, apiKey *service.APIKey, subject middleware.AuthSubject, account *service.Account, model, taskID string, body []byte, result *service.KlingTaskResult) {
+func (h *OpenAIGatewayHandler) recordKlingUsage(c *gin.Context, apiKey *service.APIKey, subject middleware.AuthSubject, account *service.Account, model, taskID string, result *service.KlingTaskResult, usage service.KlingRequestUsage) {
 	if h == nil || h.gatewayService == nil || apiKey == nil || apiKey.User == nil || result == nil {
 		return
 	}
@@ -224,7 +262,7 @@ func (h *OpenAIGatewayHandler) recordKlingUsage(c *gin.Context, apiKey *service.
 	if duration <= 0 {
 		duration = 5
 	}
-	forward := &service.OpenAIForwardResult{ResponseID: result.TaskID, RequestID: result.TaskID, Model: model, BillingModel: service.KlingBillingModel(model, body), ImageCount: result.ImageCount, VideoCount: result.VideoCount, VideoResolution: service.KlingRequestResolution(body), VideoDurationSeconds: duration, ImageEndpoint: result.ImageCount > 0}
+	forward := &service.OpenAIForwardResult{ResponseID: result.TaskID, RequestID: result.TaskID, Model: model, BillingModel: usage.BillingModel, ImageInputSize: usage.ImageInputSize, ImageCount: result.ImageCount, VideoCount: result.VideoCount, VideoResolution: usage.VideoResolution, VideoDurationSeconds: duration, ImageEndpoint: result.ImageCount > 0}
 	if taskID != "" {
 		forward.RequestID = taskID
 	}
@@ -241,4 +279,133 @@ func (h *OpenAIGatewayHandler) recordKlingUsage(c *gin.Context, apiKey *service.
 			APIKeyService:      h.apiKeyService, QuotaPlatform: service.QuotaPlatform(ctx, apiKey),
 		})
 	})
+}
+
+var localKlingElementID = regexp.MustCompile(`^el-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
+
+func hasKlingElementRefs(body []byte) bool {
+	if gjson.GetBytes(body, "elements").Exists() {
+		return true
+	}
+	for _, item := range gjson.GetBytes(body, "contents").Array() {
+		if item.Get("type").String() == "element" {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *OpenAIGatewayHandler) KlingElements(c *gin.Context) {
+	id := c.Param("element_id")
+	if id != "" && !localKlingElementID.MatchString(id) {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_element_id", "Invalid element ID")
+		return
+	}
+	var body []byte
+	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPatch {
+		var err error
+		body, err = readKlingJSONObject(c.Request.Body)
+		if err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "request body must be a JSON object")
+			return
+		}
+		if gjson.GetBytes(body, "video").Exists() {
+			h.errorResponse(c, http.StatusBadRequest, "unsupported_video_element", "Video element duration cannot be verified for billing")
+			return
+		}
+	}
+	h.handleKling(c, service.KlingEndpointElements, id, body, "")
+}
+
+// Combined queries can span relay credentials. Resolve every task against the
+// requesting user's key before forwarding, and publish only a complete result.
+func (h *OpenAIGatewayHandler) klingBatchQuery(c *gin.Context, ids []string) {
+	if len(ids) > 100 {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "at most 100 task IDs per query")
+		return
+	}
+	key, ok := middleware.GetAPIKeyFromContext(c)
+	subject, auth := middleware.GetAuthSubjectFromContext(c)
+	if !ok || key == nil || !auth {
+		h.errorResponse(c, http.StatusUnauthorized, "authentication_error", "Invalid API key")
+		return
+	}
+	if key.Group != nil && !service.GroupAllowsImageGeneration(key.Group) {
+		h.errorResponse(c, http.StatusForbidden, "permission_error", service.ImageGenerationPermissionMessage())
+		return
+	}
+	rows := make([]json.RawMessage, 0, len(ids))
+	cache := make(map[string]json.RawMessage, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "task ID must be nonempty")
+			return
+		}
+		if row, found := cache[id]; found {
+			rows = append(rows, row)
+			continue
+		}
+		row, err := h.klingBatchQueryItem(c.Request.Context(), key, subject.UserID, id)
+		if err != nil {
+			var upstream *service.KlingUpstreamError
+			if errors.As(err, &upstream) {
+				c.JSON(upstream.StatusCode, gin.H{"error": gin.H{"type": "kling_upstream_error", "code": upstream.Code, "message": upstream.Message}})
+			} else if errors.Is(err, service.ErrNoAvailableAccounts) {
+				h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video request not found")
+			} else {
+				h.errorResponse(c, http.StatusBadGateway, "upstream_error", "Kling task lookup failed")
+			}
+			return
+		}
+		rows = append(rows, row)
+		cache[id] = row
+	}
+	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "", "request_id": uuid.NewString(), "data": rows})
+}
+
+func (h *OpenAIGatewayHandler) klingBatchQueryItem(ctx context.Context, key *service.APIKey, userID int64, id string) (json.RawMessage, error) {
+	selection, err := h.selectKlingAccount(ctx, key, userID, id, "")
+	if err != nil || selection == nil || selection.Account == nil {
+		return nil, service.ErrNoAvailableAccounts
+	}
+	if selection.ReleaseFunc != nil {
+		defer selection.ReleaseFunc()
+	}
+	result, err := h.gatewayService.ForwardKling(klingCaller(ctx, key, userID), nil, selection.Account, service.KlingEndpointQueryKling4, id, nil)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil || result.TaskID != id || !json.Valid(result.RawTask) {
+		return nil, errors.New("unexpected upstream task result")
+	}
+	return result.RawTask, nil
+}
+
+func klingCaller(ctx context.Context, apiKey *service.APIKey, userID int64) context.Context {
+	gid := int64(0)
+	if apiKey.GroupID != nil {
+		gid = *apiKey.GroupID
+	}
+	caller := sha256.Sum256([]byte(fmt.Sprintf("sub2api:%d:%d:%d", userID, apiKey.ID, gid)))
+	return service.WithKlingCaller(ctx, fmt.Sprintf("%x", caller))
+}
+
+// Both billing and the relay consume the same JSON object, including nested
+// settings. UseNumber avoids rounding identifiers or numeric limits on re-encode.
+func readKlingJSONObject(r io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(raw) {
+		return nil, errors.New("invalid JSON")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var body map[string]any
+	if err := decoder.Decode(&body); err != nil || body == nil {
+		return nil, errors.New("expected a JSON object")
+	}
+	return json.Marshal(body)
 }

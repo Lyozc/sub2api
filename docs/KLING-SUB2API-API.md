@@ -1,6 +1,6 @@
 # 通过 sub2api 调用 Kling API
 
-更新日期：2026-11-19。本文针对当前部署的二开 sub2api，以及其后面的 kling-multi 账号池反代。以第三方应用调用视频生成为主。
+更新日期：2026-11-25。本文针对当前部署的二开 sub2api，以及其后面的 kling-multi 账号池反代。以第三方应用调用视频生成为主。
 
 ## 1. 调用地址与密钥
 
@@ -177,22 +177,62 @@ curl --fail-with-body --silent --show-error \
 
 这个接口返回 OpenAI 风格的 `{"object":"list","data":[...]}` 模型目录。**当前实现是静态兼容目录，不是账号池实时能力查询，也不是分组完整能力声明**。列表包含某模型不代表该 Key 的分组一定允许调用，更不代表所有素材组合都可用。
 
-### 4.0 专用入口
+### 4.0、Flash 与图片专用入口
 
-sub2api 还注册了：
+下表中的路径均追加在 `/kling/v1` 后。每个视频创建路径的末尾可填 `kling-4.0` 或 `kling-4.0-flash`。专用入口以 `contents`、`settings` 描述素材和输出，返回 `data.id`。普通 `/videos/...` 的创建回执仍使用 `data.task_id`。
 
-| 方法 | 路径 | 说明 |
+| 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| POST | `/kling/v1/text-to-video/kling-4.0` | 4.0 专用文生视频格式 |
-| POST | `/kling/v1/image-to-video/kling-4.0` | 4.0 专用首尾帧格式 |
-| GET | `/kling/v1/tasks/{task_id}` | 查询 4.0 专用格式创建的任务 |
-| GET | `/kling/v1/tasks?task_ids={task_id}` | 同上；当前 sub2api 实际只取一个任务编号 |
+| POST | `/text-to-video/{版本}` | 文生视频 |
+| POST | `/image-to-video/{版本}` | 按首尾帧生成视频 |
+| POST | `/omni-video/{版本}` | 全能参考视频 |
+| POST | `/image-generation/kling-4.0` | Image 4.0 单图或连贯组图 |
+| GET | `/tasks/{ID}` | 查询上述专用入口的任务 |
+| GET | `/tasks?task_ids={ID1},{ID2}` | 最多查询 100 项。每项均须属于当前 Key 和分组，结果按请求顺序放在 `data[]` 中 |
 
-专用入口与传统接口的请求、响应格式不同，例如使用 `settings`、`contents`，响应使用 `data.id` / `data.status` / `outputs`；不要混用两套正文和查询解析方式。
+**3 秒 Flash 全能参考**。POST `/kling/v1/omni-video/kling-4.0-flash`：
 
-`/kling/v1/omni-video/kling-4.0` 虽在 sub2api 注册，但当前后端 kling-multi 未实现对应上游路径。**本部署接入全能参考应使用 `videos/image2video` + `video_mode: reference`。**
+```json
+{
+  "contents": [
+    {"type":"prompt","text":"让 @Image1 中的景物随风缓缓摆动"},
+    {"type":"refer_image","id":"Image1","url":"https://your-cdn.example.com/scene.jpg"}
+  ],
+  "settings":{"duration":3,"resolution":"720p","aspect_ratio":"16:9"}
+}
+```
 
-本文示例统一使用传统兼容格式，便于切换 4.0、Flash 和 Omni 模型。
+视频参考条目使用 `type: "feature_video"`，URL 必须可以直接获取媒体。网关先核验视频时长，单个 3–30 秒，合计不超过 30 秒。普通接口也可继续使用本文第 5 节的 `video_mode: "reference"`。
+
+**Image 4.0**。POST `/kling/v1/image-generation/kling-4.0`：
+
+```json
+{
+  "contents":[{"type":"prompt","text":"一只白色陶瓷茶杯，柔和窗光，产品摄影"}],
+  "settings":{"resolution":"2k","aspect_ratio":"1:1","result_type":"single","n":1}
+}
+```
+
+`single` 使用 `n`，默认一张。连贯组图传 `result_type: "series"` 和 `series_amount`，例如 `3`。当前账号 CLI 声明每任务最多 9 张。传统 `/images/generations` 也接受 `model_name: "kling-image-v4_0"`。图像按请求张数记账，`8k` 的使用日志保存实际请求尺寸 `8K`，结算使用现有最高图像档（4K+）。管理员需设置该分组的 4K 图像价格，或配置 `kling-image-v4_0-8k` 图像模型价格（按次默认价或 `4K` 档）。两者均未配置时，网关在提交前返回 `kling_8k_price_required`。
+
+### 动作控制与图片主体库
+
+动作控制使用 `POST /kling/v1/videos/motion-control`，原任务用 `GET /kling/v1/videos/motion-control/{task_id}` 查询。当前支持 `kling-v2-6`、`kling-v3`，提供公开可下载的驱动视频和人物图片。例如：
+
+```json
+{
+  "model_name":"kling-v3",
+  "image_url":"https://your-cdn.example.com/person.jpg",
+  "video_url":"https://your-cdn.example.com/motion.mp4",
+  "character_orientation":"video",
+  "resolution":"720p",
+  "keep_original_sound":false
+}
+```
+
+计费时长为服务端核验的动作视频时长向上取整。`character_orientation: "image"` 的源视频长度为 3–10 秒，`"video"` 为 3–30.5 秒。片长由源视频决定。此处不叠加普通视频默认输出秒数。
+
+图片主体库使用 `GET/POST /kling/v1/elements` 和 `GET/PATCH/DELETE /kling/v1/elements/{el-UUID}`。创建可传 `name`、`description`、`tags`、`cover` 和 `secondary`。后续使用创建回执中的不透明主体 ID 和同一把 sub2api Key。传统生成请求用 `elements: [{"id":"el-…","bindName":"Alice"}]`；专用入口的主体素材用 `type: "element"`、`id`（提示词引用名称）及 `element_id`（主体库 ID）。主体库操作和绑定主体的生成请求要求分组配置一个 Kling 中继账号。调用身份由网关按用户、API Key 与分组签发。网关接受图片主体；视频主体需先具备可用于计费的源视频时长。
 
 ## 4. 视频模型与参数
 
@@ -210,7 +250,7 @@ sub2api 还注册了：
 | 字段 | 类型 | 使用方式 |
 | --- | --- | --- |
 | `model_name` | string | 显式填写上述模型 ID |
-| `prompt` | string | 最多 2500 字符；文生视频必填，图生视频也建议填写 |
+| `prompt` | string | 文生视频必填，图生视频也建议填写；4.0 长提示词上限由模型和通道判定 |
 | `duration` | integer / string | 正整数秒数，例如 `3` 或 `"3"`，默认 5 |
 | `mode` | string | `std` / `pro`，默认 `std`；Flash 用 `std` |
 | `resolution` | string | `720p` / `1080p` / `4k`，由模型和通道限制；Flash 当前用 `720p` |
@@ -512,10 +552,10 @@ KLING_TASK_KIND=image2video python3 poll_kling.py '替换成图生视频的task_
 ## 12. 当前部署的功能边界
 
 - 不提供 OpenAI Chat Completions 风格的视频生成功能。
-- 传统接口使用一个创建请求对应一条视频任务；需要多条结果时由业务端创建独立任务并分别保存回执，不使用网页内部的 `quantity` 字段。
+- 支持批量输出的视频模型可在传统接口传 `video_count`，专用视频接口传 `settings.n`；接受 1–4 的整数。按输出条数乘每条计费秒数结算，控制条数以模型及通道声明为准。动作控制单次输出一条。
 - 当前反代不支持 `callback_url` 和 `external_task_id`；使用任务编号轮询。
 - 图片文件不使用 `multipart/form-data` 直接上传到这些视频端点；用公开图片 URL 或图片 Base64。
 - 视频参考会影响计费时长，模型支持的素材组合还受上游实时能力限制。
-- 4.0 专用入口和普通 `/videos/...` 接口不能混用查询解析；全能参考采用本文第 5 节的扩展格式。
+- 4.0 专用入口使用 `/tasks` 查询和 `data[].outputs`；普通 `/videos/...` 接口使用对应的分类查询及 `data.task_result`。两种接口都能提交各自格式的全能参考任务。
 
-本文根据当前代码核对编写；5 个生成请求示例均通过反代参数映射器的离线校验，JSON、Shell 和 Python 示例已做语法检查。没有为编写文档提交真实视频生成任务。
+请求中的示例素材 URL 请换为业务方自己的公开素材。

@@ -125,6 +125,11 @@ func ApplyOpenAIImageBillingResolution(result *OpenAIForwardResult) {
 		outputSizes = []string{result.ImageOutputSize}
 	}
 	resolved := ResolveImageBillingSize(inputSize, outputSizes)
+	// Kling Image 4 native 8K maps to the top existing bucket for accounting.
+	// Keep the native input size in the receipt and expose a distinct model price.
+	if result.BillingModel == "kling-image-v4_0-8k" && inputSize == "8K" && len(outputSizes) == 0 {
+		resolved = ImageBillingSizeResolution{BillingSize: ImageBillingSize4K, InputSize: inputSize, Source: ImageSizeSourceInput}
+	}
 	applyImageBillingResolution(
 		&result.ImageSize,
 		&result.ImageInputSize,

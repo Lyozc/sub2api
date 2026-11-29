@@ -81,22 +81,45 @@ func probeKlingReferenceVideo(ctx context.Context, raw string) (float64, error) 
 // Input video duration is billable in addition to generated output duration.
 // Never accept caller-provided durations as the source for a charge.
 func KlingReferenceDurationSeconds(ctx context.Context, body []byte) (int, error) {
-	total := 0.0
-	count := 0
+	return sumKlingReferenceSeconds(ctx, body, false)
+}
+
+func sumKlingReferenceSeconds(ctx context.Context, body []byte, omni bool) (int, error) {
+	var sources []string
 	for _, item := range gjson.GetBytes(body, "reference_media").Array() {
 		name, raw := item.Get("name").String(), item.Get("url").String()
 		if len(name) < 6 || name[:6] != "video_" {
 			continue
 		}
-		count++
-		if count > 5 {
-			return 0, fmt.Errorf("too many reference videos")
+		sources = append(sources, raw)
+	}
+	if omni {
+		contents := gjson.GetBytes(body, "contents")
+		if contents.Exists() && gjson.GetBytes(body, "reference_media").Exists() {
+			return 0, fmt.Errorf("use contents or reference_media, not both")
 		}
+		for _, item := range contents.Array() {
+			if item.Get("type").String() == "feature_video" {
+				sources = append(sources, item.Get("url").String())
+			}
+		}
+	}
+	if len(sources) > 5 {
+		return 0, fmt.Errorf("too many reference videos")
+	}
+	total := 0.0
+	for _, raw := range sources {
 		duration, err := klingReferenceProbe(ctx, raw)
 		if err != nil {
 			return 0, err
 		}
+		if omni && (duration < 3 || duration > 30) {
+			return 0, fmt.Errorf("each Omni reference video must be 3–30 seconds")
+		}
 		total += duration
+	}
+	if omni && total > 30 {
+		return 0, fmt.Errorf("combined Omni reference videos exceed 30 seconds")
 	}
 	return int(math.Ceil(total)), nil
 }
