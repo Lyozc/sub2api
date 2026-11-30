@@ -65,7 +65,12 @@
             <span class="inline-block h-6 w-6 animate-spin rounded-full border-2 border-[var(--st-border)] border-t-gray-600 dark:border-t-gray-300" :aria-label="t('canvasChat.loading')"></span>
           </div>
           <div v-else-if="hasOlder" class="flex justify-center">
-            <span class="rounded-full border border-[var(--st-border)] bg-[var(--st-panel)] px-3.5 py-1 text-xs font-semibold text-[var(--st-muted)]">{{ t('canvasChat.olderHidden', { n: LOAD_LIMIT }) }}</span>
+            <button
+              type="button"
+              :disabled="loadingOlder"
+              class="rounded-full border border-[var(--st-border)] bg-[var(--st-panel)] px-3.5 py-1 text-xs font-semibold text-[var(--st-muted)] transition-colors hover:border-[var(--st-border-strong)] hover:text-[var(--st-text)] disabled:opacity-50"
+              @click="onLoadOlder"
+            >{{ t('canvasChat.loadOlder', { shown: turns.length }) }}</button>
           </div>
 
           <!-- 空态 -->
@@ -219,10 +224,10 @@ import ChatDrawLightbox from './chatdraw/ChatDrawLightbox.vue'
 import { aspectOf, dayKey, dayLabel, qualityLabelOf, singleImageWidth, type LightboxItem } from './chatdraw/format'
 import { useAppStore } from '@/stores/app'
 import {
-  MAX_REFS, LOAD_LIMIT,
-  turns, draftText, draftRefs, polishEnabled, polishing, loaded, hasOlder, busy, initError,
+  MAX_REFS,
+  turns, draftText, draftRefs, polishEnabled, polishing, loaded, hasOlder, loadingOlder, busy, initError,
   sessions, activeSessionId, activeSession, sessionNotices, runningSessionIds, totalImages,
-  initChatDraw, newSession, selectSession, renameSession, deleteSession, clearAllSessions,
+  initChatDraw, loadOlderTurns, newSession, selectSession, renameSession, deleteSession, clearAllSessions,
   addImageAsRef, redrawTurn, variantOf, retryImage, deleteTurn, clearConversation,
   downloadImage, blobUrl, elapsedOf,
   type ChatImage, type ChatTurn
@@ -375,6 +380,16 @@ function onScroll() {
   const el = scroller.value
   if (!el) return
   atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX
+}
+async function onLoadOlder() {
+  const el = scroller.value
+  const prevHeight = el?.scrollHeight ?? 0
+  const prevTop = el?.scrollTop ?? 0
+  const ok = await loadOlderTurns()
+  if (ok && el) {
+    await nextTick()
+    el.scrollTop = Math.max(0, el.scrollHeight - prevHeight + prevTop)
+  }
 }
 function scrollToBottom(force = false) {
   if (!force && !atBottom.value) return

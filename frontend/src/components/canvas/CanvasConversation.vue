@@ -1,18 +1,28 @@
 <template>
   <section class="text-chat" :aria-label="t('canvas.tabConversation')">
     <aside v-if="!sidebarCollapsed" class="studio-panel text-chat-sidebar" :aria-label="t('studioChat.history')">
-      <StudioChatHistory closable close-icon="chevronLeft" :close-label="t('studioChat.collapseHistory')" @close="sidebarCollapsed = true" />
+      <StudioChatHistory closable close-icon="chevronLeft" :close-label="t('studioChat.collapseHistory')" @close="setSidebarCollapsed(true)" />
     </aside>
     <Teleport to="body">
       <div v-if="historyOpen" class="studio-shell chat-history-overlay" @click.self="historyOpen = false">
         <aside ref="historyDialog" class="studio-panel chat-history-drawer" role="dialog" aria-modal="true" :aria-label="t('studioChat.history')" tabindex="-1"><StudioChatHistory closable @close="historyOpen = false" @navigate="historyOpen = false" /></aside>
       </div>
     </Teleport>
-    <main class="studio-panel text-chat-main">
+    <main
+      class="studio-panel text-chat-main"
+      @dragenter.prevent="onDragEnter"
+      @dragover.prevent="onDragOver"
+      @dragleave="onDragLeave"
+      @drop.prevent="onDropAttachments"
+    >
+      <div v-if="dragOver" class="chat-drop-overlay" aria-hidden="true">
+        <Icon name="upload" size="md" />
+        <span>{{ t('studioChat.dropAttachments') }}</span>
+      </div>
       <header class="text-chat-head">
         <div class="chat-head-identity">
           <button type="button" class="studio-icon-btn text-chat-history-toggle" :aria-label="t('studioChat.history')" :title="t('studioChat.history')" @click="historyOpen = true"><Icon name="menu" size="sm" /></button>
-          <button v-if="sidebarCollapsed" type="button" class="studio-icon-btn text-chat-sidebar-toggle" :aria-label="t('studioChat.expandHistory')" :title="t('studioChat.expandHistory')" @click="sidebarCollapsed = false"><Icon name="chevronRight" size="sm" /></button>
+          <button v-if="sidebarCollapsed" type="button" class="studio-icon-btn text-chat-sidebar-toggle" :aria-label="t('studioChat.expandHistory')" :title="t('studioChat.expandHistory')" @click="setSidebarCollapsed(false)"><Icon name="chevronRight" size="sm" /></button>
           <div class="chat-head-text"><h1 :title="activeChat?.title || t('studioChat.untitled')">{{ activeChat?.title || t('studioChat.untitled') }}</h1><p role="status"><span class="studio-dot" :class="{ 'studio-dot--ok': chatReady && !chatActiveBusy && !chatOptionsError && !chatStorageError }" aria-hidden="true"></span>{{ t(chatActiveBusy ? 'studioChat.replying' : chatOptionsLoading ? 'studioChat.loadingModels' : chatReady ? 'studioChat.ready' : 'studioChat.loading') }}</p></div>
         </div>
         <button type="button" class="studio-btn studio-btn--ghost studio-btn--sm chat-new-button" :disabled="!chatReady" :aria-label="t('studioChat.newChat')" @click="newChat"><Icon name="plus" size="xs" /><span>{{ t('studioChat.newChat') }}</span></button>
@@ -61,6 +71,7 @@
           <div class="text-chat-options">
             <label class="chat-option"><span>{{ t('studioChat.apiKey') }}</span><select data-testid="chat-key" :aria-label="t('studioChat.apiKey')" :value="chatKeyId ?? ''" :disabled="chatOptionsLoading" @change="selectChatKey(Number(($event.target as HTMLSelectElement).value) || null)"><option v-if="!chatKeys.length" value="">{{ t('studioChat.chooseKey') }}</option><option v-for="key in chatKeys" :key="key.id" :value="key.id">{{ key.name }}</option></select></label>
             <label class="chat-option chat-model-option"><span>{{ t('studioChat.model') }}</span><select data-testid="chat-model" :aria-label="t('studioChat.model')" :value="chatModel" :disabled="chatOptionsLoading || !chatModels.length" @change="selectChatModel(($event.target as HTMLSelectElement).value)"><option v-if="!chatModels.length" value="">{{ t(chatOptionsLoading ? 'studioChat.loadingModels' : 'studioChat.noModels') }}</option><option v-for="model in chatModels" :key="model" :value="model">{{ model }}</option></select></label>
+            <label class="chat-option chat-effort-option"><span>{{ t('studioChat.effort') }}</span><select data-testid="chat-effort" :aria-label="t('studioChat.effort')" :value="chatEffort" :disabled="chatOptionsLoading" @change="selectChatEffort(($event.target as HTMLSelectElement).value as StudioChatEffort)"><option v-for="option in effortOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
             <button type="button" class="studio-icon-btn chat-refresh" :disabled="chatOptionsLoading" :aria-label="t('studioChat.refresh')" :title="t('studioChat.refresh')" @click="refreshChatOptions"><Icon name="refresh" size="xs" /></button>
           </div>
           <form class="chat-input-box" @submit.prevent="sendChat()">
@@ -96,16 +107,31 @@ import StudioChatAttachments from './StudioChatAttachments.vue'
 import { useAppStore } from '@/stores/app'
 import { useStudioDialog } from '@/composables/useStudioDialog'
 import { studioChatAttachmentAccept } from '@/composables/studioChatAttachments'
-import { activeChat, addChatAttachments, chatActiveBusy, chatActiveId, chatAttachmentError, chatAttachmentsLoading, chatBusy, chatKeyId, chatKeys, chatModel, chatModels, chatOptionsError, chatOptionsLoading, chatReady, chatRunningIds, chatStorageError, initStudioChat, newChat, refreshChatOptions, reloadChatHistory, removeChatAttachment, retryChatSave, saveChatDraft, selectChat, selectChatKey, selectChatModel, sendChat, stopChat } from '@/composables/useStudioChat'
+import { activeChat, addChatAttachments, CHAT_EFFORTS, chatActiveBusy, chatActiveId, chatAttachmentError, chatAttachmentsLoading, chatBusy, chatEffort, chatKeyId, chatKeys, chatModel, chatModels, chatOptionsError, chatOptionsLoading, chatReady, chatRunningIds, chatStorageError, initStudioChat, newChat, refreshChatOptions, reloadChatHistory, removeChatAttachment, retryChatSave, saveChatDraft, selectChat, selectChatEffort, selectChatKey, selectChatModel, sendChat, stopChat, type StudioChatEffort } from '@/composables/useStudioChat'
 import './studio-shell.css'
+const LS_CHAT_SIDEBAR = 'studio_text_chat_sidebar_collapsed'
 const { t } = useI18n(), app = useAppStore()
-const scroller = ref<HTMLElement>(), input = ref<HTMLTextAreaElement>(), atBottom = ref(true), historyOpen = ref(false), historyDialog = ref<HTMLElement>(), copied = ref('')
+const scroller = ref<HTMLElement>(), input = ref<HTMLTextAreaElement>(), atBottom = ref(true), historyOpen = ref(false), historyDialog = ref<HTMLElement>(), copied = ref(''), dragOver = ref(false)
+let copyTimer: number | undefined
 const attachmentInput = ref<HTMLInputElement>()
 const htmlPreview = ref<Record<string, boolean>>({})
 const htmlPreviewCreated = ref<Record<string, boolean>>({})
 /** 放大预览的消息 id;放大只改样式,iframe 不重建,sandbox/srcdoc 保持不变 */
 const htmlZoomId = ref('')
-const sidebarCollapsed = ref(false)
+const sidebarCollapsed = ref(localStorage.getItem(LS_CHAT_SIDEBAR) === '1')
+function setSidebarCollapsed(value: boolean) {
+  sidebarCollapsed.value = value
+  try { localStorage.setItem(LS_CHAT_SIDEBAR, value ? '1' : '0') } catch { /* Ignore storage failures */ }
+}
+const effortLabels: Record<StudioChatEffort, string> = {
+  auto: 'studioChat.effortAuto',
+  off: 'studioChat.effortOff',
+  low: 'studioChat.effortLow',
+  medium: 'studioChat.effortMedium',
+  high: 'studioChat.effortHigh',
+  max: 'studioChat.effortMax',
+}
+const effortOptions = computed(() => CHAT_EFFORTS.map(value => ({ value, label: t(effortLabels[value]) })))
 let zoomOrigin: HTMLElement | null = null
 const htmlFrames = new Map<string, HTMLElement>()
 const zoomDialog = computed(() => htmlZoomId.value ? htmlFrames.get(htmlZoomId.value) : undefined)
@@ -128,6 +154,22 @@ function pasteAttachments(event: ClipboardEvent) {
   if (!files.length) return
   if (!clipboard.types.includes('text/plain')) event.preventDefault()
   void addChatAttachments(files)
+}
+function onDragEnter(event: DragEvent) {
+  if (canAttach.value && event.dataTransfer?.types.includes('Files')) dragOver.value = true
+}
+function onDragOver(event: DragEvent) {
+  if (canAttach.value && event.dataTransfer?.types.includes('Files')) dragOver.value = true
+}
+function onDragLeave(event: DragEvent) {
+  const next = event.relatedTarget as Node | null
+  if (!next || !(event.currentTarget as HTMLElement).contains(next)) dragOver.value = false
+}
+function onDropAttachments(event: DragEvent) {
+  dragOver.value = false
+  if (!canAttach.value) return
+  const files = Array.from(event.dataTransfer?.files || [])
+  if (files.length) void addChatAttachments(files)
 }
 function toggleHtmlPreview(messageId: string) {
   htmlPreviewCreated.value[messageId] = true
@@ -182,6 +224,8 @@ async function copy(id: string, text: string) {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
     else { element = document.createElement('textarea'); element.value = text; element.style.position = 'fixed'; element.style.opacity = '0'; document.body.append(element); element.select(); if (!document.execCommand('copy')) throw new Error('Copy failed') }
     copied.value = id
+    window.clearTimeout(copyTimer)
+    copyTimer = window.setTimeout(() => { if (copied.value === id) copied.value = '' }, 2000)
   } catch { app.showError(t('common.copyFailed')) }
   finally { element?.remove() }
 }
@@ -203,12 +247,13 @@ onMounted(() => {
   messageResize = new ResizeObserver(() => { if (atBottom.value) scrollToBottom() })
   if (scroller.value) messageResize.observe(scroller.value)
 })
-onUnmounted(() => messageResize?.disconnect())
+onUnmounted(() => { messageResize?.disconnect(); window.clearTimeout(copyTimer) })
 </script>
 <style scoped>
 .text-chat { display: flex; gap: 12px; height: 100%; min-height: 0; min-width: 0; }
 .text-chat-sidebar { display: flex; width: 248px; flex-shrink: 0; min-height: 0; overflow: hidden; padding: 12px; }
 .text-chat-main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.chat-drop-overlay { pointer-events: none; position: absolute; inset: 12px; z-index: 30; display: flex; align-items: center; justify-content: center; gap: 8px; border: 2px dashed var(--st-accent-border); border-radius: 16px; background: color-mix(in srgb, var(--st-panel) 88%, transparent); color: var(--st-accent-text); font-size: 14px; font-weight: 600; backdrop-filter: blur(4px); }
 .text-chat-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; padding: 10px 14px; border-bottom: 1px solid var(--st-border); }
 .chat-head-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .chat-head-text { min-width: 0; }
@@ -232,6 +277,7 @@ onUnmounted(() => messageResize?.disconnect())
 .chat-option select { min-width: 0; max-width: 100%; border: 0; outline: 0; background: transparent; color: var(--st-text-soft); text-overflow: ellipsis; font-size: 12px; }
 .chat-option:focus-within { outline: 2px solid var(--st-focus); outline-offset: 2px; }
 .chat-model-option { flex: 1; }
+.chat-effort-option { flex-shrink: 0; max-width: 30%; }
 .chat-refresh { width: 32px; height: 32px; flex-shrink: 0; border: 1px solid var(--st-border); border-radius: 50%; background: var(--st-panel); }
 .chat-input-box { padding: 12px; border: 1px solid var(--st-border); border-radius: 24px; background: var(--st-panel); box-shadow: 0 10px 28px -16px #10182840; }
 .chat-input-box:focus-within { border-color: var(--st-accent); }

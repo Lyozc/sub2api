@@ -149,6 +149,22 @@ func TestStudioModels_AllGroupsEmptyReturnsEmptyList(t *testing.T) {
 	}
 }
 
+func TestStudioModels_ImageModelsPreservesSameModelAcrossGroups(t *testing.T) {
+	endpoint := studioModelsEndpointsForTest[0]
+	groups := []service.Group{
+		studioGroupForTest(10, "standard", service.PlatformOpenAI),
+		studioGroupForTest(20, "vip", service.PlatformOpenAI),
+	}
+	got := listStudioModelsForTest(t, endpoint, groups, map[int64][]service.Account{
+		10: {{ID: 1, Platform: service.PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{"gpt-image-1": "gpt-image-1"}}}},
+		20: {{ID: 2, Platform: service.PlatformOpenAI, Credentials: map[string]any{"model_mapping": map[string]any{"gpt-image-1": "gpt-image-1"}}}},
+	})
+	require.Equal(t, []studioModelForTest{
+		{ID: "gpt-image-1", GroupID: 10, GroupName: "standard", Platform: service.PlatformOpenAI},
+		{ID: "gpt-image-1", GroupID: 20, GroupName: "vip", Platform: service.PlatformOpenAI},
+	}, got)
+}
+
 func TestStudioModels_UnmappedAccountKeepsDefaultsAndAllowlist(t *testing.T) {
 	for _, endpoint := range studioModelsEndpointsForTest {
 		t.Run(endpoint.name, func(t *testing.T) {

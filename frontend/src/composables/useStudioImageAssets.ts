@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { listChatAssetTurns, deleteChatAsset, chatAssetRevision, type ChatTurn } from './useChatDrawEngine'
-import { history, loadHistory, deleteHistory, type HistoryItem } from './useImageStudioEngine'
+import { history, loadHistory, deleteHistoryImage, type HistoryItem } from './useImageStudioEngine'
 import { sessionOwnerKey } from './studioSession'
 
 export interface StudioImageAsset extends Omit<HistoryItem, 'id'> {
@@ -20,7 +20,7 @@ export function useStudioImageAssets() {
   }
   const items = computed<StudioImageAsset[]>(() => [
     ...history.value.flatMap(item => item.images.flatMap((image, index) => image.blob && !image.failed ? [{
-      ...item, id: `legacy:${item.id}:${index}`, images: [image], remove: () => deleteHistory(item.id),
+      ...item, id: `legacy:${item.id}:${index}`, images: [image], remove: () => deleteHistoryImage(item.id, index),
     }] : [])),
     ...chats.value.flatMap(turn => turn.images.flatMap(image => image.status === 'done' && image.blob ? [{
       id: `chat:${turn.id}:${image.id}`, ts: turn.ts, model: turn.model, quality: turn.quality,

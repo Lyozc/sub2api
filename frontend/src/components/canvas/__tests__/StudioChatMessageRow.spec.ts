@@ -107,4 +107,34 @@ describe('studio chat rendering', () => {
     expect(vi.getTimerCount()).toBe(0)
     wrapper.unmount()
   })
+
+  it('secures external markdown links, adds code copy controls, and supports regenerating done replies', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-25T10:00:00Z'))
+    const message = reactive<StudioChatMessage>({
+      id: 'done-reply',
+      role: 'assistant',
+      status: 'streaming',
+      content: '',
+      reasoning: 'step 1',
+      startedAt: Date.now() - 8_000
+    })
+    const wrapper = row(message)
+    expect(wrapper.get('[role="timer"]').text()).toBe('8')
+    message.content = 'Visit [Docs](https://example.com) or [Top](#top)\n\n```js\nconsole.log(1)\n```'
+    message.status = 'done'
+    await nextTick()
+    expect(wrapper.get('details summary').text()).toContain('8')
+    const links = wrapper.findAll('.chat-markdown a')
+    expect(links[0].attributes('target')).toBe('_blank')
+    expect(links[0].attributes('rel')).toBe('noopener noreferrer')
+    expect(links[1].attributes('target')).toBeUndefined()
+    expect(wrapper.find('.chat-markdown pre button[data-copy-code]').exists()).toBe(true)
+    expect(wrapper.get('.chat-markdown pre code').text()).toBe('console.log(1)')
+    const regen = wrapper.findAll('.chat-message-actions button').at(-1)!
+    expect(regen.text()).toContain('studioChat.regenerate')
+    await regen.trigger('click')
+    expect(wrapper.emitted('retry')).toHaveLength(1)
+    wrapper.unmount()
+  })
 })

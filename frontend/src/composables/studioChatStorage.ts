@@ -42,16 +42,29 @@ function open(owner: string): Promise<IDBDatabase> {
   })
 }
 
+const TOMBSTONE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
 export async function loadStudioChatHistory(owner: string, current: () => boolean): Promise<StudioChatConversation[]> {
   const db = await open(owner)
   try {
     if (!current()) throw new StudioSessionChangedError()
-    const rows = await new Promise<Array<StudioChatConversation & { deleted?: boolean }>>((resolve, reject) => {
+    const rows = await new Promise<Array<StudioChatConversation & { deleted?: boolean; deletedAt?: number }>>((resolve, reject) => {
       const req = db.transaction('conversations').objectStore('conversations').getAll()
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })
     if (!current()) throw new StudioSessionChangedError()
+    const now = Date.now()
+    const expiredIds = rows
+      .filter(row => row?.deleted && typeof row.deletedAt === 'number' && now - row.deletedAt > TOMBSTONE_TTL_MS)
+      .map(row => row.id)
+    if (expiredIds.length) {
+      try {
+        const cleanupTx = db.transaction('conversations', 'readwrite')
+        const store = cleanupTx.objectStore('conversations')
+        for (const id of expiredIds) store.delete(id)
+      } catch { /* Non-critical tombstone cleanup */ }
+    }
     return rows.filter(row => !row.deleted && typeof row.id === 'string' && Array.isArray(row.messages))
       .map(row => ({ ...row, draft: row.draft || '', messages: row.messages.map(message => message.status === 'streaming' ? { ...message, status: 'stopped' as const } : message) }))
   } finally { db.close() }
@@ -76,7 +89,7 @@ export async function saveStudioChatConversation(owner: string, conversation: St
           failure = new StudioChatConflictError(); tx.abort(); return
         }
         store.put(deleted
-          ? { id: value.id, revision: value.revision + 1, deleted: true }
+          ? { id: value.id, revision: value.revision + 1, deleted: true, deletedAt: Date.now() }
           : { ...value, revision: value.revision + 1 })
       }
       tx.oncomplete = () => { window.removeEventListener('studio-session-ended', abort); resolve(value.revision + 1) }

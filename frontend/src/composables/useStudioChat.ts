@@ -8,12 +8,16 @@ import { loadStudioChatHistory, saveStudioChatConversation, StudioChatConflictEr
 import { readStudioChatAttachment, studioChatAttachmentBytes, studioChatAttachmentLimit, studioChatAttachmentTotalBytes } from './studioChatAttachments'
 
 const t = i18n.global.t
+export const CHAT_EFFORTS = ['auto', 'off', 'low', 'medium', 'high', 'max'] as const
+export type StudioChatEffort = typeof CHAT_EFFORTS[number]
+
 export const chatConversations = ref<StudioChatConversation[]>([])
 export const chatActiveId = ref('')
 export const chatKeys = ref<StudioKeyOption[]>([])
 export const chatKeyId = ref<number | null>(null)
 export const chatModels = ref<string[]>([])
 export const chatModel = ref('')
+export const chatEffort = ref<StudioChatEffort>('auto')
 export const chatOptionsLoading = ref(false)
 export const chatOptionsError = ref('')
 export const chatStorageError = ref('')
@@ -65,9 +69,15 @@ async function persist(conversation: StudioChatConversation, deleted = false): P
   return saved
 }
 function rememberSelection() {
-  try { localStorage.setItem(`studio_text_chat_settings:${owner}`, JSON.stringify({ keyId: chatKeyId.value, model: chatModel.value })) } catch { /* History errors are reported independently. */ }
+  try { localStorage.setItem(`studio_text_chat_settings:${owner}`, JSON.stringify({ keyId: chatKeyId.value, model: chatModel.value, effort: chatEffort.value })) } catch { /* History errors are reported independently. */ }
 }
 export function selectChatModel(model: string) { if (chatModels.value.includes(model)) { chatModel.value = model; rememberSelection() } }
+export function selectChatEffort(effort: StudioChatEffort) {
+  if ((CHAT_EFFORTS as readonly string[]).includes(effort)) {
+    chatEffort.value = effort
+    rememberSelection()
+  }
+}
 
 export async function selectChatKey(keyId: number | null) {
   const state = snapshot(), sequence = ++optionSequence
@@ -96,7 +106,11 @@ export async function refreshChatOptions() {
     if (!state.current() || sequence !== optionSequence) return
     chatKeys.value = keys
     let savedId: number | null = chatKeyId.value
-    try { savedId ||= JSON.parse(localStorage.getItem(`studio_text_chat_settings:${state.account}`) || '{}').keyId } catch { /* Invalid preferences use the first key. */ }
+    try {
+      const parsed = JSON.parse(localStorage.getItem(`studio_text_chat_settings:${state.account}`) || '{}')
+      savedId ||= parsed.keyId
+      if ((CHAT_EFFORTS as readonly string[]).includes(parsed.effort)) chatEffort.value = parsed.effort
+    } catch { /* Invalid preferences use the first key. */ }
     await selectChatKey(keys.find(key => key.id === savedId)?.id || keys[0]?.id || null)
   } catch (error) {
     if (state.current() && sequence === optionSequence) { chatKeys.value = []; chatModels.value = []; chatModel.value = ''; chatOptionsError.value = errorMessage(error) }
@@ -244,9 +258,9 @@ function watchChatActivity(controller: AbortController) {
 export async function sendChat(retry = false) {
   const conversation = activeChat.value, selected = chatKeys.value.find(key => key.id === chatKeyId.value)
   if (!conversation || !chatReady.value || isChatRunning(conversation.id) || readingAttachments.value.has(conversation.id) || chatStorageError.value || chatOptionsLoading.value || !selected || !chatModels.value.includes(chatModel.value)) return
-  const state = snapshot(), model = chatModel.value
+  const state = snapshot(), model = chatModel.value, effort = chatEffort.value
   const last = conversation.messages.at(-1)
-  if (retry && (!last || last.role !== 'assistant' || !['failed', 'stopped'].includes(last.status))) return
+  if (retry && (!last || last.role !== 'assistant' || !['done', 'failed', 'stopped'].includes(last.status))) return
   const prompt = conversation.draft.trim()
   const attachments = conversation.draftAttachments
   if (!retry && ((!prompt && !attachments?.length) || prompt.length > 32000)) return
@@ -307,7 +321,7 @@ export async function sendChat(retry = false) {
     watchdog = watchChatActivity(requestController)
     const response = await fetch(`${window.location.origin}/api/v1/studio/chat`, {
       method: 'POST', headers: { Accept: 'text/event-stream, application/json', Authorization: `Bearer ${localStorage.getItem('auth_token') || ''}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key_id: selected.id, model, messages: context }), signal: requestController.signal
+      body: JSON.stringify({ key_id: selected.id, model, ...(effort !== 'auto' ? { reasoning_effort: effort } : {}), messages: context }), signal: requestController.signal
     })
     watchdog.activity(false)
     const trace = response.headers.get('X-Client-Request-ID')
@@ -345,7 +359,7 @@ export function resetStudioChat() {
   for (const requestController of controllers.values()) requestController.abort()
   controllers.clear(); initializing = undefined
   chatConversations.value = []; chatActiveId.value = ''; chatKeys.value = []; chatKeyId.value = null
-  chatModels.value = []; chatModel.value = ''; runningConversationIds.value = new Set(); chatReady.value = false
+  chatModels.value = []; chatModel.value = ''; chatEffort.value = 'auto'; runningConversationIds.value = new Set(); chatReady.value = false
   chatOptionsLoading.value = false; chatOptionsError.value = ''; chatStorageError.value = ''
   readingAttachments.value.clear(); attachmentErrors.value.clear()
   owner = ''; removed.clear(); stoppedConversations.clear(); persistence = Promise.resolve()

@@ -43,5 +43,15 @@ describe('prompt ownership', () => {
   await prompts.loadPrompts()
   expect(prompts.prompts.value.some(p => p.content === 'unowned old prompt')).toBe(false)
  })
+ it('updates user prompts in place', async () => {
+  const prompts = await import('../useInfiniteCanvas')
+  await prompts.addPrompt('draft', 'work', 'initial text')
+  const created = prompts.prompts.value.find(p => p.name === 'draft')!
+  await prompts.updatePrompt({ ...created, name: 'refined', category: '', content: 'updated text' })
+  const updated = prompts.prompts.value.find(p => p.id === created.id)!
+  expect(updated.name).toBe('refined')
+  expect(updated.content).toBe('updated text')
+  expect(updated.category).toBe('canvas.p.uncategorized')
+ })
 
 })

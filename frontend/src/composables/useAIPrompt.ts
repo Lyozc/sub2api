@@ -38,17 +38,25 @@ function authHeader(): Record<string, string> {
   return { Authorization: `Bearer ${token}` }
 }
 
-/** 拉取用户自己的可用密钥(启用且绑定了分组) */
+/** 拉取用户自己的可用密钥(启用且绑定了分组,支持跨页读取防隐藏工作台密钥挤占首屏) */
 export async function listStudioKeys(): Promise<StudioKeyOption[]> {
-  const res = await fetch(`${window.location.origin}/api/v1/keys?page=1&page_size=100`, { headers: authHeader() })
-  const body = await res.json().catch(() => null) as {
-    data?: { items?: Array<{ id: number; name: string; key: string; status: string; group_id?: number | null }> }
-  } | null
-  const items = body?.data?.items || []
-  return items
-    .filter(k => k.status === 'active' && k.group_id && k.key)
-    .filter(k => !SYSTEM_KEY_NAMES.has(k.name || ''))
-    .map(k => ({ id: k.id, name: k.name || `Key #${k.id}`, key: k.key }))
+  const out: StudioKeyOption[] = []
+  const pageSize = 100
+  for (let page = 1; page <= 5; page++) {
+    const res = await fetch(`${window.location.origin}/api/v1/keys?page=${page}&page_size=${pageSize}`, { headers: authHeader() })
+    const body = await res.json().catch(() => null) as {
+      data?: { total?: number; items?: Array<{ id: number; name: string; key: string; status: string; group_id?: number | null }> }
+    } | null
+    const items = body?.data?.items || []
+    for (const k of items) {
+      if (k.status === 'active' && k.group_id && k.key && !SYSTEM_KEY_NAMES.has(k.name || '')) {
+        out.push({ id: k.id, name: k.name || `Key #${k.id}`, key: k.key })
+      }
+    }
+    const total = body?.data?.total ?? items.length
+    if (items.length < pageSize || page * pageSize >= total) break
+  }
+  return out
 }
 
 /** 用指定密钥拉取网关模型列表,过滤出对话模型 */

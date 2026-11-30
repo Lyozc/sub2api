@@ -10,12 +10,13 @@
       <summary>
         {{ t('studioChat.reasoning') }}
         <span v-if="waiting" role="timer" aria-live="off">{{ t('studioChat.waitingElapsed', { seconds: elapsedSeconds }) }}</span>
+        <span v-else-if="thoughtSeconds > 0">{{ t('studioChat.thoughtFor', { seconds: thoughtSeconds }) }}</span>
       </summary>
       <div ref="reasoningBody" class="chat-reasoning-text" tabindex="0" aria-live="off">{{ message.reasoning }}</div>
     </details>
 
     <div v-if="assistant && message.content && streaming" class="chat-markdown chat-live-text">{{ message.content }}</div>
-    <div v-else-if="assistant && message.content" v-show="!previewVisible" class="chat-markdown" v-html="markdown"></div>
+    <div v-else-if="assistant && message.content" v-show="!previewVisible" class="chat-markdown" @click="onMarkdownClick" v-html="markdown"></div>
     <p v-else-if="message.content" class="chat-user-text">{{ message.content }}</p>
     <p v-else-if="waiting && !message.reasoning" class="studio-note">
       {{ t('studioChat.thinking') }}
@@ -48,8 +49,8 @@
       <button v-if="previewVisible && previewable" type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="replayPreview">
         <Icon name="refresh" size="xs" />{{ t('studioChat.replayHtml') }}
       </button>
-      <button v-if="retryable && last" type="button" class="studio-btn studio-btn--ghost studio-btn--sm" :title="t('studioChat.retryHint')" :disabled="retryDisabled" @click="emit('retry')">
-        <Icon name="refresh" size="xs" />{{ t('studioChat.retryReply') }}
+      <button v-if="canRegenerate" type="button" class="studio-btn studio-btn--ghost studio-btn--sm" :title="t('studioChat.retryHint')" :disabled="retryDisabled" @click="emit('retry')">
+        <Icon name="refresh" size="xs" />{{ t(retryable ? 'studioChat.retryReply' : 'studioChat.regenerate') }}
       </button>
     </div>
 
@@ -110,10 +111,18 @@ const assistant = computed(() => props.message.role === 'assistant')
 const streaming = computed(() => props.message.status === 'streaming')
 const http2Interrupted = computed(() => props.message.error === studioChatHTTP2ErrorMessage)
 const retryable = computed(() => assistant.value && (props.message.status === 'failed' || props.message.status === 'stopped'))
+const canRegenerate = computed(() => assistant.value && props.last && (retryable.value || props.message.status === 'done'))
 const waiting = computed(() => streaming.value && !props.message.content)
 const elapsedSeconds = ref(0)
-watch(waiting, (isWaiting, _, onCleanup) => {
-  if (!isWaiting) return
+const thoughtSeconds = ref(0)
+watch(waiting, (isWaiting, wasWaiting, onCleanup) => {
+  if (!isWaiting) {
+    if (wasWaiting && props.message.reasoning && elapsedSeconds.value > 0) {
+      thoughtSeconds.value = elapsedSeconds.value
+    }
+    return
+  }
+  thoughtSeconds.value = 0
   const start = props.message.startedAt ?? Date.now()
   function update() { elapsedSeconds.value = Math.max(0, Math.floor((Date.now() - start) / 1000)) }
   update()
@@ -130,10 +139,47 @@ watch(() => props.message.reasoning, async () => {
 
 // Rich formatting can traverse the entire reply. The template reads these
 // computed values only for settled messages, and creates srcdoc on demand.
-const markdown = computed(() => DOMPurify.sanitize(marked.parse(props.message.content, { async: false, gfm: true, breaks: true }), {
+const rawMarkdown = computed(() => DOMPurify.sanitize(marked.parse(props.message.content, { async: false, gfm: true, breaks: true }), {
   ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'a', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
   ALLOWED_ATTR: ['href', 'title', 'class'], ALLOW_DATA_ATTR: false
 }))
+const markdown = computed(() => {
+  const sanitized = rawMarkdown.value
+  if (!sanitized.includes('<a ') && !sanitized.includes('<pre>')) return sanitized
+  const doc = new DOMParser().parseFromString(sanitized, 'text/html')
+  for (const anchor of doc.querySelectorAll('a[href]')) {
+    const href = anchor.getAttribute('href') || ''
+    if (!href.startsWith('#')) {
+      anchor.setAttribute('target', '_blank')
+      anchor.setAttribute('rel', 'noopener noreferrer')
+    }
+  }
+  const copyLabel = t('studioChat.copyCode')
+  for (const pre of doc.querySelectorAll('pre')) {
+    pre.classList.add('chat-code-block')
+    const btn = doc.createElement('button')
+    btn.type = 'button'
+    btn.className = 'chat-code-copy'
+    btn.setAttribute('data-copy-code', '1')
+    btn.setAttribute('aria-label', copyLabel)
+    btn.setAttribute('title', copyLabel)
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+    pre.prepend(btn)
+  }
+  return doc.body.innerHTML
+})
+async function onMarkdownClick(event: MouseEvent) {
+  const target = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-copy-code]')
+  if (!target) return
+  const pre = target.closest('pre')
+  const code = pre?.querySelector('code')?.textContent ?? pre?.textContent ?? ''
+  if (!code) return
+  try {
+    await navigator.clipboard?.writeText(code)
+    target.classList.add('is-copied')
+    window.setTimeout(() => target.classList.remove('is-copied'), 1500)
+  } catch { /* Ignore clipboard errors on inline code copy */ }
+}
 const previewable = computed(() => assistant.value && !streaming.value && !!extractStudioChatHtml(props.message.content))
 const previewDocument = computed(() => studioChatHtmlDocument(props.message.content))
 const previewRun = ref(0)
@@ -163,7 +209,10 @@ function replayPreview() { previewRun.value++ }
 .chat-markdown { font-size: 14px; line-height: 1.85; color: var(--st-text); overflow-wrap: anywhere; }
 .chat-markdown :deep(p), .chat-markdown :deep(ul), .chat-markdown :deep(ol), .chat-markdown :deep(blockquote) { margin: 0 0 12px; }
 .chat-markdown :deep(ul), .chat-markdown :deep(ol) { padding-left: 22px; list-style: revert; }
-.chat-markdown :deep(pre) { max-width: 100%; overflow: auto; padding: 14px; margin: 12px 0; background: var(--st-surface); border: 1px solid var(--st-border); border-radius: 12px; white-space: pre; font-size: 12px; }
+.chat-markdown :deep(pre) { position: relative; max-width: 100%; overflow: auto; padding: 14px 40px 14px 14px; margin: 12px 0; background: var(--st-surface); border: 1px solid var(--st-border); border-radius: 12px; white-space: pre; font-size: 12px; }
+.chat-markdown :deep(.chat-code-copy) { position: absolute; top: 8px; right: 8px; display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--st-border); border-radius: 7px; background: var(--st-panel); color: var(--st-text-soft); opacity: .75; transition: opacity .15s ease, color .15s ease, border-color .15s ease; }
+.chat-markdown :deep(.chat-code-copy:hover) { opacity: 1; color: var(--st-text); border-color: var(--st-border-strong); }
+.chat-markdown :deep(.chat-code-copy.is-copied) { opacity: 1; color: var(--st-accent-text); border-color: var(--st-accent-border); }
 .chat-markdown :deep(code) { padding: 2px 4px; background: var(--st-surface); border-radius: 4px; font-size: .9em; }
 .chat-markdown :deep(pre code) { padding: 0; }
 .chat-markdown :deep(a) { color: var(--st-accent-text); text-decoration: underline; }

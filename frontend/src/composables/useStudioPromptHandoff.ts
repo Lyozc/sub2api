@@ -3,9 +3,11 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { draftText as imageDraft } from './useChatDrawEngine'
 import { activeTab } from './useInfiniteCanvas'
+import { activeChat, chatReady, chatStorageError, initStudioChat, newChat, saveChatDraft } from './useStudioChat'
 import { applyVideoPrompt, conversationInitError } from './useVideoStudioConversations'
 
 const PROMPT_LIMIT = 4000
+const CHAT_PROMPT_LIMIT = 32000
 
 export function useStudioPromptHandoff() {
   const { t } = useI18n()
@@ -13,17 +15,30 @@ export function useStudioPromptHandoff() {
   let request = 0
   onScopeDispose(() => { request++ })
 
-  async function fillPrompt(kind: 'image' | 'video', text: string) {
+  async function fillPrompt(kind: 'chat' | 'image' | 'video', text: string) {
     if (!text?.trim()) return
     const id = ++request
-    const destination = t(kind === 'image' ? 'canvas.tabChat' : 'canvas.tabVideo')
-    const value = text.slice(0, PROMPT_LIMIT)
+    const destination = t(kind === 'chat' ? 'canvas.tabConversation' : kind === 'image' ? 'canvas.tabChat' : 'canvas.tabVideo')
+    const max = kind === 'chat' ? CHAT_PROMPT_LIMIT : PROMPT_LIMIT
+    const value = text.slice(0, max)
     function acceptDraft(current: string) {
       if (id !== request) return false
       return !current.trim() || current === value || window.confirm(t('canvas.replaceDraftConfirm', { destination }))
     }
 
-    if (kind === 'image') {
+    if (kind === 'chat') {
+      await initStudioChat()
+      if (id !== request) return
+      if (!chatReady.value) {
+        if (chatStorageError.value) app.showError(chatStorageError.value)
+        return
+      }
+      if (!activeChat.value) newChat()
+      if (!activeChat.value || !acceptDraft(activeChat.value.draft)) return
+      activeChat.value.draft = value
+      await saveChatDraft()
+      if (id !== request) return
+    } else if (kind === 'image') {
       if (!acceptDraft(imageDraft.value)) return
       imageDraft.value = value
     } else {
@@ -35,11 +50,11 @@ export function useStudioPromptHandoff() {
       }
     }
 
-    activeTab.value = kind === 'image' ? 'chat' : 'video'
-    if (text.length > PROMPT_LIMIT) {
-      app.showInfo(t('canvas.promptTruncated', { max: PROMPT_LIMIT, destination }))
+    activeTab.value = kind === 'chat' ? 'conversation' : kind === 'image' ? 'chat' : 'video'
+    if (text.length > max) {
+      app.showInfo(t('canvas.promptTruncated', { max, destination }))
     } else {
-      app.showSuccess(t(kind === 'image' ? 'canvas.sentToImage' : 'canvas.sentToVideo'))
+      app.showSuccess(t(kind === 'chat' ? 'canvas.sentToChat' : kind === 'image' ? 'canvas.sentToImage' : 'canvas.sentToVideo'))
     }
   }
 

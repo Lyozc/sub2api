@@ -21,6 +21,16 @@
         <div class="config-rows">
           <div class="studio-row">
             <span class="studio-row-label">
+              <span class="studio-dot" :class="chatDotClass" aria-hidden="true"></span>
+              {{ t('canvas.configChatKey') }}
+            </span>
+            <span class="studio-row-value" :class="chatValueClass">
+              {{ chatStatusText }}
+              <RouterLink v-if="!loading && chatKeyCount === 0" to="/keys" class="studio-link-btn ml-1">{{ t('studioChat.manageKeys') }}</RouterLink>
+            </span>
+          </div>
+          <div class="studio-row">
+            <span class="studio-row-label">
               <span class="studio-dot" :class="dotClass(imageError)" aria-hidden="true"></span>
               {{ t('canvas.configImageKey') }}
             </span>
@@ -61,6 +71,8 @@
             <span class="studio-row-label">
               <strong class="config-group-name">{{ g.name }}</strong>
               <span v-if="g.platform" class="studio-tag">{{ g.platform }}</span>
+              <span v-if="g.image" class="studio-tag">{{ t('canvas.kindImage') }}</span>
+              <span v-if="g.video" class="studio-tag">{{ t('canvas.kindVideo') }}</span>
             </span>
             <span class="studio-row-value studio-value--muted">{{ g.count }} {{ t('canvas.modelsUnit') }}</span>
           </div>
@@ -85,9 +97,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, ref } from 'vue'
+import { onActivated, onMounted, onUnmounted, computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import { listStudioKeys } from '@/composables/useAIPrompt'
 import {
   models as imageModels, loadModels as loadImageModels, initError as imageError,
 } from '@/composables/useImageStudioEngine'
@@ -97,19 +111,38 @@ import './studio-shell.css'
 const { t } = useI18n()
 
 const loading = ref(true)
+const chatKeyCount = ref(0)
 let disposed = false
 const groups = computed(() => {
-  const map = new Map<number, { id: number; name: string; platform: string; count: number }>()
-  const options = [...(!imageError.value ? imageModels.value : []), ...(!videoError.value ? videoModels.value : [])]
+  const map = new Map<number, { id: number; name: string; platform: string; count: number; image: boolean; video: boolean }>()
   const seen = new Set<string>()
-  for (const model of options) {
-    if (!model.group_id || seen.has(`${model.group_id}:${model.id}`)) continue
-    seen.add(`${model.group_id}:${model.id}`)
-    const row = map.get(model.group_id) || { id: model.group_id, name: model.group_name || String(model.group_id), platform: model.platform || '', count: 0 }
-    row.count++
-    map.set(model.group_id, row)
+  const collect = (options: Array<{ id: string; group_id: number; group_name: string; platform?: string }>, kind: 'image' | 'video') => {
+    for (const model of options) {
+      if (!model.group_id) continue
+      const row = map.get(model.group_id) || { id: model.group_id, name: model.group_name || String(model.group_id), platform: model.platform || '', count: 0, image: false, video: false }
+      row[kind] = true
+      if (!seen.has(`${model.group_id}:${model.id}`)) {
+        seen.add(`${model.group_id}:${model.id}`)
+        row.count++
+      }
+      map.set(model.group_id, row)
+    }
   }
+  if (!imageError.value) collect(imageModels.value, 'image')
+  if (!videoError.value) collect(videoModels.value, 'video')
   return [...map.values()]
+})
+const chatStatusText = computed(() => {
+  if (loading.value) return t('canvas.configLoading')
+  return chatKeyCount.value > 0 ? t('canvas.configChatKeysReady', { n: chatKeyCount.value }) : t('canvas.configChatKeysMissing')
+})
+const chatDotClass = computed(() => {
+  if (loading.value) return ''
+  return chatKeyCount.value > 0 ? 'studio-dot--ok' : ''
+})
+const chatValueClass = computed(() => {
+  if (loading.value || chatKeyCount.value === 0) return 'studio-value--muted'
+  return 'studio-value--ok'
 })
 /** 状态文案只反映真实加载结果:加载中 / 不可用 / 已就绪 */
 function statusText(error: string) {
@@ -125,10 +158,18 @@ function valueClass(error: string) {
 }
 async function reload() {
   loading.value = true
-  try { await Promise.all([loadImageModels(), loadVideoModels()]) }
+  try {
+    const [keys] = await Promise.all([
+      listStudioKeys().catch(() => []),
+      loadImageModels(),
+      loadVideoModels()
+    ])
+    if (!disposed) chatKeyCount.value = keys.length
+  }
   finally { if (!disposed) loading.value = false }
 }
 onMounted(reload)
+onActivated(reload)
 onUnmounted(() => { disposed = true })
 </script>
 

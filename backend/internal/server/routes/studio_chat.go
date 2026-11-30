@@ -24,9 +24,10 @@ func prepareStudioChat(keys *service.APIKeyService) gin.HandlerFunc {
 			return
 		}
 		var req struct {
-			KeyID    int64               `json:"key_id"`
-			Model    string              `json:"model"`
-			Messages []studioChatMessage `json:"messages"`
+			KeyID           int64               `json:"key_id"`
+			Model           string              `json:"model"`
+			ReasoningEffort string              `json:"reasoning_effort"`
+			Messages        []studioChatMessage `json:"messages"`
 		}
 		decoder := json.NewDecoder(c.Request.Body)
 		err := decoder.Decode(&req)
@@ -68,8 +69,13 @@ func prepareStudioChat(keys *service.APIKeyService) gin.HandlerFunc {
 			return
 		}
 		model := strings.TrimSpace(req.Model)
+		effort, validEffort := service.ResolveStudioChatReasoningEffort(model, req.ReasoningEffort)
+		if !validEffort {
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"message": "Invalid reasoning effort"})
+			return
+		}
 		chat := gin.H{"model": model, "messages": messages, "stream": true}
-		if effort := service.StudioChatReasoningEffort(model); effort != "" {
+		if effort != "" {
 			chat["reasoning_effort"] = effort
 		}
 		var payload bytes.Buffer

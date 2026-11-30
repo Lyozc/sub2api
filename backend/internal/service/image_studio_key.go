@@ -36,8 +36,8 @@ func (s *APIKeyService) ImageStudioGroups(ctx context.Context, userID int64) ([]
 		if !g.AllowImageGeneration {
 			continue
 		}
-		// 网关 /v1/images 仅路由 openai/grok 平台
-		if g.Platform != PlatformOpenAI && g.Platform != PlatformGrok {
+		// 网关 /v1/images 路由 openai/grok 平台及通过合成路由转发到上述平台的 composite 分组
+		if g.Platform != PlatformOpenAI && g.Platform != PlatformGrok && g.Platform != PlatformComposite {
 			continue
 		}
 		out = append(out, *g)

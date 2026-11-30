@@ -69,6 +69,11 @@ watch(prompt, value => {
 }, { flush: 'sync' })
 
 export function newVideoConversation() {
+  const empty = conversations.value.find(c => !c.title && !c.draft && !tasks.value.some(task => !task.archived && task.conversationId === c.id))
+  if (empty) {
+    selectVideoConversation(empty.id)
+    return empty
+  }
   const conversation: VideoConversation = {
     id: studioId(),
     title: '', createdAt: Date.now(), draft: '',

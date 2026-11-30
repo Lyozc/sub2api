@@ -53,28 +53,30 @@ function tx<T>(store: string, mode: IDBTransactionMode, run: (s: IDBObjectStore)
 }
 
 // ===== 提示词库 =====
-const BUILTIN_PROMPTS: PromptItem[] = [
-  { id: 'b1', name: t('canvas.p.applePosterName'), category: t('canvas.p.work'), builtin: true, updatedAt: 0, content: t('canvas.p.applePoster') },
-  { id: 'b2', name: t('canvas.p.cityIslandName'), category: t('canvas.p.art'), builtin: true, updatedAt: 0, content: t('canvas.p.cityIsland') },
-  { id: 'b3', name: t('canvas.p.stickerName'), category: t('canvas.p.fun'), builtin: true, updatedAt: 0, content: t('canvas.p.sticker') },
-  { id: 'b4', name: t('canvas.p.doodleInfographicName'), category: t('canvas.p.study'), builtin: true, updatedAt: 0, content: t('canvas.p.doodleInfographic') },
-  { id: 'b5', name: t('canvas.p.mindMapName'), category: t('canvas.p.study'), builtin: true, updatedAt: 0, content: t('canvas.p.mindMap') },
-  { id: 'b6', name: t('canvas.p.nokiaName'), category: t('canvas.p.fun'), builtin: true, updatedAt: 0, content: t('canvas.p.nokia') },
-  { id: 'b7', name: t('canvas.p.recipeName'), category: t('canvas.p.life'), builtin: true, updatedAt: 0, content: t('canvas.p.recipe') },
-  { id: 'b8', name: t('canvas.p.roastName'), category: t('canvas.p.fun'), builtin: true, updatedAt: 0, content: t('canvas.p.roast') },
-  { id: 'b9', name: t('canvas.p.glassPptName'), category: t('canvas.p.work'), builtin: true, updatedAt: 0, content: t('canvas.p.glassPpt') },
-  { id: 'b10', name: t('canvas.p.videoCamName'), category: t('canvas.p.video'), builtin: true, updatedAt: 0, content: t('canvas.p.videoCam') }
-]
+function builtinPrompts(): PromptItem[] {
+  return [
+    { id: 'b1', name: t('canvas.p.applePosterName'), category: t('canvas.p.work'), builtin: true, updatedAt: 0, content: t('canvas.p.applePoster') },
+    { id: 'b2', name: t('canvas.p.cityIslandName'), category: t('canvas.p.art'), builtin: true, updatedAt: 0, content: t('canvas.p.cityIsland') },
+    { id: 'b3', name: t('canvas.p.stickerName'), category: t('canvas.p.fun'), builtin: true, updatedAt: 0, content: t('canvas.p.sticker') },
+    { id: 'b4', name: t('canvas.p.doodleInfographicName'), category: t('canvas.p.study'), builtin: true, updatedAt: 0, content: t('canvas.p.doodleInfographic') },
+    { id: 'b5', name: t('canvas.p.mindMapName'), category: t('canvas.p.study'), builtin: true, updatedAt: 0, content: t('canvas.p.mindMap') },
+    { id: 'b6', name: t('canvas.p.nokiaName'), category: t('canvas.p.fun'), builtin: true, updatedAt: 0, content: t('canvas.p.nokia') },
+    { id: 'b7', name: t('canvas.p.recipeName'), category: t('canvas.p.life'), builtin: true, updatedAt: 0, content: t('canvas.p.recipe') },
+    { id: 'b8', name: t('canvas.p.roastName'), category: t('canvas.p.fun'), builtin: true, updatedAt: 0, content: t('canvas.p.roast') },
+    { id: 'b9', name: t('canvas.p.glassPptName'), category: t('canvas.p.work'), builtin: true, updatedAt: 0, content: t('canvas.p.glassPpt') },
+    { id: 'b10', name: t('canvas.p.videoCamName'), category: t('canvas.p.video'), builtin: true, updatedAt: 0, content: t('canvas.p.videoCam') }
+  ]
+}
 
 export async function loadPrompts() {
   const version = epoch, owner = sessionOwnerKey()
   try {
     const items = await tx<PromptItem[]>('prompts', 'readonly', s => s.getAll() as IDBRequest<PromptItem[]>)
     if (version !== epoch || owner !== sessionOwnerKey()) return
-    prompts.value = [...BUILTIN_PROMPTS, ...items].sort((a, b) => b.updatedAt - a.updatedAt)
+    prompts.value = [...builtinPrompts(), ...items].sort((a, b) => b.updatedAt - a.updatedAt)
   } catch {
     if (version !== epoch || owner !== sessionOwnerKey()) return
-    prompts.value = [...BUILTIN_PROMPTS]
+    prompts.value = [...builtinPrompts()]
   }
 }
 
@@ -86,9 +88,16 @@ export async function addPrompt(name: string, category: string, content: string)
 }
 export async function updatePrompt(item: PromptItem) {
   if (item.builtin) return
-  item.updatedAt = Date.now()
-  await tx('prompts', 'readwrite', s => s.put(item))
+  const plain: PromptItem = {
+    id: item.id,
+    name: item.name,
+    category: item.category || t('canvas.p.uncategorized'),
+    content: item.content,
+    updatedAt: Date.now()
+  }
+  await tx('prompts', 'readwrite', s => s.put(plain))
   await loadPrompts()
+  appStore().showSuccess(t('canvas.promptSaved'))
 }
 export async function deletePrompt(id: string) {
   await tx('prompts', 'readwrite', s => s.delete(id))

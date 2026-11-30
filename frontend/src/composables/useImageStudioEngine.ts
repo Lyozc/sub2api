@@ -6,7 +6,6 @@
  * 进行中的生成在后台照常完成并自动入库。页面组件只是本引擎的"显示器"。
  */
 import { computed, ref } from 'vue'
-import JSZip from 'jszip'
 import { i18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
@@ -418,6 +417,25 @@ export async function deleteHistory(id: number) {
   await idbDelete(id).catch(() => undefined)
   updateStorageMeter()
 }
+export async function deleteHistoryImage(id: number, index: number) {
+  const target = history.value.find(it => it.id === id)
+  if (!target) return
+  const nextImages = target.images.filter((_, i) => i !== index)
+  const remainingValid = nextImages.filter(img => img && img.blob && !img.failed)
+  if (!remainingValid.length) {
+    await deleteHistory(id)
+    return
+  }
+  const cached = objectUrlCache.get(id)
+  if (cached) {
+    URL.revokeObjectURL(cached)
+    objectUrlCache.delete(id)
+  }
+  const updated: HistoryItem = { ...target, images: nextImages }
+  history.value = history.value.map(it => (it.id === id ? updated : it))
+  await idbPut(updated).catch(() => undefined)
+  updateStorageMeter()
+}
 export async function clearAllHistory() {
   if (!window.confirm(t('imageStudio.clearAllConfirm'))) return
   objectUrlCache.forEach(url => URL.revokeObjectURL(url))
@@ -447,6 +465,7 @@ export function restoreHistory(item: HistoryItem) {
 export async function exportZip() {
   if (!history.value.length) return
   const session = currentSession()
+  const { default: JSZip } = await import('jszip')
   const zip = new JSZip()
   const metas: Record<string, unknown>[] = []
   for (const item of history.value) {
@@ -481,6 +500,7 @@ export async function onImportZipChange(event: Event) {
   if (!input.files || !input.files[0]) return
   const session = currentSession()
   try {
+    const { default: JSZip } = await import('jszip')
     const zip = await JSZip.loadAsync(input.files[0])
     let metas: Record<string, unknown>[] = []
     const metaFile = zip.file('meta.json')

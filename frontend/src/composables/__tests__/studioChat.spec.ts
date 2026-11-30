@@ -411,4 +411,24 @@ describe('studio chat workflow', () => {
     engine.activeChat.value!.draft = 'Hello'; engine.activeChat.value!.messages = Array.from({ length: 200 }, (_, id) => ({ id: String(id), role: 'user', content: 'x', status: 'done' }))
     await engine.sendChat(); expect(fetch).not.toHaveBeenCalled(); expect(engine.chatOptionsError.value).toBe('studioChat.contextTooLong')
   })
+  it('forwards explicit reasoning effort and allows regenerating a completed reply', async () => {
+    const engine = await import('../useStudioChat'); await engine.initStudioChat()
+    engine.selectChatEffort('low')
+    engine.activeChat.value!.draft = 'Explain briefly'
+    await engine.sendChat()
+    const firstBody = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)
+    expect(firstBody).toEqual({
+      key_id: 7,
+      model: 'chat-model',
+      reasoning_effort: 'low',
+      messages: [{ role: 'user', content: 'Explain briefly' }]
+    })
+    vi.mocked(fetch).mockResolvedValueOnce(jsonReply('Regenerated reply'))
+    engine.selectChatEffort('off')
+    await engine.sendChat(true)
+    expect(engine.activeChat.value!.messages).toHaveLength(2)
+    expect(engine.activeChat.value!.messages[1]).toMatchObject({ content: 'Regenerated reply', status: 'done' })
+    const secondBody = JSON.parse(vi.mocked(fetch).mock.calls[1][1]!.body as string)
+    expect(secondBody.reasoning_effort).toBe('off')
+  })
 })

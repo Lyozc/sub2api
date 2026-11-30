@@ -103,13 +103,14 @@ func TestImageStudioGroups_FiltersImageCapablePlatformGroups(t *testing.T) {
 		{ID: 2, Name: "生图", Platform: PlatformOpenAI, Status: StatusActive, AllowImageGeneration: true},
 		{ID: 3, Name: "grok生图", Platform: PlatformGrok, Status: StatusActive, AllowImageGeneration: true},
 		{ID: 4, Name: "gemini生图", Platform: PlatformGemini, Status: StatusActive, AllowImageGeneration: true},
+		{ID: 5, Name: "聚合生图", Platform: PlatformComposite, Status: StatusActive, AllowImageGeneration: true},
 	})
 
 	groups, err := svc.ImageStudioGroups(context.Background(), 7)
 	require.NoError(t, err)
-	require.Len(t, groups, 2, "只保留 openai/grok 平台的生图分组")
-	ids := []int64{groups[0].ID, groups[1].ID}
-	require.ElementsMatch(t, []int64{2, 3}, ids)
+	require.Len(t, groups, 3, "保留 openai/grok/composite 平台的生图分组")
+	ids := []int64{groups[0].ID, groups[1].ID, groups[2].ID}
+	require.ElementsMatch(t, []int64{2, 3, 5}, ids)
 }
 
 func TestEnsureImageStudioKeyForGroup_ReusesExisting(t *testing.T) {

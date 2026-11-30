@@ -1160,7 +1160,7 @@ watch(() => tasks.value.map(task => `${task.status}:${task.archived}`).join(',')
 onMounted(() => {
   window.addEventListener('studio-session-ended', onSessionEnded)
   compactViewport.addEventListener('change', onCompactViewport)
-  retryInit()
+  if (!modelsReady.value) retryInit()
   void initVideoConversations()
   void initAIOptions()
   syncTicker()

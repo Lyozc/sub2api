@@ -152,6 +152,8 @@ export const turns = computed<ChatTurn[]>(() => turnStore.value[activeSessionId.
 const olderMap = ref<Record<string, boolean>>({})
 /** 当前会话在库里还有比已加载更早的轮次 */
 export const hasOlder = computed(() => Boolean(olderMap.value[activeSessionId.value]))
+export const loadingOlder = ref(false)
+const sessionLimits = new Map<string, number>()
 /** 后台会话完成/失败的角标 */
 export const sessionNotices = ref<Record<string, SessionNotice>>({})
 /** 累计成功生图张数(所有会话) */
@@ -396,15 +398,26 @@ function dbSessionTurns(owner: string, sid: string, limit: number): Promise<Chat
     return () => out
   })
 }
-/** 删除某会话的全部轮次(可选连同会话记录) */
+/** 删除某会话的全部轮次(可选连同会话记录与资产删除墓碑) */
 function dbDeleteSession(owner: string, sid: string, removeRecord: boolean) {
-  return dbTx(owner, ['turns', 'sessions'], 'readwrite', tx => {
+  return dbTx(owner, ['turns', 'sessions', 'asset-deletions'], 'readwrite', tx => {
     const range = IDBKeyRange.bound([sid, -Infinity], [sid, Infinity])
     const req = tx.objectStore('turns').index('session_ts').openKeyCursor(range)
     const st = tx.objectStore('turns')
+    const delIdx = tx.objectStore('asset-deletions').index('turnId')
+    const delSt = tx.objectStore('asset-deletions')
     req.onsuccess = () => {
       const c = req.result
-      if (c) { st.delete(c.primaryKey); c.continue() }
+      if (c) {
+        const turnId = String(c.primaryKey)
+        st.delete(c.primaryKey)
+        const delCur = delIdx.openKeyCursor(IDBKeyRange.only(turnId))
+        delCur.onsuccess = () => {
+          const dc = delCur.result
+          if (dc) { delSt.delete(dc.primaryKey); dc.continue() }
+        }
+        c.continue()
+      }
     }
     if (removeRecord) tx.objectStore('sessions').delete(sid)
   })
@@ -593,10 +606,11 @@ function ensureSessionLoaded(sid: string): Promise<void> {
     try {
       // 先等排队中的写入落盘,读到的才是最新状态
       await writeChain
-      const recent = await dbSessionTurns(run.owner, sid, LOAD_LIMIT + 1)
+      const limit = sessionLimits.get(sid) ?? LOAD_LIMIT
+      const recent = await dbSessionTurns(run.owner, sid, limit + 1)
       if (!isCurrent(run) || run.gen !== genOf(sid) || !findSession(sid) || turnStore.value[sid]) return
       const items = recent
-        .slice(0, LOAD_LIMIT)
+        .slice(0, limit)
         .filter(it => it && Array.isArray(it.images))
         .map(it => ({
           ...it,
@@ -617,7 +631,7 @@ function ensureSessionLoaded(sid: string): Promise<void> {
         })
         interrupted.push(it)
       }
-      olderMap.value = { ...olderMap.value, [sid]: recent.length > LOAD_LIMIT }
+      olderMap.value = { ...olderMap.value, [sid]: recent.length > limit }
       turnStore.value = { ...turnStore.value, [sid]: items }
       const live = runFor(sid)
       interrupted.forEach(it => persist(it, live))
@@ -636,11 +650,52 @@ function ensureSessionLoaded(sid: string): Promise<void> {
   return p
 }
 
+/** 增量加载当前会话更早的轮次,保留内存中已有轮次与 Blob 引用 */
+export async function loadOlderTurns(): Promise<boolean> {
+  const sid = activeSessionId.value
+  if (!sid || !olderMap.value[sid] || loadingOlder.value) return false
+  const run = runFor(sid)
+  const nextLimit = (sessionLimits.get(sid) ?? LOAD_LIMIT) + LOAD_LIMIT
+  loadingOlder.value = true
+  try {
+    await writeChain
+    const recent = await dbSessionTurns(run.owner, sid, nextLimit + 1)
+    if (!isLive(run) || activeSessionId.value !== sid) return false
+    sessionLimits.set(sid, nextLimit)
+    const existingById = new Map((turnStore.value[sid] || []).map(t => [t.id, t]))
+    const merged = recent
+      .slice(0, nextLimit)
+      .filter(it => it && Array.isArray(it.images))
+      .map(it => existingById.get(it.id) ?? ({
+        ...it,
+        format: (it.format === 'png' || it.format === 'jpeg' || it.format === 'webp' || it.format === 'gif' || it.format === 'svg') ? it.format : 'auto' as const,
+        count: (it.format === 'gif' || it.format === 'svg') ? 1 : clampCount(it.count),
+        gifFrames: it.format === 'gif' ? (it.gifFrames ?? 8) : it.gifFrames,
+        gifFrameMs: it.format === 'gif' ? (it.gifFrameMs ?? 200) : it.gifFrameMs
+      }))
+      .sort((a, b) => a.ts - b.ts)
+    for (const liveTurn of existingById.values()) {
+      if (!merged.some(m => m.id === liveTurn.id)) merged.push(liveTurn)
+    }
+    merged.sort((a, b) => a.ts - b.ts)
+    olderMap.value = { ...olderMap.value, [sid]: recent.length > nextLimit }
+    turnStore.value = { ...turnStore.value, [sid]: merged }
+    return true
+  } catch {
+    if (isCurrent(run)) appStore().showError(t('canvasChat.loadFailed'))
+    return false
+  } finally {
+    if (isCurrent(run)) loadingOlder.value = false
+  }
+}
+
 async function loadAccount(s: Session) {
   sessionsLoaded.value = false
   sessionRecords.value = []
   turnStore.value = {}
   olderMap.value = {}
+  sessionLimits.clear()
+  loadingOlder.value = false
   activeSessionId.value = ''
   loadSettings(s.owner)
   try {
@@ -736,6 +791,7 @@ export async function deleteSession(sid: string) {
   const older = { ...olderMap.value }
   delete older[sid]
   olderMap.value = older
+  sessionLimits.delete(sid)
   if (activeSessionId.value === sid) {
     activeSessionId.value = sessions.value[0]?.id || newMemorySession().id
     draftText.value = ''
@@ -762,15 +818,19 @@ export async function clearAllSessions() {
   sessionRecords.value = []
   turnStore.value = {}
   olderMap.value = {}
+  sessionLimits.clear()
+  loadingOlder.value = false
+  sessionLimits.clear()
   sessionNotices.value = {}
   revokeAllUrls()
   draftText.value = ''
   clearDraftRefs()
   activeSessionId.value = newMemorySession().id
   saveActive()
-  await enqueueWrite(() => dbTx(owner, ['turns', 'sessions'], 'readwrite', tx => {
+  await enqueueWrite(() => dbTx(owner, ['turns', 'sessions', 'asset-deletions'], 'readwrite', tx => {
     tx.objectStore('turns').clear()
     tx.objectStore('sessions').clear()
+    tx.objectStore('asset-deletions').clear()
   })).catch(() => { if (owner === sessionOwnerKey()) appStore().showError(t('canvasChat.saveFailed')) })
 }
 
@@ -1323,6 +1383,7 @@ export async function clearConversation() {
   turnStore.value = { ...turnStore.value, [sid]: [] }
   releaseBlobs(list.flatMap(blobsOf))
   olderMap.value = { ...olderMap.value, [sid]: false }
+  sessionLimits.delete(sid)
   clearNotice(sid)
   const s = findSession(sid)
   if (s) { s.title = ''; s.turnCount = 0; s.imageCount = 0 }
@@ -1364,6 +1425,8 @@ export function resetChatDrawSession() {
   sessionRecords.value = []
   turnStore.value = {}
   olderMap.value = {}
+  sessionLimits.clear()
+  loadingOlder.value = false
   sessionNotices.value = {}
   activeSessionId.value = ''
   draftText.value = ''
@@ -1437,10 +1500,14 @@ async function refreshExternalChatAssets() {
   refreshingAssets = true
   try {
     await writeChain
-    const saved = await dbTx<ChatTurn[]>(session.owner, ['turns'], 'readonly', tx => tx.objectStore('turns').getAll())
-    const sessions = await dbAllSessions(session.owner)
-    const deleted = await dbTx<{ turnId: string; imageId: string }[]>(session.owner, ['asset-deletions'], 'readonly', tx => tx.objectStore('asset-deletions').getAll())
+    const loadedSids = Object.keys(turnStore.value)
+    const [savedLists, sessions, deleted] = await Promise.all([
+      Promise.all(loadedSids.map(sid => dbSessionTurns(session.owner, sid, (sessionLimits.get(sid) ?? LOAD_LIMIT) + 1))),
+      dbAllSessions(session.owner),
+      dbTx<{ turnId: string; imageId: string }[]>(session.owner, ['asset-deletions'], 'readonly', tx => tx.objectStore('asset-deletions').getAll())
+    ])
     if (!isCurrent(session)) return
+    const saved = savedLists.flatMap((list, i) => list.slice(0, sessionLimits.get(loadedSids[i]) ?? LOAD_LIMIT))
     const byId = new Map(saved.map(turn => [turn.id, turn]))
     const oldBlobs = Object.values(turnStore.value).flatMap(list => list.flatMap(blobsOf))
     for (const [sid, list] of Object.entries(turnStore.value)) {

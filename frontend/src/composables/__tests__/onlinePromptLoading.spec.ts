@@ -41,6 +41,16 @@ describe('online prompt source selection', () => {
     expect(online.filteredOnline.value[0].title).toBe('recovered')
   })
 
+  it('falls back to jsDelivr mirror when raw GitHub rejects at network layer', async () => {
+    const fetcher = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(response('mirror-item'))
+    vi.stubGlobal('fetch', fetcher)
+    const online = await import('../useOnlinePrompts')
+    await online.loadSource(online.SOURCES[0].id, true)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(String(fetcher.mock.calls[1][0])).toContain('cdn.jsdelivr.net')
+    expect(online.filteredOnline.value[0].title).toBe('mirror-item')
+  })
+
   it('keeps the selected source when an earlier network response arrives late', async () => {
     const first = deferred<ReturnType<typeof response>>()
     vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(response('second')))

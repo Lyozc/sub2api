@@ -108,8 +108,14 @@
             </div>
             <p class="studio-card-text">{{ p.prompt }}</p>
             <div class="studio-card-actions">
+              <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="copyText(p.prompt)">
+                <Icon name="copy" size="xs" aria-hidden="true" />{{ t('canvas.copy') }}
+              </button>
+              <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="fillPrompt('chat', p.prompt)">
+                <Icon name="chat" size="xs" aria-hidden="true" />{{ t('canvas.useForChat') }}
+              </button>
               <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="fillPrompt('image', p.prompt)">
-                <Icon name="chat" size="xs" aria-hidden="true" />{{ t('canvas.useForImage') }}
+                <Icon name="sparkles" size="xs" aria-hidden="true" />{{ t('canvas.useForImage') }}
               </button>
               <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="fillPrompt('video', p.prompt)">
                 <Icon name="play" size="xs" aria-hidden="true" />{{ t('canvas.useForVideo') }}
@@ -138,23 +144,34 @@
           </div>
           <p class="studio-card-text">{{ p.content }}</p>
           <div class="studio-card-actions">
-            <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="copy(p)">
+            <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="copyText(p.content)">
               <Icon name="copy" size="xs" aria-hidden="true" />{{ t('canvas.copy') }}
             </button>
+            <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="fillPrompt('chat', p.content)">
+              <Icon name="chat" size="xs" aria-hidden="true" />{{ t('canvas.useForChat') }}
+            </button>
             <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="fillPrompt('image', p.content)">
-              <Icon name="chat" size="xs" aria-hidden="true" />{{ t('canvas.useForImage') }}
+              <Icon name="sparkles" size="xs" aria-hidden="true" />{{ t('canvas.useForImage') }}
             </button>
             <button type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="fillPrompt('video', p.content)">
               <Icon name="play" size="xs" aria-hidden="true" />{{ t('canvas.useForVideo') }}
             </button>
-            <button
-              v-if="!p.builtin"
-              type="button"
-              class="studio-icon-btn prompt-delete ml-auto !h-7 !w-7"
-              :title="t('common.delete')"
-              :aria-label="t('common.delete')"
-              @click="onDelete(p)"
-            ><Icon name="trash" size="xs" /></button>
+            <div v-if="!p.builtin" class="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                class="studio-icon-btn !h-7 !w-7"
+                :title="t('canvas.promptEdit')"
+                :aria-label="t('canvas.promptEdit')"
+                @click="onEdit(p)"
+              ><Icon name="edit" size="xs" /></button>
+              <button
+                type="button"
+                class="studio-icon-btn prompt-delete !h-7 !w-7"
+                :title="t('common.delete')"
+                :aria-label="t('common.delete')"
+                @click="onDelete(p)"
+              ><Icon name="trash" size="xs" /></button>
+            </div>
             <span v-else class="studio-tag ml-auto">{{ t('canvas.builtin') }}</span>
           </div>
         </article>
@@ -181,11 +198,11 @@
         class="studio-dialog"
         role="dialog"
         aria-modal="true"
-        :aria-label="t('canvas.promptNew')"
+        :aria-label="t(editing.id ? 'canvas.promptEdit' : 'canvas.promptNew')"
         tabindex="-1"
       >
         <div class="studio-dialog-head">
-          <h2 class="studio-heading">{{ t('canvas.promptNew') }}</h2>
+          <h2 class="studio-heading">{{ t(editing.id ? 'canvas.promptEdit' : 'canvas.promptNew') }}</h2>
           <button
             type="button"
             class="studio-icon-btn"
@@ -225,13 +242,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useStudioDialog } from '@/composables/useStudioDialog'
 import {
-  prompts, loadPrompts, addPrompt, deletePrompt, recoverLegacyPrompts,
+  prompts, loadPrompts, addPrompt, updatePrompt, deletePrompt, recoverLegacyPrompts, type PromptItem,
 } from '@/composables/useInfiniteCanvas'
 import { useStudioPromptHandoff } from '@/composables/useStudioPromptHandoff'
 import {
@@ -240,7 +257,7 @@ import {
 } from '@/composables/useOnlinePrompts'
 import './studio-shell.css'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const appStore = useAppStore()
 const { fillPrompt } = useStudioPromptHandoff()
 
@@ -260,6 +277,8 @@ const filtered = computed(() => {
 })
 
 onMounted(() => { void loadPrompts() })
+onActivated(() => { void loadPrompts() })
+watch(locale, () => { void loadPrompts() })
 
 function onCreate() {
   editName.value = ''
@@ -267,17 +286,34 @@ function onCreate() {
   editContent.value = ''
   editing.value = { name: '', category: '', content: '' }
 }
+function onEdit(p: PromptItem) {
+  if (p.builtin) return
+  editName.value = p.name
+  editCategory.value = p.category
+  editContent.value = p.content
+  editing.value = { id: p.id, name: p.name, category: p.category, content: p.content }
+}
 async function onSave() {
   if (!editing.value || !editName.value.trim() || !editContent.value.trim()) return
-  await addPrompt(editName.value.trim(), editCategory.value.trim(), editContent.value.trim())
+  if (editing.value.id) {
+    await updatePrompt({
+      id: editing.value.id,
+      name: editName.value.trim(),
+      category: editCategory.value.trim(),
+      content: editContent.value.trim(),
+      updatedAt: Date.now()
+    })
+  } else {
+    await addPrompt(editName.value.trim(), editCategory.value.trim(), editContent.value.trim())
+  }
   editing.value = null
 }
 async function onDelete(p: { id: string }) {
   if (window.confirm(t('canvas.promptDeleteConfirm'))) await deletePrompt(p.id)
 }
-async function copy(p: { content: string }) {
+async function copyText(text: string) {
   try {
-    await navigator.clipboard.writeText(p.content)
+    await navigator.clipboard.writeText(text)
     appStore.showSuccess(t('imageStudio.copied'))
   } catch {
     appStore.showError(t('common.copyFailed'))

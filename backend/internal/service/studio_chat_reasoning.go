@@ -18,6 +18,9 @@ func StudioChatReasoningEffort(model string) string {
 		return "high"
 	}
 	if strings.HasPrefix(canonical, "gemini-") && !strings.Contains(canonical, "image") {
+		if strings.HasPrefix(canonical, "gemini-1.") || (strings.HasPrefix(canonical, "gemini-2.0-") && !strings.Contains(canonical, "thinking")) {
+			return ""
+		}
 		return "high"
 	}
 	if strings.HasPrefix(canonical, "deepseek-") && !supportsOpenAIReasoningEffortMax(canonical) {
@@ -36,4 +39,27 @@ func StudioChatReasoningEffort(model string) string {
 		}
 	}
 	return best
+}
+
+// ResolveStudioChatReasoningEffort validates an optional user-selected effort
+// ("", "auto", "off", "low", "medium", "high", "max") and clamps it to what the
+// target model supports so non-reasoning or pre-xhigh models do not fail upstream.
+func ResolveStudioChatReasoningEffort(model, requested string) (string, bool) {
+	mode := strings.ToLower(strings.TrimSpace(requested))
+	maxEffort := StudioChatReasoningEffort(model)
+	switch mode {
+	case "", "auto":
+		return maxEffort, true
+	case "off", "none":
+		return "", true
+	case "low", "medium", "high":
+		if maxEffort == "" {
+			return "", true
+		}
+		return mode, true
+	case "max":
+		return maxEffort, true
+	default:
+		return "", false
+	}
 }

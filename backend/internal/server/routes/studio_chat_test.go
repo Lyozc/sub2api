@@ -58,6 +58,7 @@ func TestStudioChatDefaultsToHighestReasoningEffort(t *testing.T) {
 		{"grok-3-mini", "high"}, {"grok-4", ""},
 		{"deepseek-v4-pro", "max"}, {"deepseek-reasoner", "high"},
 		{"deepseek-chat", ""}, {"gemini-3.8-flash", "high"},
+		{"gemini-2.0-flash", ""}, {"gemini-1.5-pro", ""},
 		{"kimi-k2.5", "max"}, {"glm-5", "max"},
 		{"claude-opus-4-6", "max"}, {"claude-opus-4-5", "high"},
 		{"gpt-4o", ""}, {"unknown-model", ""},
@@ -78,13 +79,50 @@ func TestStudioChatDefaultsToHighestReasoningEffort(t *testing.T) {
 				}
 				c.Status(200)
 			})
-			// Client-supplied preferences cannot lower the studio default.
-			req := httptest.NewRequest("POST", "/chat", strings.NewReader(`{"key_id":11,"model":"`+tc.model+`","reasoning_effort":"low","messages":[{"role":"user","content":"hello"}]}`))
+			req := httptest.NewRequest("POST", "/chat", strings.NewReader(`{"key_id":11,"model":"`+tc.model+`","messages":[{"role":"user","content":"hello"}]}`))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			r.ServeHTTP(rec, req)
 			require.Equal(t, 200, rec.Code)
 			require.True(t, called)
+		})
+	}
+}
+
+func TestStudioChatRespectsExplicitReasoningEffortAndClampsSafely(t *testing.T) {
+	for _, tc := range []struct {
+		name, model, effort, want string
+		status                    int
+	}{
+		{"auto uses model ceiling", "gpt-6.2-sol", "auto", "max", 200},
+		{"explicit low", "gpt-6.2-sol", "low", "low", 200},
+		{"explicit medium", "o3", "medium", "medium", 200},
+		{"explicit max clamped to high on o3", "o3", "max", "high", 200},
+		{"explicit off omits field", "claude-opus-4-6", "off", "", 200},
+		{"non-reasoning model omits explicit effort", "gpt-4o", "high", "", 200},
+		{"invalid effort rejected", "o3", "ultra", "", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := gin.New()
+			r.Use(func(c *gin.Context) { c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 7}) })
+			called := false
+			r.POST("/chat", prepareStudioChat(newStudioAIRouteKeyService(7)), func(c *gin.Context) {
+				called = true
+				var body map[string]any
+				require.NoError(t, json.NewDecoder(c.Request.Body).Decode(&body))
+				if tc.want == "" {
+					require.NotContains(t, body, "reasoning_effort")
+				} else {
+					require.Equal(t, tc.want, body["reasoning_effort"])
+				}
+				c.Status(200)
+			})
+			req := httptest.NewRequest("POST", "/chat", strings.NewReader(`{"key_id":11,"model":"`+tc.model+`","reasoning_effort":"`+tc.effort+`","messages":[{"role":"user","content":"hello"}]}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			require.Equal(t, tc.status, rec.Code)
+			require.Equal(t, tc.status == 200, called)
 		})
 	}
 }

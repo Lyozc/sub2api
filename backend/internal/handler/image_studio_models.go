@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -55,10 +56,11 @@ func (h *GatewayHandler) ImageStudioModels(c *gin.Context, apiKeyService *servic
 		}
 		for _, id := range ids {
 			id = strings.TrimSpace(id)
-			if id == "" || seen[id] || !isImageStudioModel(id, g.Platform) {
+			key := fmt.Sprintf("%d:%s", g.ID, id)
+			if id == "" || seen[key] || !isImageStudioModel(id, g.Platform) {
 				continue
 			}
-			seen[id] = true
+			seen[key] = true
 			out = append(out, modelItem{ID: id, GroupID: g.ID, GroupName: g.Name, Platform: string(g.Platform)})
 		}
 	}

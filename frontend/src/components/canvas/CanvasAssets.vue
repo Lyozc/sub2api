@@ -41,55 +41,65 @@
     <div class="studio-scroll flex-1 p-4">
       <!-- 旧版历史导入提示(组件自带下外边距,无内容时不渲染) -->
       <StudioLegacyHistory kind="image" @imported="loadImageHistory" />
+      <StudioLegacyHistory kind="video" @imported="loadVideoHistory" />
 
-      <div v-if="items.length" class="asset-grid">
-        <figure v-for="item in items" :key="item.kind + item.id" class="asset-card">
-          <div class="asset-media">
-            <button
-              v-if="item.kind === 'image'"
-              type="button"
-              class="asset-open"
-              :aria-label="t('canvasChat.preview')"
-              :title="t('canvasChat.preview')"
-              @click="viewer = item.url"
-            >
-              <img
-                :src="item.url"
-                class="aspect-square w-full select-none object-contain"
-                draggable="false"
-                alt=""
-              />
-            </button>
-            <video v-else :src="item.url" controls preload="metadata" class="aspect-video w-full bg-black object-contain"></video>
-          </div>
-          <figcaption class="asset-caption">
-            <span class="asset-caption-prompt" :title="item.prompt || t('canvas.assetsNoPrompt')">{{ item.prompt || t('canvas.assetsNoPrompt') }}</span>
-            <span class="asset-caption-meta">
-              <span class="asset-kind">{{ t(item.kind === 'image' ? 'canvas.kindImage' : 'canvas.kindVideo') }}</span>
-              <span v-if="item.model" class="asset-caption-model" :title="item.model">{{ item.model }}</span>
-              <time :datetime="new Date(item.ts).toISOString()">{{ formatTime(item.ts) }}</time>
-            </span>
-            <div class="asset-actions">
+      <template v-if="visibleItems.length">
+        <div class="asset-grid">
+          <figure v-for="item in visibleItems" :key="item.kind + item.id" class="asset-card">
+            <div class="asset-media">
               <button
-                v-if="item.prompt?.trim()"
+                v-if="item.kind === 'image'"
                 type="button"
-                class="studio-btn studio-btn--accent-soft studio-btn--sm"
-                @click="fillPrompt(item.kind, item.prompt)"
-              ><Icon name="edit" size="xs" aria-hidden="true" />{{ t('canvas.reusePrompt') }}</button>
-              <a :href="item.url" :download="item.download" class="studio-icon-btn ml-auto" :title="t('imageStudio.download')" :aria-label="t('imageStudio.download')">
-                <Icon name="download" size="xs" aria-hidden="true" />
-              </a>
-              <button
-                type="button"
-                class="studio-icon-btn asset-delete"
-                :title="t('common.delete')"
-                :aria-label="t('common.delete')"
-                @click="item.remove()"
-              ><Icon name="trash" size="xs" aria-hidden="true" /></button>
+                class="asset-open"
+                :aria-label="t('canvasChat.preview')"
+                :title="t('canvasChat.preview')"
+                @click="viewer = item.url"
+              >
+                <img
+                  :src="item.url"
+                  loading="lazy"
+                  decoding="async"
+                  class="aspect-square w-full select-none object-contain"
+                  draggable="false"
+                  alt=""
+                />
+              </button>
+              <video v-else :src="item.url" controls playsinline preload="none" class="aspect-video w-full bg-black object-contain"></video>
             </div>
-          </figcaption>
-        </figure>
-      </div>
+            <figcaption class="asset-caption">
+              <span class="asset-caption-prompt" :title="item.prompt || t('canvas.assetsNoPrompt')">{{ item.prompt || t('canvas.assetsNoPrompt') }}</span>
+              <span class="asset-caption-meta">
+                <span class="asset-kind">{{ t(item.kind === 'image' ? 'canvas.kindImage' : 'canvas.kindVideo') }}</span>
+                <span v-if="item.model" class="asset-caption-model" :title="item.model">{{ item.model }}</span>
+                <time :datetime="new Date(item.ts).toISOString()">{{ formatTime(item.ts) }}</time>
+              </span>
+              <div class="asset-actions">
+                <button
+                  v-if="item.prompt?.trim()"
+                  type="button"
+                  class="studio-btn studio-btn--accent-soft studio-btn--sm"
+                  @click="fillPrompt(item.kind, item.prompt)"
+                ><Icon name="edit" size="xs" aria-hidden="true" />{{ t('canvas.reusePrompt') }}</button>
+                <a :href="item.url" :download="item.download" class="studio-icon-btn ml-auto" :title="t('imageStudio.download')" :aria-label="t('imageStudio.download')">
+                  <Icon name="download" size="xs" aria-hidden="true" />
+                </a>
+                <button
+                  type="button"
+                  class="studio-icon-btn asset-delete"
+                  :title="t('common.delete')"
+                  :aria-label="t('common.delete')"
+                  @click="confirmRemove(item)"
+                ><Icon name="trash" size="xs" aria-hidden="true" /></button>
+              </div>
+            </figcaption>
+          </figure>
+        </div>
+        <div v-if="remainingCount > 0" class="mt-4 flex justify-center">
+          <button type="button" class="studio-btn studio-btn--ghost" @click="visibleLimit += PAGE_SIZE">
+            {{ t('canvas.assetsLoadMore', { n: remainingCount }) }}
+          </button>
+        </div>
+      </template>
 
       <div v-else class="studio-empty">
         <span class="studio-empty-mark" aria-hidden="true"><Icon name="inbox" size="lg" /></span>
@@ -134,7 +144,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useStudioDialog } from '@/composables/useStudioDialog'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
@@ -156,44 +166,50 @@ const { items: imageHistory, objectUrlFor: imageObjectUrl } = useStudioImageAsse
 
 const KIND_FILTERS = ['all', 'image', 'video'] as const
 type KindFilter = typeof KIND_FILTERS[number]
+const PAGE_SIZE = 36
 
 const search = ref('')
 const kind = ref<KindFilter>('all')
+const visibleLimit = ref(PAGE_SIZE)
 const viewer = ref<string | null>(null)
 const dialog = ref<HTMLElement>()
 useStudioDialog(dialog, () => { viewer.value = null }, computed(() => Boolean(viewer.value)))
 
-interface AssetItem {
+watch([search, kind], () => { visibleLimit.value = PAGE_SIZE })
+
+interface AssetEntry {
   kind: 'image' | 'video'
   id: string | number
   ts: number
-  url: string
+  resolveUrl: () => string
   prompt: string
   model: string
   download: string
   remove: () => void
 }
 
-/** 搜索结果(含两种类型);提示词与模型都参与匹配,与搜索框提示一致 */
-const matched = computed<AssetItem[]>(() => {
+interface AssetItem extends Omit<AssetEntry, 'resolveUrl'> {
+  url: string
+}
+
+/** 搜索结果(含两种类型);仅对当前可见分页创建 ObjectURL,避免一次性全量生成 */
+const matched = computed<AssetEntry[]>(() => {
   const kw = search.value.trim().toLowerCase()
   const hit = (item: { prompt: string; model: string }) =>
     !kw || `${item.prompt} ${item.model}`.toLowerCase().includes(kw)
-  const out: AssetItem[] = []
+  const out: AssetEntry[] = []
   for (const item of imageHistory.value) {
-    if (!hit(item)) continue
-    const url = imageObjectUrl(item)
-    if (!url) continue
+    if (!hit(item) || !item.images[0]?.blob) continue
     out.push({
-      kind: 'image', id: item.id, ts: item.ts, url, prompt: item.prompt, model: item.model,
-      download: `image-${item.ts}.${imageFileExtension(item.images[0].blob!)}`,
+      kind: 'image', id: item.id, ts: item.ts, resolveUrl: () => imageObjectUrl(item), prompt: item.prompt, model: item.model,
+      download: `image-${item.ts}.${imageFileExtension(item.images[0].blob)}`,
       remove: () => void item.remove()
     })
   }
   for (const item of videoHistory.value) {
     if (!hit(item)) continue
     out.push({
-      kind: 'video', id: item.id, ts: item.ts, url: historyVideoUrl(item), prompt: item.prompt, model: item.model,
+      kind: 'video', id: item.id, ts: item.ts, resolveUrl: () => historyVideoUrl(item), prompt: item.prompt, model: item.model,
       download: `video-${item.ts}.mp4`,
       remove: () => void deleteVideoHistory(item.id)
     })
@@ -206,6 +222,13 @@ const counts = computed<Record<KindFilter, number>>(() => ({
   video: matched.value.filter(item => item.kind === 'video').length
 }))
 const items = computed(() => kind.value === 'all' ? matched.value : matched.value.filter(item => item.kind === kind.value))
+const visibleItems = computed<AssetItem[]>(() =>
+  items.value.slice(0, visibleLimit.value).flatMap(entry => {
+    const url = entry.resolveUrl()
+    return url ? [{ ...entry, url }] : []
+  })
+)
+const remainingCount = computed(() => Math.max(0, items.value.length - visibleLimit.value))
 const filtersActive = computed(() => Boolean(search.value.trim()) || kind.value !== 'all')
 const emptyState = computed(() => {
   if (search.value.trim()) return { title: 'canvas.assetsNoMatch', text: 'canvas.assetsNoMatchHint' }
@@ -216,6 +239,10 @@ function clearFilters() {
   search.value = ''
   kind.value = 'all'
 }
+function confirmRemove(item: AssetItem) {
+  if (!window.confirm(t('canvas.assetDeleteConfirm'))) return
+  item.remove()
+}
 function formatTime(ts: number) {
   return new Intl.DateTimeFormat(locale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(ts)
 }
@@ -224,17 +251,12 @@ function goTab(tab: 'chat' | 'video') {
   activeTab.value = tab
 }
 
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && viewer.value) viewer.value = null
-}
-onMounted(() => {
-  window.addEventListener('keydown', onKeydown)
+function refreshAssets() {
   void loadImageHistory()
   void loadVideoHistory()
-})
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
-})
+}
+onMounted(refreshAssets)
+onActivated(refreshAssets)
 </script>
 
 <style scoped>

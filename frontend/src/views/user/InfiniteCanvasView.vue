@@ -32,35 +32,35 @@
 
       <!-- 内容区 -->
       <div :key="sessionRevision" class="studio-body min-h-0 flex-1">
-        <CanvasConversation v-if="activeTab === 'conversation'" class="h-full" />
-        <CanvasChatDraw v-else-if="activeTab === 'chat'" class="h-full" />
-        <CanvasVideoStudio v-else-if="activeTab === 'video'" class="h-full" />
-        <CanvasPromptLibrary v-else-if="activeTab === 'prompts'" class="h-full" />
-        <CanvasAssets v-else-if="activeTab === 'assets'" class="h-full" />
-        <CanvasConfig v-else-if="activeTab === 'config'" />
+        <KeepAlive>
+          <component :is="activeComponent" :class="activeTab === 'config' ? undefined : 'h-full'" />
+        </KeepAlive>
       </div>
     </div>
   </component>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, watch, ref, onMounted, onUnmounted } from 'vue'
+import { computed, defineAsyncComponent, watch, ref, onMounted, onUnmounted, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
-import CanvasVideoStudio from '@/components/canvas/CanvasVideoStudio.vue'
-import CanvasPromptLibrary from '@/components/canvas/CanvasPromptLibrary.vue'
-import CanvasAssets from '@/components/canvas/CanvasAssets.vue'
 import StudioSectionNav from '@/components/canvas/StudioSectionNav.vue'
-import { studioSections } from '@/components/canvas/studioSections'
-import CanvasConfig from '@/components/canvas/CanvasConfig.vue'
+import { studioSections, type StudioTab } from '@/components/canvas/studioSections'
 import { activeTab } from '@/composables/useInfiniteCanvas'
 import '@/components/canvas/studio-shell.css'
 import '@/components/canvas/studio-night.css'
 
-const CanvasChatDraw = defineAsyncComponent(() => import('@/components/canvas/CanvasChatDraw.vue'))
-const CanvasConversation = defineAsyncComponent(() => import('@/components/canvas/CanvasConversation.vue'))
+const tabComponents: Record<StudioTab, Component> = {
+  conversation: defineAsyncComponent(() => import('@/components/canvas/CanvasConversation.vue')),
+  chat: defineAsyncComponent(() => import('@/components/canvas/CanvasChatDraw.vue')),
+  video: defineAsyncComponent(() => import('@/components/canvas/CanvasVideoStudio.vue')),
+  prompts: defineAsyncComponent(() => import('@/components/canvas/CanvasPromptLibrary.vue')),
+  assets: defineAsyncComponent(() => import('@/components/canvas/CanvasAssets.vue')),
+  config: defineAsyncComponent(() => import('@/components/canvas/CanvasConfig.vue')),
+}
+const activeComponent = computed(() => tabComponents[activeTab.value] || tabComponents.chat)
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()

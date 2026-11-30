@@ -27,7 +27,10 @@ export interface OnlineSource {
   loadedAt: number
 }
 
-const BASE = 'https://raw.githubusercontent.com/yukkcat/image-prompts/main/dist/sources'
+const BASES = [
+  'https://raw.githubusercontent.com/yukkcat/image-prompts/main/dist/sources',
+  'https://cdn.jsdelivr.net/gh/yukkcat/image-prompts@main/dist/sources'
+]
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000
 
 export const SOURCES: Array<{ id: string; file: string; name: string }> = [
@@ -120,7 +123,18 @@ export async function loadSource(id: string, force = false) {
   src.loading = true
   src.error = ''
   try {
-    const res = await fetch(`${BASE}/${src.file}`, { signal: AbortSignal.timeout(20000) })
+    let res: Response | null = null
+    let networkErr: unknown
+    for (const [idx, base] of BASES.entries()) {
+      try {
+        res = await fetch(`${base}/${src.file}`, { signal: AbortSignal.timeout(idx === 0 ? 10000 : 18000) })
+        break
+      } catch (err) {
+        networkErr = err
+        if (!current()) return
+      }
+    }
+    if (!res) throw networkErr instanceof Error ? networkErr : new Error(t('canvas.onlineLoadFailed'))
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = await res.json() as Array<Partial<OnlinePrompt>>
     if (!current()) return
@@ -140,7 +154,7 @@ export async function loadSource(id: string, force = false) {
 }
 
 export function rememberOnlinePrompt(p: OnlinePrompt): { name: string; category: string; content: string } {
-  return { name: p.title.slice(0, 60), category: '在线收藏', content: p.prompt }
+  return { name: p.title.slice(0, 60), category: t('canvas.onlineFavCategory'), content: p.prompt }
 }
 
 window.addEventListener('studio-session-ended', () => {
