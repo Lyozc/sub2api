@@ -33,13 +33,13 @@ func StudioChatReasoningEffort(model string) string {
 		}
 		return "high"
 	}
-	if strings.HasPrefix(canonical, "deepseek-") && !supportsOpenAIReasoningEffortMax(canonical) {
+	if strings.HasPrefix(canonical, "deepseek-") && !studioModelSupportsMaxEffort(canonical) {
 		if canonical == "deepseek-chat" {
 			return ""
 		}
 		return "high"
 	}
-	if supportsOpenAIReasoningEffortMax(canonical) {
+	if studioModelSupportsMaxEffort(canonical) {
 		return "max"
 	}
 	best, bestRank := "", 0
@@ -49,6 +49,30 @@ func StudioChatReasoningEffort(model string) string {
 		}
 	}
 	return best
+}
+
+// studioModelSupportsMaxEffort reports known model families whose upstream
+// reasoning scale has a distinct "max" level so Studio Chat does not send
+// "max" to unknown or non-reasoning models.
+func studioModelSupportsMaxEffort(model string) bool {
+	if isOpenAIGPT6Model(model) || isOpenAIGPT56Model(model) {
+		return true
+	}
+
+	normalized := strings.ToLower(lastOpenAIModelSegment(model))
+	normalized = strings.ReplaceAll(normalized, "_", "-")
+	switch {
+	case strings.HasPrefix(normalized, "deepseek-v4"), strings.HasPrefix(normalized, "deepseek-flash"):
+		return true
+	case strings.HasPrefix(normalized, "glm-"):
+		return true
+	case strings.HasPrefix(normalized, "kimi-"), strings.HasPrefix(normalized, "moonshot-"):
+		return true
+	case normalized == "k3" || strings.HasPrefix(normalized, "k3-") || strings.HasPrefix(normalized, "k3."):
+		return true
+	default:
+		return false
+	}
 }
 
 // ResolveStudioChatReasoningEffort validates an optional user-selected effort

@@ -5,7 +5,10 @@
         <h1 class="client-account-title text-xl font-extrabold tracking-tight sm:text-2xl">{{ t('usage.title') }}</h1>
         <p class="client-account-summary mt-0.5 text-xs">{{ t('usage.description') }}</p>
       </header>
-      <UsageStatsCards :stats="usageStats" :show-account-cost="false" :show-standard-cost="false" />
+      <UsageStatsCards v-if="usageStats" :stats="usageStats" :show-account-cost="false" :show-standard-cost="false" />
+      <p v-else class="card p-4 text-sm text-gray-500" role="status">
+        {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
+      </p>
 
       <!-- Compact Tabbed & Collapsible Analytics Panel (replaces 4 stacked heavy charts) -->
       <div class="card overflow-hidden">
@@ -418,6 +421,7 @@ const applyErrorFilters = () => {
 let abortController: AbortController | null = null
 let chartReqSeq = 0
 let statsReqSeq = 0
+let errorReqSeq = 0
 let modelStatsReqSeq = 0
 
 const formatLocalDate = (date: Date): string =>
@@ -556,6 +560,7 @@ const loadLogs = async () => {
 
 const loadStats = async () => {
   const seq = ++statsReqSeq
+  usageStats.value = null
   endpointStatsLoading.value = true
   try {
     const stats = await usageAPI.getStats(normalizedFilters.value)
@@ -952,12 +957,15 @@ const resetErrorRows = () => {
   if (activeTab.value === 'errors') {
     void loadErrors()
   } else {
+    ++errorReqSeq
+    errorLoading.value = false
     errorRows.value = []
     errorTotal.value = 0
   }
 }
 
 const loadErrors = async () => {
+  const seq = ++errorReqSeq
   errorLoading.value = true
   try {
     const resp = await usageAPI.listMyErrorRequests({
@@ -972,13 +980,17 @@ const loadErrors = async () => {
       sort_by: errorSortBy.value,
       sort_order: errorSortOrder.value,
     })
+    if (seq !== errorReqSeq) return
     errorRows.value = resp.items
     errorTotal.value = resp.total
   } catch (error) {
+    if (seq !== errorReqSeq) return
+    errorRows.value = []
+    errorTotal.value = 0
     console.error('[UsageView] loadErrors failed:', error)
     appStore.showError(t('usage.errors.failedToLoad'))
   } finally {
-    errorLoading.value = false
+    if (seq === errorReqSeq) errorLoading.value = false
   }
 }
 
@@ -1014,6 +1026,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  ++errorReqSeq
   abortController?.abort()
   document.removeEventListener('click', handleColumnClickOutside)
 })
