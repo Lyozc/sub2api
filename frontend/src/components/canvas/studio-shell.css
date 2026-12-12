@@ -9,65 +9,98 @@
 
 .studio-shell {
   color-scheme: light;
-  --st-bg: theme('colors.gray.50');
-  --st-panel: theme('colors.white');
-  --st-panel-soft: theme('colors.gray.50');
-  --st-surface: theme('colors.gray.100');
-  --st-border: theme('colors.gray.200');
-  --st-border-strong: theme('colors.gray.300');
-  --st-text: theme('colors.gray.900');
-  --st-text-soft: theme('colors.gray.600');
-  --st-muted: theme('colors.gray.500');
-  --st-accent: theme('colors.primary.600');
-  --st-accent-hover: theme('colors.primary.700');
-  --st-accent-on: theme('colors.white');
-  --st-accent-soft: theme('colors.primary.50');
-  --st-accent-border: theme('colors.primary.200');
-  --st-accent-text: theme('colors.primary.700');
-  --st-focus: theme('colors.primary.500');
-  --st-danger: #b91c1c;
-  --st-danger-soft: #fef2f2;
-  --st-danger-border: #fecaca;
-  --st-warn: #92400e;
-  --st-warn-soft: #fffbeb;
-  --st-warn-border: #fde68a;
-  --st-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --st-shadow: 0 10px 30px -22px rgba(16, 24, 40, 0.2);
-  --st-shadow-lg: 0 18px 44px -30px rgba(16, 24, 40, 0.28);
-  --st-radius: 10px;
-  --st-radius-lg: 12px;
+  --st-bg: #f5f5f7;
+  --st-panel: rgba(255, 255, 255, 0.94);
+  --st-panel-solid: #ffffff;
+  --st-panel-soft: rgba(239, 239, 244, 0.92);
+  --st-surface: rgba(232, 232, 238, 0.9);
+  --st-border: rgba(23, 22, 28, 0.10);
+  --st-border-strong: rgba(109, 40, 217, 0.40);
+  --st-text: #17161c;
+  --st-text-soft: #4a4853;
+  --st-muted: #5d5b66;
+  --st-accent: #6d28d9;
+  --st-accent-hover: #7c3aed;
+  --st-accent-on: #ffffff;
+  --st-accent-soft: rgba(109, 40, 217, 0.09);
+  --st-accent-border: rgba(109, 40, 217, 0.34);
+  --st-accent-text: #6d28d9;
+  --st-focus: #6d28d9;
+  --st-cta-gradient: #6d28d9;
+  --st-cta-gradient-hover: #7c3aed;
+  --st-cta-shadow: none;
+  --st-pill-gradient: rgba(109, 40, 217, 0.09);
+  --st-dock-bg: #ffffff;
+  --st-thumb: #ffffff;
+  --st-dock-shadow: 0 18px 40px -18px rgba(24, 16, 48, 0.22), 0 0 0 1px rgba(23, 22, 28, 0.08);
+  --st-omni-bg: #ffffff;
+  --st-omni-border: rgba(23, 22, 28, 0.12);
+  --st-omni-shadow: 0 12px 32px -20px rgba(24, 16, 48, 0.20);
+  --st-omni-focus-shadow: 0 12px 32px -20px rgba(24, 16, 48, 0.24), 0 0 0 1px rgba(109, 40, 217, 0.40);
+  --st-orb-1: none;
+  --st-orb-2: none;
+  --st-dot-color: transparent;
+  --st-code-bg: rgba(244, 243, 247, 0.95);
+  --st-danger: #dc2626;
+  --st-danger-soft: rgba(254, 226, 226, 0.72);
+  --st-danger-border: rgba(248, 113, 113, 0.42);
+  --st-warn: #b45309;
+  --st-warn-soft: rgba(254, 243, 199, 0.76);
+  --st-warn-border: rgba(251, 191, 36, 0.45);
+  --st-shadow-sm: 0 2px 8px -2px rgba(15, 23, 42, 0.06);
+  --st-shadow: 0 12px 32px -16px rgba(15, 23, 42, 0.12);
+  --st-shadow-lg: 0 22px 50px -20px rgba(15, 23, 42, 0.18);
+  --st-radius: 14px;
+  --st-radius-lg: 18px;
   min-width: 0;
   color: var(--st-text);
   background: var(--st-bg);
 }
 
-.dark .studio-shell {
+.dark .studio-shell:not([data-studio-theme="light"]),
+.studio-shell[data-studio-theme="dark"] {
   color-scheme: dark;
-  --st-bg: theme('colors.dark.950');
-  --st-panel: theme('colors.dark.900');
-  --st-panel-soft: theme('colors.dark.800');
-  --st-surface: theme('colors.dark.800');
-  --st-border: theme('colors.dark.700');
-  --st-border-strong: theme('colors.dark.600');
-  --st-text: theme('colors.gray.100');
-  --st-text-soft: theme('colors.dark.300');
-  --st-muted: theme('colors.dark.400');
-  --st-accent: theme('colors.primary.500');
-  --st-accent-hover: theme('colors.primary.400');
-  --st-accent-on: theme('colors.primary.950');
-  --st-accent-soft: color-mix(in srgb, var(--st-accent) 12%, transparent);
-  --st-accent-border: color-mix(in srgb, var(--st-accent) 36%, transparent);
-  --st-accent-text: theme('colors.primary.300');
-  --st-focus: theme('colors.primary.400');
+  --st-bg: #09090b;
+  --st-panel: rgba(21, 21, 25, 0.94);
+  --st-panel-solid: #151519;
+  --st-panel-soft: rgba(28, 28, 33, 0.92);
+  --st-surface: rgba(32, 32, 38, 0.9);
+  --st-border: rgba(255, 255, 255, 0.09);
+  --st-border-strong: rgba(167, 139, 250, 0.45);
+  --st-text: #f5f5f7;
+  --st-text-soft: #b8b8c0;
+  --st-muted: #a1a1aa;
+  --st-accent: #a78bfa;
+  --st-accent-hover: #c4b5fd;
+  --st-accent-on: #120a24;
+  --st-accent-soft: rgba(167, 139, 250, 0.13);
+  --st-accent-border: rgba(167, 139, 250, 0.40);
+  --st-accent-text: #c4b5fd;
+  --st-focus: #a78bfa;
+  --st-cta-gradient: #a78bfa;
+  --st-cta-gradient-hover: #c4b5fd;
+  --st-cta-shadow: none;
+  --st-pill-gradient: rgba(167, 139, 250, 0.13);
+  --st-dock-bg: #151519;
+  --st-thumb: #33333c;
+  --st-dock-shadow: 0 22px 48px -16px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --st-omni-bg: #111114;
+  --st-omni-border: rgba(255, 255, 255, 0.11);
+  --st-omni-shadow: none;
+  --st-omni-focus-shadow: 0 0 0 1px rgba(167, 139, 250, 0.45);
+  --st-orb-1: none;
+  --st-orb-2: none;
+  --st-dot-color: transparent;
+  --st-code-bg: rgba(18, 18, 21, 0.95);
   --st-danger: #fca5a5;
-  --st-danger-soft: rgba(185, 28, 28, 0.18);
-  --st-danger-border: rgba(248, 113, 113, 0.35);
+  --st-danger-soft: rgba(185, 28, 28, 0.20);
+  --st-danger-border: rgba(248, 113, 113, 0.36);
   --st-warn: #fcd34d;
-  --st-warn-soft: rgba(180, 83, 9, 0.18);
-  --st-warn-border: rgba(252, 211, 77, 0.3);
-  --st-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --st-shadow: 0 12px 30px -20px rgba(0, 0, 0, 0.6);
-  --st-shadow-lg: 0 20px 48px -28px rgba(0, 0, 0, 0.7);
+  --st-warn-soft: rgba(180, 83, 9, 0.20);
+  --st-warn-border: rgba(252, 211, 77, 0.34);
+  --st-shadow-sm: 0 2px 10px -2px rgba(0, 0, 0, 0.48);
+  --st-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.76);
+  --st-shadow-lg: 0 24px 56px -20px rgba(0, 0, 0, 0.88);
 }
 
 /* ---------------------------------------------------------------- shell ---- */
@@ -93,9 +126,6 @@
 .studio-segment-item:focus-visible,
 .studio-chip:focus-visible,
 .studio-link-btn:focus-visible,
-.studio-field:has(input:focus-visible),
-.studio-input--boxed:focus-visible,
-.studio-textarea:focus-visible,
 .studio-dialog:focus-visible,
 .studio-card a:focus-visible,
 .studio-card button:focus-visible {
@@ -242,23 +272,22 @@
   gap: 8px;
 }
 
-/* Visibility helpers for icon buttons. Declared here rather than with Tailwind
- * utilities so they always win over the `display` set by .studio-icon-btn,
- * regardless of stylesheet order. */
-.studio-icon-btn.studio-mobile-only {
-  display: inline-grid;
+/* Visibility helpers for responsive buttons inside .studio-shell. Declared here
+ * rather than with Tailwind utilities so they always win over button display rules. */
+.studio-shell .studio-mobile-only {
+  display: inline-flex !important;
 }
 
-.studio-icon-btn.studio-desktop-only {
-  display: none;
+.studio-shell .studio-desktop-only {
+  display: none !important;
 }
 
 @media (min-width: 1024px) {
-  .studio-icon-btn.studio-mobile-only {
-    display: none;
+  .studio-shell .studio-mobile-only {
+    display: none !important;
   }
-  .studio-icon-btn.studio-desktop-only {
-    display: inline-grid;
+  .studio-shell .studio-desktop-only {
+    display: inline-flex !important;
   }
 }
 
@@ -858,13 +887,14 @@
 .studio-overlay {
   position: fixed;
   inset: 0;
-  z-index: 110;
+  z-index: 220;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(8, 13, 24, 0.55);
-  backdrop-filter: blur(2px);
+  background: rgba(4, 7, 15, 0.64);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .studio-dialog {
@@ -875,9 +905,11 @@
   min-width: 0;
   flex-direction: column;
   border: 1px solid var(--st-border);
-  border-radius: var(--st-radius-lg);
-  background: var(--st-panel);
-  box-shadow: var(--st-shadow-lg);
+  border-radius: 20px;
+  background: var(--st-dock-bg);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: var(--st-dock-shadow);
   overflow: hidden;
 }
 

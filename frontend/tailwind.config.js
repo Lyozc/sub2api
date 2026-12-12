@@ -5,47 +5,56 @@ export default {
   theme: {
     extend: {
       colors: {
-        // 主色调 - Teal/Cyan 青色系
+        // 主色调：数值在 style.css 里按用户端 / 管理后台分别定义（用户端紫色，管理后台青色）
         primary: {
-          50: '#f0fdfa',
-          100: '#ccfbf1',
-          200: '#99f6e4',
-          300: '#5eead4',
-          400: '#2dd4bf',
-          500: '#14b8a6',
-          600: '#0d9488',
-          700: '#0f766e',
-          800: '#115e59',
-          900: '#134e4a',
-          950: '#042f2e'
+          50: 'rgb(var(--c-primary-50) / <alpha-value>)',
+          100: 'rgb(var(--c-primary-100) / <alpha-value>)',
+          200: 'rgb(var(--c-primary-200) / <alpha-value>)',
+          300: 'rgb(var(--c-primary-300) / <alpha-value>)',
+          400: 'rgb(var(--c-primary-400) / <alpha-value>)',
+          500: 'rgb(var(--c-primary-500) / <alpha-value>)',
+          600: 'rgb(var(--c-primary-600) / <alpha-value>)',
+          700: 'rgb(var(--c-primary-700) / <alpha-value>)',
+          800: 'rgb(var(--c-primary-800) / <alpha-value>)',
+          900: 'rgb(var(--c-primary-900) / <alpha-value>)',
+          950: 'rgb(var(--c-primary-950) / <alpha-value>)'
         },
-        // 辅助色 - 深蓝灰
+        // 辅助色 - Neon Cyber Violet 赛博霓虹紫
         accent: {
-          50: '#f8fafc',
-          100: '#f1f5f9',
-          200: '#e2e8f0',
-          300: '#cbd5e1',
-          400: '#94a3b8',
-          500: '#64748b',
-          600: '#475569',
-          700: '#334155',
-          800: '#1e293b',
-          900: '#0f172a',
-          950: '#020617'
+          50: '#faf5ff',
+          100: '#f3e8ff',
+          200: '#e9d5ff',
+          300: '#d8b4fe',
+          400: '#c084fc',
+          500: '#a855f7',
+          600: '#9333ea',
+          700: '#7e22ce',
+          800: '#6b21a8',
+          900: '#581c87',
+          950: '#3b0764'
         },
-        // 深色模式背景
+        // 赛博荧光点缀色
+        cyber: {
+          cyan: '#00f0ff',
+          violet: '#a855f7',
+          magenta: '#ec4899',
+          blue: '#3b82f6',
+          emerald: '#10b981',
+          amber: '#f59e0b'
+        },
+        // 深色背景：数值在 style.css 里按用户端（中性黑）/ 管理后台（深海军蓝）分别定义
         dark: {
-          50: '#f8fafc',
-          100: '#f1f5f9',
-          200: '#e2e8f0',
-          300: '#cbd5e1',
-          400: '#94a3b8',
-          500: '#64748b',
-          600: '#475569',
-          700: '#334155',
-          800: '#1e293b',
-          900: '#0f172a',
-          950: '#020617'
+          50: 'rgb(var(--c-dark-50) / <alpha-value>)',
+          100: 'rgb(var(--c-dark-100) / <alpha-value>)',
+          200: 'rgb(var(--c-dark-200) / <alpha-value>)',
+          300: 'rgb(var(--c-dark-300) / <alpha-value>)',
+          400: 'rgb(var(--c-dark-400) / <alpha-value>)',
+          500: 'rgb(var(--c-dark-500) / <alpha-value>)',
+          600: 'rgb(var(--c-dark-600) / <alpha-value>)',
+          700: 'rgb(var(--c-dark-700) / <alpha-value>)',
+          800: 'rgb(var(--c-dark-800) / <alpha-value>)',
+          900: 'rgb(var(--c-dark-900) / <alpha-value>)',
+          950: 'rgb(var(--c-dark-950) / <alpha-value>)'
         }
       },
       fontFamily: {
@@ -65,22 +74,23 @@ export default {
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
       },
       boxShadow: {
-        glass: '0 8px 32px rgba(0, 0, 0, 0.08)',
-        'glass-sm': '0 4px 16px rgba(0, 0, 0, 0.06)',
-        glow: '0 0 20px rgba(20, 184, 166, 0.25)',
-        'glow-lg': '0 0 40px rgba(20, 184, 166, 0.35)',
-        card: '0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06)',
-        'card-hover': '0 10px 40px rgba(0, 0, 0, 0.08)',
-        'inner-glow': 'inset 0 1px 0 rgba(255, 255, 255, 0.1)'
+        glass: '0 8px 32px rgba(4, 7, 17, 0.14)',
+        'glass-sm': '0 4px 16px rgba(4, 7, 17, 0.08)',
+        glow: '0 0 22px rgba(6, 182, 212, 0.32)',
+        'glow-lg': '0 0 42px rgba(6, 182, 212, 0.42)',
+        'cyber-violet': '0 0 28px rgba(168, 85, 247, 0.28)',
+        card: '0 2px 10px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04)',
+        'card-hover': '0 14px 36px -8px rgba(6, 182, 212, 0.16), 0 4px 14px rgba(15, 23, 42, 0.08)',
+        'inner-glow': 'inset 0 1px 0 rgba(56, 189, 248, 0.14)'
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
-        'gradient-primary': 'linear-gradient(135deg, #14b8a6 0%, #0d9488 100%)',
-        'gradient-dark': 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
+        'gradient-primary': 'linear-gradient(135deg, #06b6d4 0%, #2563eb 55%, #7c3aed 100%)',
+        'gradient-dark': 'linear-gradient(135deg, #0e1628 0%, #080d1a 100%)',
         'gradient-glass':
-          'linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0.05) 100%)',
+          'linear-gradient(135deg, rgba(56,189,248,0.10) 0%, rgba(168,85,247,0.05) 100%)',
         'mesh-gradient':
-          'radial-gradient(at 40% 20%, rgba(20, 184, 166, 0.12) 0px, transparent 50%), radial-gradient(at 80% 0%, rgba(6, 182, 212, 0.08) 0px, transparent 50%), radial-gradient(at 0% 50%, rgba(20, 184, 166, 0.08) 0px, transparent 50%)'
+          'radial-gradient(at 18% 12%, rgba(6, 182, 212, 0.14) 0px, transparent 52%), radial-gradient(at 85% 6%, rgba(168, 85, 247, 0.11) 0px, transparent 48%), radial-gradient(at 50% 90%, rgba(37, 99, 235, 0.09) 0px, transparent 55%)'
       },
       animation: {
         'fade-in': 'fadeIn 0.3s ease-out',

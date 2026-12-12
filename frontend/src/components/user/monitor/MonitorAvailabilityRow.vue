@@ -42,8 +42,11 @@ const displayValue = computed(() => {
   return props.value.toFixed(2)
 })
 
+// 色相表示好坏（红→绿）；浅色主题下降低亮度，保证白底上的大号数字也看得清（对比度 ≥ 3）
 const colorStyle = computed(() => {
   const colour = hslForPct(props.value)
-  return colour ? { color: colour } : { color: 'rgb(156 163 175)' }
+  if (!colour) return { color: 'rgb(100 116 139)' }
+  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  return { color: isDark ? colour : colour.replace(/(\d+(?:\.\d+)?)%\)$/, '32%)') }
 })
 </script>

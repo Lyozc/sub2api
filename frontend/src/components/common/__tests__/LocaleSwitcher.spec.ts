@@ -22,7 +22,8 @@ const mountSwitcher = () =>
 
 const choose = async (wrapper: ReturnType<typeof mountSwitcher>, name: string) => {
   await wrapper.get('button').trigger('click')
-  const option = wrapper.findAll('button').find((button) => button.text().includes(name))
+  // 第一个按钮是触发器（会显示当前语言名），只在下拉选项里找
+  const option = wrapper.findAll('button').slice(1).find((button) => button.text().includes(name))
   await option!.trigger('click')
   await flushPromises()
 }

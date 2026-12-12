@@ -84,13 +84,15 @@ const modelData = computed(() => !props.models?.length ? null : {
   labels: props.models.map((m: ModelStat) => m.model),
   datasets: [{
     data: props.models.map((m: ModelStat) => m.total_tokens),
-    backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
+    backgroundColor: ['#06b6d4', '#a855f7', '#3b82f6', '#ec4899', '#10b981', '#f59e0b', '#6366f1', '#22d3ee'],
+    borderWidth: 0
   }]
 })
 
 const doughnutOptions = {
   responsive: true,
   maintainAspectRatio: false,
+  cutout: '68%',
   plugins: {
     legend: { display: false },
     tooltip: {

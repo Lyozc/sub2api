@@ -44,6 +44,19 @@ export default {
     output: 'Output',
     cache: 'Cache',
     recentUsage: 'Recent Usage',
+    recentUsageHint: 'Costs appear here after you create something or call a model.',
+    recentCreations: 'Recent Creations',
+    noRecentCreations: 'No local creations yet',
+    noRecentCreationsHint: 'Chats, images, and videos created in this browser appear here so you can pick up right where you left off.',
+    startCreating: 'Start creating',
+    kindChat: 'Chat',
+    kindImage: 'Image',
+    kindVideo: 'Video',
+    studioImageHint: 'Generate images from text or a reference',
+    studioVideoHint: 'Generate videos from text or an image',
+    studioChatHint: 'Ask questions, write, or analyze with a model',
+    clientTools: 'Client tools',
+    usageSummary: '{tokens} tokens to date · {cacheRate}% cache hit rate',
     last7Days: 'Last 7 days',
     noUsageRecords: 'No usage records',
     startUsingApi: 'Start using the API to see your usage history here.',
@@ -56,7 +69,17 @@ export default {
     viewUsage: 'View Usage',
     checkDetailedLogs: 'Check detailed usage logs',
     redeemCode: 'Redeem Code',
-    addBalanceWithCode: 'Add balance with a code'
+    addBalanceWithCode: 'Add balance with a code',
+    heroGreeting: 'Welcome back, {name}',
+    heroSubtitle: 'Unified multimodal AI gateway & creative command center with live API telemetry and model routing.',
+    apiEndpointLabel: 'API Endpoint',
+    copyEndpoint: 'Copy Endpoint',
+    launchStudio: 'Open Creation Studio',
+    launchStudioDesc: 'All-in-one AI Video, Image & Chat studio',
+    explorePlaza: 'Explore Model Plaza',
+    explorePlazaDesc: 'Inspect live model matrix & channel pricing',
+    topUpBalance: 'Recharge & Plans',
+    topUpBalanceDesc: 'Top up credits or activate subscriptions'
   },
 
   // Groups (shared)
@@ -567,8 +590,8 @@ export default {
     endpointPing: 'Endpoint PING',
     history60pts: 'HISTORY ({n} PTS)',
     nextUpdateIn: 'NEXT UPDATE IN {n}s',
-    past: 'PAST',
-    now: 'NOW',
+    past: 'Past',
+    now: 'Now',
     maintenancePaused: 'Maintenance · timeline paused',
     extraModelsCount: '+ {n} models',
     pollEvery: '{n}s polling',
@@ -595,9 +618,9 @@ export default {
       '30d': '30 days'
     },
     overall: {
-      operational: 'OPERATIONAL',
-      degraded: 'DEGRADED',
-      unavailable: 'UNAVAILABLE'
+      operational: 'All systems operational',
+      degraded: 'Partially degraded',
+      unavailable: 'Unavailable'
     },
     columns: {
       name: 'Name',
@@ -1046,7 +1069,12 @@ export default {
   // Errors
   errors: {
     somethingWentWrong: 'Something went wrong',
+    status404: 'Error 404',
     pageNotFound: 'Page not found',
+    pageNotFoundDesc: 'The page you are looking for doesn\'t exist or has been moved.',
+    goToDashboard: 'Go to Dashboard',
+    goToStudio: 'Back to Creation Studio',
+    goHome: 'Go Home',
     unauthorized: 'Unauthorized',
     forbidden: 'Forbidden',
     serverError: 'Server error',

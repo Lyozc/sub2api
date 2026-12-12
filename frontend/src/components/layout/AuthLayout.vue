@@ -1,88 +1,111 @@
 <template>
-  <div class="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
-    <!-- Background -->
-    <div
-      class="absolute inset-0 bg-gradient-to-br from-gray-50 via-primary-50/30 to-gray-100 dark:from-dark-950 dark:via-dark-900 dark:to-dark-950"
-    ></div>
+  <div class="client-shell client-overlay--proof public-proof flex min-h-[100dvh] flex-col">
+    <header class="proof-header">
+      <nav class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <router-link to="/home" class="proof-nav-control">
+          <Icon name="arrowLeft" size="sm" aria-hidden="true" />
+          {{ t('cyberOs.portal.backToHome') }}
+        </router-link>
 
-    <!-- Decorative Elements -->
-    <div class="pointer-events-none absolute inset-0 overflow-hidden">
-      <!-- Gradient Orbs -->
-      <div
-        class="absolute -right-40 -top-40 h-80 w-80 rounded-full bg-primary-400/20 blur-3xl"
-      ></div>
-      <div
-        class="absolute -bottom-40 -left-40 h-80 w-80 rounded-full bg-primary-500/15 blur-3xl"
-      ></div>
-      <div
-        class="absolute left-1/2 top-1/2 h-96 w-96 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-300/10 blur-3xl"
-      ></div>
-
-      <!-- Grid Pattern -->
-      <div
-        class="absolute inset-0 bg-[linear-gradient(rgba(20,184,166,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(20,184,166,0.03)_1px,transparent_1px)] bg-[size:64px_64px]"
-      ></div>
-    </div>
-
-    <!-- Content Container -->
-    <div class="relative z-10 w-full max-w-md">
-      <!-- Logo/Brand -->
-      <div class="mb-8 text-center">
-        <!-- Custom Logo or Default Logo -->
-        <template v-if="settingsLoaded">
-          <div
-            class="mb-4 inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl shadow-lg shadow-primary-500/30"
+        <div class="flex items-center gap-1">
+          <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="proof-nav-control" :aria-label="t('nav.modelPlaza')">
+            <Icon name="grid" size="sm" aria-hidden="true" />
+            <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
+          </router-link>
+          <LocaleSwitcher />
+          <button
+            type="button"
+            class="proof-nav-control"
+            :title="isDark ? t('nav.lightMode') : t('nav.darkMode')"
+            :aria-label="isDark ? t('nav.lightMode') : t('nav.darkMode')"
+            @click="toggleTheme"
           >
-            <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+            <Icon :name="isDark ? 'sun' : 'moon'" size="sm" aria-hidden="true" />
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <main class="proof-login-main">
+      <div class="proof-login-surface">
+        <div v-if="settingsLoaded" class="proof-login-brand">
+          <div class="proof-brand-card">
+            <router-link to="/home" class="proof-brand-logo" :aria-label="siteName">
+              <img :src="siteLogo || '/logo.svg'" alt="" class="h-8 w-8 rounded object-contain" />
+            </router-link>
+            <div class="min-w-0">
+              <h1>{{ siteName }}</h1>
+              <p v-if="siteSubtitle">{{ siteSubtitle }}</p>
+            </div>
           </div>
-          <h1 class="text-gradient mb-2 text-3xl font-bold">
-            {{ siteName }}
-          </h1>
-          <p class="text-sm text-gray-500 dark:text-dark-400">
-            {{ siteSubtitle }}
-          </p>
-        </template>
+        </div>
+        <div class="proof-login-content">
+          <div class="proof-auth-form">
+            <slot />
+          </div>
+          <div class="proof-auth-footer mt-4 text-center text-sm">
+            <slot name="footer" />
+          </div>
+        </div>
       </div>
+    </main>
 
-      <!-- Card Container -->
-      <div class="card-glass rounded-2xl p-8 shadow-glass">
-        <slot />
-      </div>
-
-      <!-- Footer Links -->
-      <div class="mt-6 text-center text-sm">
-        <slot name="footer" />
-      </div>
-
-      <!-- Copyright -->
-      <div class="mt-8 text-center text-xs text-gray-400 dark:text-dark-500">
-        &copy; {{ currentYear }} {{ siteName }}. All rights reserved.
-      </div>
-    </div>
+    <footer class="proof-footer px-4 py-4 text-center text-xs [overflow-wrap:anywhere]">
+      &copy; {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}
+    </footer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import '@/styles/readability.css'
+import '@/styles/client-proof.css'
+import '@/styles/public-proof.css'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
+import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import { useAppStore } from '@/stores'
+import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { sanitizeUrl } from '@/utils/url'
+import { resolveSiteSubtitle } from '@/utils/siteSubtitle'
+import { resolvePreferredDarkMode, subscribeSystemThemeChange } from '@/utils/themePreference'
 
 const appStore = useAppStore()
+const { t } = useI18n()
+
+const isDark = ref(resolvePreferredDarkMode())
+let stopSystemTheme: (() => void) | null = null
+function toggleTheme() {
+  isDark.value = !isDark.value
+  document.documentElement.classList.toggle('dark', isDark.value)
+  try {
+    localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
+  } catch { /* ignore */ }
+}
 
 const siteName = computed(() => appStore.siteName || 'Lyozc')
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
-const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'Subscription to API Conversion Platform')
+const siteSubtitle = computed(() => resolveSiteSubtitle(appStore.cachedPublicSettings?.site_subtitle, t('cyberOs.portal.heroTag')))
 const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
+const showModelPlazaEntry = computed(
+  () => isFeatureFlagEnabled(FeatureFlags.modelPlaza) && appStore.cachedPublicSettings?.model_plaza_require_auth !== true
+)
 
 const currentYear = computed(() => new Date().getFullYear())
 
 onMounted(() => {
+  const preferred = resolvePreferredDarkMode()
+  isDark.value = preferred
+  document.documentElement.classList.toggle('dark', preferred)
+  stopSystemTheme = subscribeSystemThemeChange((systemDark) => {
+    isDark.value = systemDark
+    document.documentElement.classList.toggle('dark', systemDark)
+  })
   appStore.fetchPublicSettings()
 })
-</script>
 
-<style scoped>
-.text-gradient {
-  @apply bg-gradient-to-r from-primary-600 to-primary-500 bg-clip-text text-transparent;
-}
-</style>
+onBeforeUnmount(() => {
+  stopSystemTheme?.()
+  stopSystemTheme = null
+})
+</script>

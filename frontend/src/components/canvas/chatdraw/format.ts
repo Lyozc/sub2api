@@ -5,7 +5,15 @@ type Tr = (key: string, named?: Record<string, unknown>) => string
 
 export type ToolbarValue = string | number | null
 export interface ToolbarOption { value: ToolbarValue; label: string; hint?: string }
-export interface LightboxItem { url: string; caption: string; downloadable?: boolean }
+export interface LightboxItem {
+  url: string
+  caption: string
+  downloadable?: boolean
+  beforeUrl?: string
+  beforeLabel?: string
+  starred?: boolean
+  starrable?: boolean
+}
 
 export function qualityLabelOf(t: Tr, q: ChatQuality): string {
   return q === 'auto' ? t('canvasChat.qualityAuto') : q === 'high' ? t('canvasChat.qualityHigh') : q === 'medium' ? t('canvasChat.qualityMedium') : t('canvasChat.qualityLow')

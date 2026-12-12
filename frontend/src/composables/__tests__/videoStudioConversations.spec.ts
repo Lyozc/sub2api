@@ -368,4 +368,31 @@ describe('video conversations', () => {
     expect(vi.mocked(fetch).mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true)
   })
 
+  it('allows submitting a second video batch while the first batch is still rendering', async () => {
+    const chats = await import('../useVideoStudioConversations')
+    const engine = await import('../useVideoStudioEngine')
+    await chats.initVideoConversations()
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+    engine.prompt.value = 'shot 1'
+    const first = engine.submitBatch(chats.activeConversationId.value)
+    expect(first).toHaveLength(1)
+    expect(engine.generating.value).toBe(true)
+    engine.prompt.value = 'shot 2'
+    const second = engine.submitBatch(chats.activeConversationId.value)
+    expect(second).toHaveLength(1)
+    expect(engine.activeVideoTaskCount.value).toBe(2)
+  })
+
+  it('respects overrideQuantity=1 so storyboard shots never multiply by composer quantity', async () => {
+    const chats = await import('../useVideoStudioConversations')
+    const engine = await import('../useVideoStudioEngine')
+    await chats.initVideoConversations()
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+    engine.quantity.value = 3
+    engine.prompt.value = 'storyboard shot'
+    const created = engine.submitBatch(chats.activeConversationId.value, 1)
+    expect(created).toHaveLength(1)
+    expect(engine.quantity.value).toBe(3)
+  })
+
 })

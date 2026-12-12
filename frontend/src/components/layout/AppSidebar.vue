@@ -21,7 +21,7 @@
         class="sidebar-logo flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl shadow-glow transition-opacity hover:opacity-80"
         @click="handleMenuItemClick(homePath)"
       >
-        <img v-if="settingsLoaded" :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+        <img v-if="settingsLoaded" :src="siteLogo || '/logo.svg'" :alt="siteName" class="h-full w-full object-contain" />
       </router-link>
       <div class="sidebar-brand" :class="{ 'sidebar-brand-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
         <router-link
@@ -142,13 +142,30 @@
         </div>
       </template>
 
-      <!-- Regular User View -->
+      <!-- Regular User View: Modular Cyberpunk HUD Sections -->
       <template v-else-if="!appStore.backendModeEnabled">
-        <div class="sidebar-section">
+        <div
+          v-for="group in userNavGroups"
+          :key="group.key"
+          class="sidebar-section"
+        >
+          <div
+            class="sidebar-section-title"
+            :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }"
+            :aria-hidden="sidebarCollapsed ? 'true' : 'false'"
+          >
+            <span
+              class="sidebar-section-title-text"
+              :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }"
+            >
+              {{ group.title }}
+            </span>
+          </div>
+
           <router-link
-            v-for="item in userNavItems"
+            v-for="item in group.items"
             :key="item.path"
-            :to="item.path"
+            :to="item.query ? { path: item.path, query: item.query } : item.path"
             class="sidebar-link mb-1"
             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
@@ -157,14 +174,55 @@
           >
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
             <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
+            <span
+              class="sidebar-label sidebar-label-flex"
+              :class="{ 'sidebar-label-collapsed': sidebarCollapsed }"
+              :aria-hidden="sidebarCollapsed ? 'true' : 'false'"
+            >
+              <span class="min-w-0 truncate">{{ item.label }}</span>
+              <span
+                v-if="item.badge"
+                class="ml-auto shrink-0 rounded-md border border-primary-400/40 bg-gradient-to-r from-primary-500/20 to-accent-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-primary-600 dark:text-primary-300"
+              >
+                {{ item.badge }}
+              </span>
+            </span>
           </router-link>
         </div>
       </template>
     </nav>
 
+    <!-- Cyber Wallet HUD Card (Regular User Expanded View) -->
+    <div
+      v-if="!isAdmin && !appStore.backendModeEnabled && !sidebarCollapsed && authStore.user"
+      class="mx-3 mb-2 rounded-2xl border border-cyan-500/20 bg-gradient-to-br from-primary-500/[0.08] via-transparent to-accent-500/[0.08] p-3 dark:border-cyan-400/20 dark:from-primary-500/[0.12] dark:to-accent-500/[0.10]"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-cyan-200/60">
+          {{ t('common.balance') }}
+        </span>
+        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+          <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          {{ authStore.user.concurrency || 0 }}x
+        </span>
+      </div>
+      <div class="mt-1 flex items-baseline justify-between gap-2">
+        <span class="font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+          ${{ Number(authStore.user.balance || 0).toFixed(2) }}
+        </span>
+        <router-link
+          :to="flagPayment() !== false ? '/purchase' : '/redeem'"
+          class="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-primary-500 to-blue-600 px-2.5 py-1 text-xs font-semibold text-white shadow-sm shadow-primary-500/30 transition-all hover:from-primary-400 hover:to-blue-500 dark:to-accent-600"
+          @click="handleMenuItemClick(flagPayment() !== false ? '/purchase' : '/redeem')"
+        >
+          <span>+</span>
+          <span>{{ flagPayment() !== false ? t('nav.quickTopUp') : t('nav.redeem') }}</span>
+        </router-link>
+      </div>
+    </div>
+
     <!-- Bottom Section -->
-    <div class="mt-auto border-t border-gray-100 p-3 dark:border-dark-800">
+    <div class="mt-auto border-t border-slate-200/75 p-3 dark:border-cyan-500/15">
       <!-- Theme Toggle -->
       <button
         @click="toggleTheme"
@@ -223,6 +281,8 @@ interface NavItem {
   label: string
   icon: unknown
   iconSvg?: string
+  badge?: string
+  query?: Record<string, string>
   hideInSimpleMode?: boolean
   children?: NavItem[]
   /**
@@ -750,34 +810,39 @@ const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
+const flagModelPlaza = makeSidebarFlag(FeatureFlags.modelPlaza)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 const flagBatchImageAccess = () => canUseBatchImage.value
 
+const ModelPlazaIcon = {
+  render: () => h(Icon, { name: 'grid' })
+}
+
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
 //
-// 条目顺序：密钥 → 用量 → 可用渠道 → 渠道状态 → 订阅/支付 → 兑换/资料。
-// 可用渠道紧挨渠道状态之上，让用户"先看自己能用什么、再看对应状态"。
+// 条目顺序：工作台/创作 → 密钥/用量/渠道 → 订阅/支付/兑换 → 资料。
 function buildSelfNavItems(withDashboard: boolean): NavItem[] {
   const items: NavItem[] = []
   if (withDashboard) {
     items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon })
   }
   items.push(
-    { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
-    { path: '/studio', label: t('nav.creationStudio'), icon: VideoIcon, hideInSimpleMode: true },
+    { path: '/studio', label: t('nav.creationStudio'), icon: VideoIcon, badge: 'AI', hideInSimpleMode: true },
+    { path: '/model-plaza', query: { embedded: '1' }, label: t('nav.modelPlaza'), icon: ModelPlazaIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
+    { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
-    { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
+    { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
+    { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
+    { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
-    { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     ...customMenuItemsForUser.value.map((item): NavItem => ({
       path: `/custom/${item.id}`,
       label: item.label,
@@ -796,6 +861,25 @@ function finalizeNav(items: NavItem[]): NavItem[] {
 
 // User navigation items (for regular users)
 const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(true)))
+
+const WORKSPACE_PATHS = new Set(['/dashboard', '/studio', '/model-plaza', '/batch-image'])
+const DEVELOPER_PATHS = new Set(['/keys', '/usage', '/available-channels', '/monitor', '/settings/mcp'])
+const BILLING_PATHS = new Set(['/purchase', '/subscriptions', '/redeem', '/orders', '/affiliate'])
+
+const userNavGroups = computed(() => {
+  const all = userNavItems.value
+  const groups = [
+    { key: 'workspace', title: t('nav.sectionWorkspace'), items: all.filter((i) => WORKSPACE_PATHS.has(i.path)) },
+    { key: 'developer', title: t('nav.sectionDeveloper'), items: all.filter((i) => DEVELOPER_PATHS.has(i.path)) },
+    { key: 'billing', title: t('nav.sectionBilling'), items: all.filter((i) => BILLING_PATHS.has(i.path)) },
+    {
+      key: 'account',
+      title: t('nav.sectionAccount'),
+      items: all.filter((i) => !WORKSPACE_PATHS.has(i.path) && !DEVELOPER_PATHS.has(i.path) && !BILLING_PATHS.has(i.path)),
+    },
+  ]
+  return groups.filter((g) => g.items.length > 0)
+})
 
 // Personal navigation items (for admin's "My Account" section, without Dashboard).
 // Admins access 可用渠道 from this section just like regular users — there is no
@@ -983,15 +1067,15 @@ function handleGroupClick(item: NavItem) {
   groupExpandOverrides.value.set(item.path, true)
 }
 
-// Initialize theme
+// Initialize theme (follow saved user preference, else system prefers-color-scheme)
 const savedTheme = localStorage.getItem('theme')
-if (
-  savedTheme === 'dark' ||
-  (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
-) {
-  isDark.value = true
-  document.documentElement.classList.add('dark')
-}
+const shouldInitDark = savedTheme
+  ? savedTheme === 'dark'
+  : (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? (window.matchMedia('(prefers-color-scheme: dark)')?.matches ?? false)
+      : false)
+isDark.value = shouldInitDark
+document.documentElement.classList.toggle('dark', shouldInitDark)
 
 // Fetch admin settings (for feature-gated nav items like Ops).
 watch(

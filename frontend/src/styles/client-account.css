@@ -1,0 +1,180 @@
+.client-shell--proof .client-account-title {
+  color: var(--client-ink);
+}
+
+.client-shell--proof .client-account-summary {
+  color: var(--client-muted);
+}
+
+.client-shell--proof .client-account :is(.card, .client-account-option-list, .table-scroll-container) {
+  border-color: var(--client-line);
+  border-radius: var(--client-panel-radius);
+  background: var(--client-panel);
+  color: var(--client-ink);
+  box-shadow: var(--client-card-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.client-shell--proof .client-account .client-account-option-list {
+  background: var(--client-glass-panel);
+  box-shadow: var(--client-chrome-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
+  backdrop-filter: blur(24px) saturate(1.45);
+}
+
+.client-shell--proof .client-account :is(.client-account-tabs, .client-account-inset, .client-account-rule) {
+  border-color: var(--client-line);
+}
+
+/* Apple Segmented Control track inside account pages */
+.client-shell--proof .client-account .client-account-tabs {
+  padding: 3px;
+  border-radius: var(--client-control-radius);
+  background: var(--client-elevated);
+  color: var(--client-muted);
+}
+
+.client-shell--proof .client-account .client-account-inset {
+  background: var(--client-elevated);
+  color: var(--client-muted);
+}
+
+.client-shell--proof .client-account .client-account-chip {
+  background: var(--client-accent-soft);
+  color: var(--client-accent);
+  box-shadow: none;
+}
+
+.client-shell--proof .client-account .client-account-tabs button {
+  border-radius: var(--client-segment-radius);
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.client-shell--proof .client-account .client-account-tabs button[aria-pressed='true'] {
+  background: var(--client-thumb);
+  color: var(--client-ink);
+  box-shadow: var(--client-thumb-shadow);
+}
+
+.client-shell--proof .client-account .client-account-tabs button[aria-pressed='false']:hover {
+  background: transparent;
+  color: var(--client-ink);
+}
+
+.client-shell--proof .client-account .client-account-option-list button:hover,
+.client-shell--proof .client-account-icon:hover:enabled {
+  background: var(--client-hover);
+  color: var(--client-ink);
+}
+
+.client-shell--proof .client-account-option-list button[aria-pressed='true'] svg {
+  color: var(--client-accent);
+}
+
+.client-shell--proof .client-account-icon:disabled {
+  opacity: 0.5;
+}
+
+.client-shell--proof .client-account :is(.input, .select-trigger, .client-account-launcher select) {
+  min-height: 2.375rem;
+  border-color: var(--client-line);
+  border-radius: var(--client-control-radius);
+  background: var(--client-panel);
+  color: var(--client-ink);
+}
+
+.client-shell--proof .client-account :is(.input, .select-trigger):focus-visible {
+  outline-color: var(--client-accent);
+}
+
+.client-shell--proof .client-account input[type='checkbox'] {
+  accent-color: var(--client-accent);
+}
+
+.client-shell--proof .client-account-launcher button {
+  min-height: 2.25rem;
+  border-color: var(--client-line);
+  border-radius: var(--client-control-radius);
+  background: var(--client-elevated);
+  color: var(--client-ink);
+}
+
+.client-shell--proof .client-account-launcher button:hover:enabled {
+  border-color: var(--client-line-strong);
+  background: var(--client-hover);
+  color: var(--client-ink);
+  transform: none;
+}
+
+/* 统一 DataTable 表头、固定列与分页器底色，消除深色模式下硬编码蓝灰断层 */
+.client-shell--proof .client-account :is(.table, .table-wrapper table) {
+  border-color: var(--client-line);
+}
+
+.client-shell--proof .client-account :is(.table, .table-wrapper table) :is(th, td) {
+  border-color: var(--client-line);
+}
+
+.client-shell--proof .client-account :is(.table-header, .table th, .table-wrapper thead, .table-wrapper .sticky-header-cell) {
+  background: var(--client-elevated);
+  color: var(--client-muted);
+  text-transform: none;
+  letter-spacing: normal;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.client-shell--proof .client-account :is(.table-body, .table td, .table-wrapper tbody td, .table-wrapper tbody .sticky-col) {
+  background: var(--client-panel);
+  color: var(--client-ink);
+}
+
+.client-shell--proof .client-account :is(.table, .table-wrapper table) tbody tr:hover :is(td, .sticky-col) {
+  background: var(--client-hover);
+}
+
+/* Mobile DataTable cards & Pagination bar alignment */
+.client-shell--proof .client-account .layout-section-fixed > div[class*='border-t'][class*='bg-white'] {
+  border: 1px solid var(--client-line);
+  border-radius: var(--client-panel-radius);
+  background: var(--client-panel);
+}
+
+@media (pointer: coarse) {
+  .client-shell--proof .client-account :is(.btn-sm, .select-trigger) {
+    min-height: 2.375rem;
+  }
+  .client-shell--proof .client-account .client-account-icon {
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+  }
+  .client-shell--proof .client-account button:not(.sr-only) {
+    min-height: 2rem;
+  }
+}
+
+.client-shell--proof .client-account input[type='checkbox']:not(.sr-only) {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.client-shell--proof .client-account .group-badge-rate {
+  background: var(--client-accent-soft);
+  color: var(--client-accent);
+}
+
+@media (pointer: coarse) {
+  .client-shell--proof .client-account input[type='checkbox']:not(.sr-only) {
+    min-width: 32px;
+    min-height: 32px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .client-shell--proof .client-account .client-account-option-list {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--client-panel);
+  }
+}

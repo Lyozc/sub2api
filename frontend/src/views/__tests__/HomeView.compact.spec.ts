@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
+import { consumePendingStudioPrompt } from '@/composables/useStudioPromptHandoff'
 
 const { appStore, authStore } = vi.hoisted(() => ({
   appStore: {
@@ -82,6 +83,7 @@ describe('HomeView compact mode', () => {
     authStore.checkAuth.mockClear()
     appStore.fetchPublicSettings.mockClear()
     localStorage.clear()
+    sessionStorage.clear()
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
   })
 
@@ -123,10 +125,10 @@ describe('HomeView compact mode', () => {
     expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe('/login')
   })
 
-  it('links authenticated users to their dashboard', () => {
+  it('links authenticated users to the creation studio, their home page', () => {
     authStore.isAuthenticated = true
 
-    expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe('/dashboard')
+    expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe('/studio')
   })
 
   it('links administrators to the admin dashboard', () => {
@@ -188,5 +190,20 @@ describe('HomeView compact mode', () => {
     })
 
     expect(modelPlazaDestination(wrapper)).toBeUndefined()
+  })
+
+  it('stores visitor trial prompt and chosen mode for post-login studio handoff', async () => {
+    const wrapper = mountHome({ compact_home_enabled: false })
+    expect(wrapper.find('[data-testid="home-trial-composer"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="home-trial-mode-image"]').trigger('click')
+    await wrapper.get('[data-testid="home-trial-input"]').setValue('Misty cedar forest at sunrise')
+    await wrapper.get('[data-testid="home-trial-composer"] form').trigger('submit')
+
+    expect(wrapper.find('[data-testid="home-trial-saved"]').exists()).toBe(true)
+    expect(consumePendingStudioPrompt()).toEqual({
+      kind: 'image',
+      text: 'Misty cedar forest at sunrise',
+    })
   })
 })

@@ -37,12 +37,18 @@ function position() {
   const rect = button.getBoundingClientRect()
   const vw = window.innerWidth
   const vh = window.innerHeight
+  const shellTop = root.value?.closest('.studio-shell')?.getBoundingClientRect().top ?? 0
+  const topBound = shellTop > 52 ? Math.max(MARGIN, Math.min(shellTop - 4, 68)) : MARGIN
   const width = Math.min(props.width, vw - MARGIN * 2)
   const left = Math.min(Math.max(MARGIN, rect.left), vw - width - MARGIN)
-  const spaceAbove = rect.top - GAP - MARGIN
+  const spaceAbove = rect.top - GAP - topBound
   const spaceBelow = vh - rect.bottom - GAP - MARGIN
-  const above = props.placement === 'top' ? spaceAbove >= Math.min(spaceBelow, 260) : spaceBelow < 260 && spaceAbove > spaceBelow
-  const maxHeight = Math.max(48, above ? spaceAbove : spaceBelow)
+  const naturalH = Math.min(panel.value?.scrollHeight || 360, 480)
+  const preferBelow = rect.top < vh * 0.58 && spaceBelow >= Math.min(naturalH, 260) && spaceBelow >= spaceAbove - 40
+  const above = props.placement === 'top'
+    ? !preferBelow && (spaceAbove >= naturalH || spaceAbove > spaceBelow)
+    : spaceBelow < 240 && spaceAbove > spaceBelow
+  const maxHeight = Math.max(140, above ? spaceAbove : spaceBelow)
   style.value = {
     left: `${left}px`,
     width: `${width}px`,
@@ -165,19 +171,20 @@ defineExpose({ open, close, isOpen })
 .wb-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   max-width: 100%;
-  height: 32px;
+  height: 30px;
   padding: 0 10px;
   border: 1px solid var(--vs-border);
-  border-radius: 9px;
-  background: var(--vs-panel);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vs-text) 5%, transparent);
   color: var(--vs-secondary);
   font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
 }
 .wb-chip:hover:enabled,
 .wb-chip.open {
@@ -185,7 +192,7 @@ defineExpose({ open, close, isOpen })
   color: var(--vs-text);
 }
 .wb-chip.open {
-  background: var(--vs-accent-soft);
+  background: var(--st-pill-gradient, var(--vs-accent-soft));
 }
 .wb-chip:disabled {
   opacity: 0.4;
@@ -202,16 +209,18 @@ defineExpose({ open, close, isOpen })
 }
 .wb-popover-panel {
   position: fixed;
-  z-index: 60;
+  z-index: 220;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid var(--vs-border);
-  border-radius: 14px;
-  background: var(--vs-panel);
+  border-radius: 18px;
+  background: var(--st-dock-bg, var(--vs-panel));
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
   color: var(--vs-text);
-  box-shadow: var(--st-shadow, 0 18px 40px -20px rgba(16, 24, 40, 0.45));
+  box-shadow: var(--st-dock-shadow, 0 18px 40px -20px rgba(16, 24, 40, 0.45));
 }
 .wb-popover-body {
   min-height: 0;

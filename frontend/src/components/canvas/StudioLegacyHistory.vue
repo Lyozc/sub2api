@@ -1,10 +1,10 @@
 <template>
-  <div v-if="available" class="mb-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-900/20">
-    <p class="mb-1 text-amber-800 dark:text-amber-200">{{ t('canvas.legacyHistoryNotice') }}</p>
-    <button type="button" :disabled="importing" class="font-medium text-primary-600 disabled:opacity-50 dark:text-primary-400" @click="recover">
+  <div v-if="available" class="mb-2.5 rounded-xl border border-[var(--st-warn-border)] bg-[var(--st-warn-soft)] p-2.5 text-xs">
+    <p class="mb-1 text-[var(--st-warn)]">{{ t('canvas.legacyHistoryNotice') }}</p>
+    <button type="button" :disabled="importing" class="font-semibold text-[var(--st-accent-text)] underline-offset-2 hover:underline disabled:opacity-50" @click="recover">
       {{ t(importing ? 'canvas.legacyHistoryImporting' : 'canvas.legacyHistoryImport') }}
     </button>
-    <p v-if="error" role="alert" class="mt-1 text-red-600 dark:text-red-400">{{ error }}</p>
+    <p v-if="error" role="alert" class="mt-1 text-[var(--st-danger)]">{{ error }}</p>
   </div>
 </template>
 
@@ -12,6 +12,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { hasLegacyStudioHistory, importLegacyStudioHistory, type StudioKind } from '@/composables/studioHistory'
+import { confirmStudio } from '@/composables/useStudioConfirm'
 import { sessionOwnerKey } from '@/composables/studioSession'
 
 const props = defineProps<{ kind: StudioKind }>()
@@ -42,7 +43,7 @@ async function probe() {
 async function recover() {
   if (importing.value) return
   const session = snapshot()
-  if (!window.confirm(t('canvas.legacyHistoryConfirm')) || !session.isCurrent()) return
+  if (!(await confirmStudio({ message: t('canvas.legacyHistoryConfirm') })) || !session.isCurrent()) return
   importing.value = true
   error.value = ''
   try {

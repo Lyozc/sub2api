@@ -1,30 +1,56 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
+    <div class="client-account min-w-0 space-y-4">
+      <header class="px-0.5">
+        <h1 class="client-account-title text-xl font-extrabold tracking-tight sm:text-2xl">{{ t('usage.title') }}</h1>
+        <p class="client-account-summary mt-0.5 text-xs">{{ t('usage.description') }}</p>
+      </header>
       <UsageStatsCards :stats="usageStats" :show-account-cost="false" :show-standard-cost="false" />
 
-      <div class="space-y-4">
-        <div class="card p-4">
-          <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
-              <DateRangePicker
-                v-model:start-date="startDate"
-                v-model:end-date="endDate"
-                @change="onDateRangeChange"
-              />
+      <!-- Compact Tabbed & Collapsible Analytics Panel (replaces 4 stacked heavy charts) -->
+      <div class="card overflow-hidden">
+        <div class="client-account-rule flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-sm font-semibold">{{ t('cyberOs.usage.analyticsTitle') }}</h2>
+            <div class="client-account-tabs inline-flex flex-wrap items-center gap-1 rounded-lg border p-0.5">
+              <button
+                v-for="ct in chartTabs"
+                :key="ct.id"
+                type="button"
+                class="min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold"
+                :class="activeChartTab === ct.id ? 'tab-active' : 'tab-inactive'"
+                :aria-pressed="activeChartTab === ct.id"
+                @click="activeChartTab = ct.id; analyticsExpanded = true"
+              >
+                {{ ct.label }}
+              </button>
             </div>
-            <div class="ml-auto flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
-              <div class="w-28">
-                <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
-              </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <DateRangePicker
+              v-model:start-date="startDate"
+              v-model:end-date="endDate"
+              @change="onDateRangeChange"
+            />
+            <div class="w-28">
+              <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
             </div>
+            <button
+              type="button"
+              class="btn btn-secondary min-h-[36px] px-2.5 py-1 text-xs"
+              :aria-expanded="analyticsExpanded"
+              @click="analyticsExpanded = !analyticsExpanded"
+            >
+              <span>{{ analyticsExpanded ? t('cyberOs.usage.hideAnalytics') : t('cyberOs.usage.showAnalytics') }}</span>
+              <Icon :name="analyticsExpanded ? 'chevronUp' : 'chevronDown'" size="xs" />
+            </button>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div v-show="analyticsExpanded" class="p-4">
           <ModelDistributionChart
+            v-show="activeChartTab === 'model'"
             v-model:metric="modelDistributionMetric"
             :model-stats="requestedModelStats"
             :loading="modelStatsLoading"
@@ -35,7 +61,13 @@
             :start-date="startDate"
             :end-date="endDate"
           />
+          <TokenUsageTrend
+            v-show="activeChartTab === 'trend'"
+            :trend-data="trendData"
+            :loading="chartsLoading"
+          />
           <GroupDistributionChart
+            v-show="activeChartTab === 'group'"
             v-model:metric="groupDistributionMetric"
             :group-stats="groupStats"
             :loading="chartsLoading"
@@ -45,10 +77,8 @@
             :start-date="startDate"
             :end-date="endDate"
           />
-        </div>
-
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <EndpointDistributionChart
+            v-show="activeChartTab === 'endpoint'"
             v-model:source="endpointDistributionSource"
             v-model:metric="endpointDistributionMetric"
             :endpoint-stats="inboundEndpointStats"
@@ -63,51 +93,117 @@
             :start-date="startDate"
             :end-date="endDate"
           />
-          <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
         </div>
       </div>
 
-      <div class="card p-6">
-        <div class="flex flex-wrap items-end justify-between gap-4">
-          <div v-if="activeTab === 'errors'" class="flex flex-1 flex-wrap items-end gap-4">
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.errors.keyName') }}</label>
-              <Select v-model="errorFilter.api_key_id" :options="errorKeyOptions" @change="applyErrorFilters" />
+      <div class="card p-4 sm:p-5">
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div v-if="activeTab === 'errors'" class="flex flex-1 flex-wrap items-end gap-3">
+              <div class="w-full sm:w-auto sm:min-w-[200px]">
+                <label class="input-label">{{ t('usage.errors.keyName') }}</label>
+                <Select v-model="errorFilter.api_key_id" :aria-label="t('usage.errors.keyName')" :options="errorKeyOptions" @change="applyErrorFilters" />
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[200px]">
+                <label class="input-label">{{ t('usage.errors.model') }}</label>
+                <Select
+                  v-model="errorFilter.model"
+                  :aria-label="t('usage.errors.model')"
+                  :options="errorModelOptions"
+                  searchable
+                  creatable
+                  clearable
+                  :placeholder="t('usage.errors.modelPlaceholder')"
+                  @change="applyErrorFilters"
+                />
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[180px]">
+                <label class="input-label">{{ t('usage.errors.category') }}</label>
+                <Select v-model="errorFilter.category" :aria-label="t('usage.errors.category')" :options="errorCategoryOptions" @change="applyErrorFilters" />
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[160px]">
+                <label class="input-label">{{ t('usage.errors.status') }}</label>
+                <Select v-model="errorFilter.status_code" :aria-label="t('usage.errors.status')" :options="errorStatusOptions" @change="applyErrorFilters" />
+              </div>
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.errors.model') }}</label>
-              <Select
-                v-model="errorFilter.model"
-                :options="errorModelOptions"
-                searchable
-                creatable
-                clearable
-                :placeholder="t('usage.errors.modelPlaceholder')"
-                @change="applyErrorFilters"
-              />
+
+            <!-- Primary Usage Filters (Row 1: Key, Model, Group) -->
+            <div v-else class="flex flex-1 flex-wrap items-end gap-3">
+              <div class="w-full sm:w-auto sm:min-w-[200px]">
+                <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
+                <Select v-model="filters.api_key_id" :aria-label="t('usage.apiKeyFilter')" :options="apiKeyOptions" @change="applyFilters" />
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[200px]">
+                <label class="input-label">{{ t('usage.model') }}</label>
+                <Select v-model="filters.model" :aria-label="t('usage.model')" :options="modelOptions" searchable @change="applyFilters" />
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[180px]">
+                <label class="input-label">{{ t('admin.usage.group') }}</label>
+                <Select v-model="filters.group_id" :aria-label="t('admin.usage.group')" :options="groupOptions" searchable @change="applyFilters" />
+              </div>
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('usage.errors.category') }}</label>
-              <Select v-model="errorFilter.category" :options="errorCategoryOptions" @change="applyErrorFilters" />
-            </div>
-            <div class="w-full sm:w-auto sm:min-w-[180px]">
-              <label class="input-label">{{ t('usage.errors.status') }}</label>
-              <Select v-model="errorFilter.status_code" :options="errorStatusOptions" @change="applyErrorFilters" />
+
+            <div class="flex w-full flex-wrap items-center justify-end gap-2.5 sm:w-auto">
+              <button
+                v-if="activeTab !== 'errors'"
+                type="button"
+                class="btn btn-secondary min-h-[38px] text-xs"
+                :aria-expanded="showMoreFilters"
+                @click="showMoreFilters = !showMoreFilters"
+              >
+                <span>{{ showMoreFilters ? t('cyberOs.usage.lessFilters') : t('cyberOs.usage.moreFilters') }}</span>
+                <span v-if="activeSecondaryFilterCount > 0" class="client-account-chip rounded px-1.5 py-0.5 text-[11px] font-bold tabular-nums">{{ activeSecondaryFilterCount }}</span>
+                <Icon :name="showMoreFilters ? 'chevronUp' : 'chevronDown'" size="xs" />
+              </button>
+              <button type="button" @click="refreshData" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary min-h-[38px]">
+                {{ t('common.refresh') }}
+              </button>
+              <button type="button" @click="resetFilters" class="btn btn-secondary min-h-[38px]">
+                {{ t('common.reset') }}
+              </button>
+              <div class="relative" ref="columnDropdownRef">
+                <button
+                  type="button"
+                  data-testid="usage-column-settings"
+                  @click="showColumnDropdown = !showColumnDropdown"
+                  class="btn btn-secondary min-h-[38px] px-2 md:px-3"
+                  :title="t('admin.users.columnSettings')"
+                  :aria-label="t('admin.users.columnSettings')"
+                  :aria-expanded="showColumnDropdown"
+                >
+                  <Icon name="grid" size="sm" />
+                  <span class="hidden md:inline">{{ t('admin.users.columnSettings') }}</span>
+                </button>
+                <div
+                  v-if="showColumnDropdown"
+                  class="client-account-option-list absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border py-1"
+                >
+                  <button
+                    v-for="col in currentToggleableColumns"
+                    :key="col.key"
+                    type="button"
+                    :data-testid="`usage-column-toggle-${col.key}`"
+                    :aria-pressed="isCurrentColumnVisible(col.key)"
+                    @click="toggleCurrentColumn(col.key)"
+                    class="flex min-h-9 w-full items-center justify-between px-4 py-2 text-left text-sm"
+                  >
+                    <span>{{ col.label }}</span>
+                    <Icon v-if="isCurrentColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
+                  </button>
+                </div>
+              </div>
+              <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" class="btn btn-primary min-h-[38px]">
+                {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
+              </button>
             </div>
           </div>
-          <div v-else class="flex flex-1 flex-wrap items-end gap-4">
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
-              <Select v-model="filters.api_key_id" :options="apiKeyOptions" @change="applyFilters" />
-            </div>
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.model') }}</label>
-              <Select v-model="filters.model" :options="modelOptions" searchable @change="applyFilters" />
-            </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('admin.usage.group') }}</label>
-              <Select v-model="filters.group_id" :options="groupOptions" searchable @change="applyFilters" />
-            </div>
+
+          <!-- Secondary Filters (v-show preserves child Select DOM for UsageView.spec.ts!) -->
+          <div
+            v-if="activeTab !== 'errors'"
+            v-show="showMoreFilters"
+            class="client-account-rule flex flex-wrap items-end gap-3 border-t pt-3"
+          >
             <div class="w-full sm:w-auto sm:min-w-[180px]">
               <label class="input-label">{{ t('usage.type') }}</label>
               <Select v-model="filters.request_type" :options="requestTypeOptions" @change="applyFilters" />
@@ -116,63 +212,35 @@
               <label class="input-label">{{ t('usage.compactionFilter') }}</label>
               <Select v-model="filters.native_compaction_v2" :options="compactionOptions" @change="applyFilters" />
             </div>
-            <div v-if="subscriptionFeatureEnabled" class="w-full sm:w-auto sm:min-w-[200px]">
+            <div v-if="subscriptionFeatureEnabled" class="w-full sm:w-auto sm:min-w-[180px]">
               <label class="input-label">{{ t('admin.usage.billingType') }}</label>
               <Select v-model="filters.billing_type" :options="billingTypeOptions" @change="applyFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
+            <div class="w-full sm:w-auto sm:min-w-[180px]">
               <label class="input-label">{{ t('admin.usage.billingMode') }}</label>
               <Select v-model="filters.billing_mode" :options="billingModeOptions" @change="applyFilters" />
             </div>
           </div>
-
-          <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-            <button type="button" @click="refreshData" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary">
-              {{ t('common.refresh') }}
-            </button>
-            <button type="button" @click="resetFilters" class="btn btn-secondary">
-              {{ t('common.reset') }}
-            </button>
-            <div class="relative" ref="columnDropdownRef">
-              <button
-                type="button"
-                data-testid="usage-column-settings"
-                @click="showColumnDropdown = !showColumnDropdown"
-                class="btn btn-secondary px-2 md:px-3"
-                :title="t('admin.users.columnSettings')"
-              >
-                <Icon name="grid" size="sm" />
-                <span class="hidden md:inline">{{ t('admin.users.columnSettings') }}</span>
-              </button>
-              <div
-                v-if="showColumnDropdown"
-                class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
-              >
-                <button
-                  v-for="col in currentToggleableColumns"
-                  :key="col.key"
-                  type="button"
-                  :data-testid="`usage-column-toggle-${col.key}`"
-                  @click="toggleCurrentColumn(col.key)"
-                  class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-                >
-                  <span>{{ col.label }}</span>
-                  <Icon v-if="isCurrentColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
-                </button>
-              </div>
-            </div>
-            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" class="btn btn-primary">
-              {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
-            </button>
-          </div>
         </div>
       </div>
 
-      <div v-if="errorViewEnabled" class="flex gap-2 border-b border-gray-200 dark:border-dark-700">
-        <button class="tab" :class="{ 'tab-active': activeTab === 'usage' }" @click="activeTab = 'usage'">
+      <div v-if="errorViewEnabled" class="client-account-tabs inline-flex flex-wrap gap-0.5 border p-[3px]">
+        <button
+          type="button"
+          class="min-h-9 px-3 text-xs font-semibold"
+          :class="activeTab === 'usage' ? 'tab-active' : 'tab-inactive'"
+          :aria-pressed="activeTab === 'usage'"
+          @click="activeTab = 'usage'"
+        >
           {{ t('usage.tabs.usage') }}
         </button>
-        <button class="tab" :class="{ 'tab-active': activeTab === 'errors' }" @click="switchToErrors">
+        <button
+          type="button"
+          class="min-h-9 px-3 text-xs font-semibold"
+          :class="activeTab === 'errors' ? 'tab-active' : 'tab-inactive'"
+          :aria-pressed="activeTab === 'errors'"
+          @click="switchToErrors"
+        >
           {{ t('usage.tabs.errors') }}
         </button>
       </div>
@@ -220,6 +288,7 @@
 </template>
 
 <script setup lang="ts">
+import '@/styles/client-account.css'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -258,6 +327,25 @@ import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
 
 const { t } = useI18n()
 const appStore = useAppStore()
+
+type ChartTab = 'model' | 'trend' | 'group' | 'endpoint'
+const activeChartTab = ref<ChartTab>('model')
+const analyticsExpanded = ref(true)
+const showMoreFilters = ref(false)
+const chartTabs = computed<Array<{ id: ChartTab; label: string }>>(() => [
+  { id: 'model', label: t('cyberOs.usage.tabModel') },
+  { id: 'trend', label: t('cyberOs.usage.tabTrend') },
+  { id: 'group', label: t('cyberOs.usage.tabGroup') },
+  { id: 'endpoint', label: t('cyberOs.usage.tabEndpoint') }
+])
+const activeSecondaryFilterCount = computed(() => {
+  let count = 0
+  if (filters.value.request_type !== undefined && filters.value.request_type !== null) count++
+  if (filters.value.native_compaction_v2 === true) count++
+  if (filters.value.billing_type !== undefined && filters.value.billing_type !== null) count++
+  if (filters.value.billing_mode !== undefined && filters.value.billing_mode !== null) count++
+  return count
+})
 
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
@@ -519,8 +607,8 @@ const loadChartData = async () => {
       include_group_stats: true,
     })
     if (seq !== chartReqSeq) return
-    trendData.value = snapshot.trend || []
-    groupStats.value = snapshot.groups || []
+    trendData.value = snapshot?.trend || []
+    groupStats.value = snapshot?.groups || []
   } catch (error) {
     if (seq !== chartReqSeq) return
     console.error('Failed to load chart data:', error)

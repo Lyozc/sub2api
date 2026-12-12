@@ -616,6 +616,9 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		adminSettings.PUT("/web-search-emulation", h.Admin.Setting.UpdateWebSearchEmulationConfig)
 		adminSettings.POST("/web-search-emulation/test", h.Admin.Setting.TestWebSearchEmulation)
 		adminSettings.POST("/web-search-emulation/reset-usage", h.Admin.Setting.ResetWebSearchUsage)
+		// 创作中心示例展示配置
+		adminSettings.GET("/studio-showcase", h.Admin.Setting.GetStudioShowcaseConfig)
+		adminSettings.PUT("/studio-showcase", h.Admin.Setting.UpdateStudioShowcaseConfig)
 	}
 }
 

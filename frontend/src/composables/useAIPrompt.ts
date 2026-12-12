@@ -5,6 +5,9 @@
  */
 import { ref } from 'vue'
 import { i18n } from '@/i18n'
+import { keysAPI } from '@/api/keys'
+import { userGroupsAPI } from '@/api/groups'
+import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey as sessionOwner, StudioSessionChangedError } from './studioSession'
 
 const t = i18n.global.t
@@ -15,13 +18,14 @@ const CHAT_MODEL_EXCLUDE = /(image|video|imagine|dall|flux|seedream|banana|diffu
 const SYSTEM_KEY_NAMES = new Set(['生图工作台', '视频工作台', 'AI提示词'])
 
 // ===== 共享选择状态(生图/视频工作台共用,localStorage 持久化) =====
-export interface StudioKeyOption { id: number; name: string; key: string }
+export interface StudioKeyOption { id: number; name: string; key: string; group_id?: number | null }
 
 export const aiKeys = ref<StudioKeyOption[]>([])
 export const aiKeyId = ref<number | null>(null)
 export const aiModels = ref<string[]>([])
 export const aiModel = ref('')
 export const aiOptionsLoading = ref(false)
+export const creatingStudioKey = ref(false)
 
 const LS_KEY_ID = 'ai_prompt_key_id'
 const LS_MODEL = 'ai_prompt_model'
@@ -50,7 +54,7 @@ export async function listStudioKeys(): Promise<StudioKeyOption[]> {
     const items = body?.data?.items || []
     for (const k of items) {
       if (k.status === 'active' && k.group_id && k.key && !SYSTEM_KEY_NAMES.has(k.name || '')) {
-        out.push({ id: k.id, name: k.name || `Key #${k.id}`, key: k.key })
+        out.push({ id: k.id, name: k.name || `Key #${k.id}`, key: k.key, group_id: k.group_id })
       }
     }
     const total = body?.data?.total ?? items.length
@@ -157,6 +161,58 @@ export function resetAIPromptSession(clearOwner = true) {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('studio-session-ended', () => resetAIPromptSession())
+}
+
+/** 在工作台内一键创建绑定可用分组的默认 API 密钥，并同步刷新对话与 AI 润色密钥列表 */
+export async function createStudioDefaultKey(): Promise<StudioKeyOption | null> {
+  if (creatingStudioKey.value) return null
+  const owner = sessionOwner()
+  const requestEpoch = sessionEpoch
+  const appStore = useAppStore()
+  creatingStudioKey.value = true
+  try {
+    const groups = await userGroupsAPI.getAvailable().catch(() => [])
+    if (requestEpoch !== sessionEpoch || owner !== sessionOwner()) return null
+    const activeGroups = groups.filter(g => !g.status || g.status === 'active')
+    const preferredGroup =
+      activeGroups.find(g => !/(生图|视频|image|video)/i.test(g.name || '')) ||
+      activeGroups[0] ||
+      groups[0]
+    if (!preferredGroup) {
+      appStore.showError(t('studioChat.noAvailableGroup'))
+      return null
+    }
+    const created = await keysAPI.create(t('studioChat.quickKeyDefaultName'), preferredGroup.id)
+    if (requestEpoch !== sessionEpoch || owner !== sessionOwner()) return null
+    const option: StudioKeyOption = {
+      id: created.id,
+      name: created.name || t('studioChat.quickKeyDefaultName'),
+      key: created.key || ''
+    }
+    localStorage.setItem(ownerStorageKey(LS_KEY_ID, owner), String(option.id))
+    await initAIOptions(true)
+    if (option.id && aiKeys.value.some(k => k.id === option.id)) {
+      aiKeyId.value = option.id
+      await onAIKeyChange()
+    } else if (option.id && option.key) {
+      aiKeys.value = [option, ...aiKeys.value.filter(k => k.id !== option.id)]
+      aiKeyId.value = option.id
+      await onAIKeyChange()
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('studio-key-created', { detail: option }))
+    }
+    appStore.showSuccess(t('studioChat.quickKeyCreated'))
+    return option
+  } catch (err) {
+    if (requestEpoch === sessionEpoch && owner === sessionOwner()) {
+      const detail = (err as { response?: { data?: { detail?: string; message?: string } } })?.response?.data
+      appStore.showError(detail?.detail || detail?.message || t('studioChat.quickKeyCreateFailed'))
+    }
+    return null
+  } finally {
+    creatingStudioKey.value = false
+  }
 }
 
 export async function aiEnhancePrompt(

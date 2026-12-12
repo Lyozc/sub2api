@@ -1,6 +1,16 @@
 package service
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
+)
+
+// studioChatClaudeMaxTokens leaves Claude room to answer after adaptive
+// thinking. Without an explicit limit the Anthropic conversion defaults to 8192
+// tokens, and max-effort thinking alone can use all of them. Studio always
+// streams, so the larger limit does not risk an HTTP timeout.
+const studioChatClaudeMaxTokens = 64000
 
 // StudioChatReasoningEffort selects the highest inference effort from the
 // existing model catalog. Ultra is a Codex agent workflow, not a wire effort.
@@ -62,4 +72,15 @@ func ResolveStudioChatReasoningEffort(model, requested string) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// StudioChatMaxTokens returns the max_tokens Studio chat sends for model, or 0
+// to keep the gateway default. It covers the Claude models in the effort
+// catalog, which all accept at least 64K output tokens. Output caps of other
+// providers vary too widely for one value.
+func StudioChatMaxTokens(model string) int {
+	if len(claude.EffortLevelsForModel(model)) == 0 {
+		return 0
+	}
+	return studioChatClaudeMaxTokens
 }

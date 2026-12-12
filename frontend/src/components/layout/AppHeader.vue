@@ -1,12 +1,15 @@
 <template>
-  <header class="glass sticky top-0 z-30 border-b border-gray-200/50 dark:border-dark-700/50">
-    <div class="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 md:px-6">
+  <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl dark:border-cyan-500/15 dark:bg-[#060a16]/85">
+    <!-- Subtle Cyber Top Laser Accent -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-primary-400/40 to-transparent"></div>
+
+    <div class="flex h-[60px] items-center justify-between gap-3 px-2 sm:px-4 md:px-6">
       <!-- Left: Mobile Menu Toggle + Page Title -->
-      <div class="flex shrink-0 items-center gap-2 sm:gap-4">
+      <div class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3.5">
         <button
           type="button"
           @click="toggleMobileSidebar"
-          class="btn-ghost btn-icon lg:hidden"
+          class="btn-ghost btn-icon shrink-0 lg:hidden"
           data-testid="mobile-sidebar-toggle"
           aria-controls="app-sidebar"
           :aria-expanded="appStore.mobileOpen"
@@ -17,7 +20,7 @@
 
         <button
           type="button"
-          class="btn-ghost btn-icon hidden lg:inline-flex"
+          class="btn-ghost btn-icon hidden shrink-0 lg:inline-flex"
           data-testid="desktop-sidebar-toggle"
           aria-controls="app-sidebar"
           :aria-expanded="!appStore.sidebarHidden"
@@ -26,18 +29,31 @@
           @click="appStore.toggleSidebarVisibility()"
         ><Icon :name="appStore.sidebarHidden ? 'menu' : 'chevronLeft'" size="md" /></button>
 
-        <div class="hidden lg:block">
-          <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
-            {{ pageTitle }}
-          </h1>
-          <p v-if="pageDescription" class="text-xs text-gray-500 dark:text-dark-400">
+        <div class="hidden min-w-0 flex-1 lg:block">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <span class="h-2 w-2 shrink-0 rounded-full bg-primary-400 shadow-[0_0_8px_#22d3ee]"></span>
+            <h1 class="truncate text-base font-bold tracking-tight text-slate-900 dark:text-white">
+              {{ pageTitle }}
+            </h1>
+          </div>
+          <p v-if="pageDescription && !isStudioRoute" class="mt-0.5 max-w-md truncate text-xs text-slate-500 dark:text-dark-400 xl:max-w-xl">
             {{ pageDescription }}
           </p>
         </div>
       </div>
 
-      <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
-      <div class="flex min-w-0 items-center gap-1 sm:gap-3">
+      <!-- Right: Studio Quick Pill + Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
+      <div class="flex shrink-0 items-center gap-1 sm:gap-2.5">
+        <!-- Quick Creation Studio Capsule (when not already in /studio) -->
+        <router-link
+          v-if="user && !authStore.isSimpleMode && !isStudioRoute"
+          to="/studio"
+          class="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary-400/35 bg-gradient-to-r from-primary-500/15 via-blue-500/10 to-accent-500/15 px-3 py-1.5 text-xs font-semibold text-primary-700 shadow-sm transition-all hover:border-primary-400/60 hover:shadow-[0_0_16px_-3px_rgba(6,182,212,0.35)] dark:text-primary-200 md:inline-flex"
+        >
+          <Icon name="sparkles" size="sm" class="shrink-0 text-primary-500 dark:text-primary-300" />
+          <span>{{ t('nav.creationStudio') }}</span>
+        </router-link>
+
         <!-- Announcement Bell -->
         <AnnouncementBell v-if="user" />
 
@@ -47,7 +63,7 @@
           :href="docUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
+          class="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-dark-300 dark:hover:bg-primary-500/10 dark:hover:text-white sm:flex"
         >
           <Icon name="book" size="sm" />
           <span class="hidden sm:inline">{{ t('nav.docs') }}</span>
@@ -59,10 +75,10 @@
           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
           :title="t('nav.modelPlaza')"
           :aria-label="t('nav.modelPlaza')"
-          class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+          class="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-dark-300 dark:hover:bg-primary-500/10 dark:hover:text-white"
         >
           <Icon name="grid" size="sm" />
-          <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
+          <span class="hidden xl:inline">{{ t('nav.modelPlaza') }}</span>
         </router-link>
 
         <!-- Language Switcher -->
@@ -72,12 +88,14 @@
         <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
 
         <!-- Balance Display -->
-        <div
+        <component
+          :is="paymentEnabled ? 'router-link' : 'div'"
           v-if="user"
-          class="group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex"
+          v-bind="paymentEnabled ? { to: '/purchase' } : {}"
+          class="group relative hidden items-center gap-2 rounded-xl border border-primary-500/25 bg-primary-500/10 px-3 py-1.5 transition-all hover:border-primary-400/50 dark:border-primary-400/25 dark:bg-primary-500/[0.12] dark:hover:shadow-[0_0_18px_-4px_rgba(6,182,212,0.4)] sm:flex"
         >
           <svg
-            class="h-4 w-4 text-primary-600 dark:text-primary-400"
+            class="h-4 w-4 text-primary-600 dark:text-primary-300"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -89,7 +107,7 @@
               d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z"
             />
           </svg>
-          <span class="text-sm font-semibold text-primary-700 dark:text-primary-300">
+          <span class="font-mono text-sm font-bold tabular-nums text-primary-700 dark:text-primary-200">
             {{ formatHeaderMoney(availableBalance) }}
           </span>
           <span
@@ -99,33 +117,33 @@
             {{ balanceFrozenLabel }}
           </span>
           <div
-            class="pointer-events-none absolute right-0 top-full mt-2 hidden w-56 rounded-lg border border-gray-200 bg-white p-3 text-xs shadow-lg group-hover:block dark:border-dark-700 dark:bg-dark-800"
+            class="pointer-events-none absolute right-0 top-full z-50 mt-2 hidden w-56 rounded-xl border border-slate-200 bg-white/95 p-3 text-xs shadow-xl backdrop-blur-xl group-hover:block dark:border-cyan-500/20 dark:bg-dark-800/95"
           >
             <div class="flex items-center justify-between">
-              <span class="text-gray-500 dark:text-dark-400">{{ balanceAvailableText }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ formatHeaderMoney(availableBalance) }}</span>
+              <span class="text-slate-500 dark:text-dark-400">{{ balanceAvailableText }}</span>
+              <span class="font-mono font-medium text-slate-900 dark:text-white">{{ formatHeaderMoney(availableBalance) }}</span>
             </div>
             <div class="mt-2 flex items-center justify-between">
-              <span class="text-gray-500 dark:text-dark-400">{{ balanceFrozenText }}</span>
-              <span class="font-medium text-amber-700 dark:text-amber-200">{{ formatHeaderMoney(frozenBalance) }}</span>
+              <span class="text-slate-500 dark:text-dark-400">{{ balanceFrozenText }}</span>
+              <span class="font-mono font-medium text-amber-700 dark:text-amber-200">{{ formatHeaderMoney(frozenBalance) }}</span>
             </div>
-            <div class="mt-2 border-t border-gray-100 pt-2 dark:border-dark-700">
+            <div class="mt-2 border-t border-slate-100 pt-2 dark:border-dark-700">
               <div class="flex items-center justify-between">
-                <span class="text-gray-500 dark:text-dark-400">{{ balanceTotalText }}</span>
-                <span class="font-semibold text-gray-900 dark:text-white">{{ formatHeaderMoney(totalBalance) }}</span>
+                <span class="text-slate-500 dark:text-dark-400">{{ balanceTotalText }}</span>
+                <span class="font-mono font-semibold text-slate-900 dark:text-white">{{ formatHeaderMoney(totalBalance) }}</span>
               </div>
             </div>
           </div>
-        </div>
+        </component>
 
         <!-- User Dropdown -->
         <div v-if="user" class="relative" ref="dropdownRef">
           <button
             @click="toggleDropdown"
-            class="flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-dark-800"
+            class="flex items-center gap-2 rounded-xl border border-transparent p-1.5 transition-all hover:border-slate-200/80 hover:bg-slate-100/80 dark:hover:border-cyan-500/20 dark:hover:bg-dark-800/80"
             :aria-label="t('common.userMenu')"
           >
-            <div class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-medium text-white shadow-sm">
+            <div class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 via-blue-600 to-accent-600 text-sm font-semibold text-white shadow-sm shadow-primary-500/30">
               <img
                 v-if="avatarUrl"
                 :src="avatarUrl"
@@ -295,6 +313,8 @@ const dropdownRef = ref<HTMLElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)
 const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
+const paymentEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.payment))
+const isStudioRoute = computed(() => route.path === '/studio' || route.path.startsWith('/studio/'))
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
 const availableBalance = computed(() => Number(user.value?.balance || 0))
 const frozenBalance = computed(() => Number(user.value?.frozen_balance || 0))

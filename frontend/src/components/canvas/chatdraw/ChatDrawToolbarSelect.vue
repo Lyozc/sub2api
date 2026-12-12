@@ -2,8 +2,9 @@
   <div ref="root" class="relative inline-flex shrink-0" @keydown.esc="onEscape">
     <button
       type="button"
-      class="inline-flex h-8 max-w-[14rem] items-center gap-1.5 whitespace-nowrap rounded-full border bg-[var(--st-panel)]/95 px-3 text-xs text-[var(--st-text-soft)] shadow-sm backdrop-blur transition-colors hover:border-[var(--st-border-strong)] disabled:cursor-not-allowed disabled:opacity-50"
-      :class="open ?'border-[var(--st-accent-border)]' :'border-[var(--st-border)]'"
+      :data-testid="testid"
+      class="inline-flex h-8 max-w-[14rem] items-center gap-1.5 whitespace-nowrap rounded-full border bg-[var(--st-surface)]/80 px-2.5 text-xs text-[var(--st-text-soft)] backdrop-blur transition-colors hover:border-[var(--st-accent-border)] hover:text-[var(--st-text)] disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-[34px]"
+      :class="open ? 'border-[var(--st-accent-border)] bg-[var(--st-accent-soft)] text-[var(--st-text)]' : 'border-[var(--st-border)]'"
       :disabled="disabled"
       :title="label"
       :aria-label="`${label}: ${currentLabel}`"
@@ -12,9 +13,9 @@
       @click="toggle"
       @keydown.down.prevent="openAndFocus"
     >
-      <span class="text-[var(--st-muted)]">{{ label }}</span>
-      <span class="min-w-0 truncate font-medium">{{ currentLabel }}</span>
-      <Icon name="chevronDown" size="xs" class="shrink-0 transition-transform" :class="open ?'rotate-180' :''" />
+      <span class="shrink-0 text-[var(--st-muted)]" :class="hideLabelOnMobile ? 'hidden sm:inline' : ''">{{ label }}</span>
+      <span class="min-w-0 truncate font-medium text-[var(--st-text)]">{{ currentLabel }}</span>
+      <Icon name="chevronDown" size="xs" class="shrink-0 text-[var(--st-muted)] transition-transform" :class="open ? 'rotate-180' : ''" />
     </button>
     <div
       v-if="open"
@@ -22,8 +23,8 @@
       role="listbox"
       :aria-label="label"
       :style="menuStyle"
-      class="absolute left-0 z-40 max-h-72 min-w-[10rem] max-w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-[var(--st-border)] bg-[var(--st-panel)] p-1.5 shadow-xl"
-      :class="openUp ?'bottom-[calc(100%+0.5rem)]' :'top-[calc(100%+0.5rem)]'"
+      class="absolute left-0 z-50 max-h-72 min-w-[9rem] max-w-[min(23rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-[var(--st-border)] bg-[var(--st-dock-bg)] p-1.5 shadow-[var(--st-dock-shadow)] backdrop-blur-xl"
+      :class="openUp ? 'bottom-[calc(100%+0.5rem)]' : 'top-[calc(100%+0.5rem)]'"
       @keydown.esc.prevent="close(true)"
       @keydown.down.prevent="move(1)"
       @keydown.up.prevent="move(-1)"
@@ -34,8 +35,8 @@
         type="button"
         role="option"
         :aria-selected="opt.value === modelValue"
-        class="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--st-surface)] focus:bg-[var(--st-surface)] focus:outline-none"
-        :class="opt.value === modelValue ?'font-semibold text-[var(--st-text)]' :'text-[var(--st-text-soft)]'"
+        class="toolbar-select-option flex min-h-8 w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--st-surface)] focus:bg-[var(--st-surface)]"
+        :class="opt.value === modelValue ? 'bg-[var(--st-accent-soft)] font-semibold text-[var(--st-text)]' : 'text-[var(--st-text-soft)]'"
         @click="pick(opt.value)"
       >
         <span class="min-w-0 flex-1 truncate">{{ opt.label }}</span>
@@ -60,6 +61,9 @@ const props = defineProps<{
   label: string
   disabled?: boolean
   emptyText?: string
+  testid?: string
+  hideLabelOnMobile?: boolean
+  menuMinWidth?: number
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: T]; change: [value: T] }>()
 
@@ -79,18 +83,23 @@ function toggle() {
 function fitDirection() {
   const rect = root.value?.getBoundingClientRect()
   if (!rect) return
-  const bounds = root.value?.closest('.chat-draw-settings')?.getBoundingClientRect()
-  const top = Math.max(8, (bounds?.top ?? 0) + 8)
-  const bottom = Math.min(window.innerHeight - 8, (bounds?.bottom ?? window.innerHeight) - 8)
+  const bounds = root.value?.closest('.chat-draw-settings, .wb-panel, .studio-dialog')?.getBoundingClientRect()
+  const shellRect = root.value?.closest('.studio-shell')?.getBoundingClientRect()
+  const shellTop = shellRect?.top ?? 0
+  const shellBottom = shellRect?.bottom ?? window.innerHeight
+  const top = bounds ? Math.max(8, bounds.top + 8) : Math.max(12, shellTop > 52 ? Math.min(shellTop, 68) : 12)
+  const bottom = Math.min(window.innerHeight - 12, (bounds?.bottom ?? shellBottom) - 10)
   const above = rect.top - top - 8, below = bottom - rect.bottom - 8
-  const menuH = Math.min(menu.value?.scrollHeight ?? 288, 288)
-  openUp.value = above >= menuH || above > below
+  const menuH = Math.min(menu.value?.scrollHeight ?? 240, 288)
+  const inHero = !bounds && rect.top < window.innerHeight * 0.58 && below >= Math.min(menuH, 180)
+  openUp.value = !inHero && (above >= menuH || above > below)
   const left = Math.max(8, (bounds?.left ?? 0) + 8)
   const right = Math.min(window.innerWidth - 8, (bounds?.right ?? window.innerWidth) - 8)
-  const width = Math.min(352, Math.max(rect.width, 160), right - left)
+  const minW = props.menuMinWidth ?? (bounds ? 160 : 220)
+  const width = Math.min(360, Math.max(rect.width, minW), right - left)
   menuStyle.value = {
     maxHeight: `${Math.max(44, openUp.value ? above : below)}px`,
-    width: `${width}px`, minWidth: `${Math.min(width, 160)}px`,
+    width: `${width}px`, minWidth: `${Math.min(width, minW)}px`,
     left: `${Math.max(left - rect.left, Math.min(0, right - rect.left - width))}px`
   }
 }
@@ -140,3 +149,10 @@ watch(open, v => {
 })
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
 </script>
+
+<style scoped>
+.toolbar-select-option:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--st-accent-border);
+}
+</style>

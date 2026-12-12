@@ -20,7 +20,7 @@
           <span>/</span>
           <span>{{ t('usage.out') }}: {{ formatTokens(stats?.total_output_tokens || 0) }}</span>
           <span>/</span>
-          <span class="group relative inline-flex cursor-help items-center gap-0.5" tabindex="0">
+          <span class="group relative -my-1.5 inline-flex min-h-8 cursor-help items-center gap-0.5 py-1.5" tabindex="0">
             <span>{{ cacheLabel() }}: {{ formatTokens(stats?.total_cache_tokens || 0) }}</span>
             <svg
               class="h-3.5 w-3.5 text-gray-400"

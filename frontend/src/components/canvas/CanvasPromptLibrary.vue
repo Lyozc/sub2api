@@ -140,6 +140,7 @@
         <article v-for="p in filtered" :key="p.id" class="studio-card">
           <div class="studio-card-head">
             <h3 class="studio-card-title" :title="p.name">{{ p.name }}</h3>
+            <span v-if="hasTemplateVariables(p.content)" class="studio-tag is-tpl">{{ t('canvas.templateBadge') }}</span>
             <span v-if="p.category" class="studio-tag">{{ p.category }}</span>
           </div>
           <p class="studio-card-text">{{ p.content }}</p>
@@ -246,11 +247,13 @@ import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
+import { confirmStudio } from '@/composables/useStudioConfirm'
 import { useStudioDialog } from '@/composables/useStudioDialog'
 import {
   prompts, loadPrompts, addPrompt, updatePrompt, deletePrompt, recoverLegacyPrompts, type PromptItem,
 } from '@/composables/useInfiniteCanvas'
 import { useStudioPromptHandoff } from '@/composables/useStudioPromptHandoff'
+import { hasTemplateVariables } from '@/composables/studioPromptTemplates'
 import {
   sources, activeSourceId, activeSource, onlineSearch, filteredOnline,
   loadSource, rememberOnlinePrompt, type OnlinePrompt,
@@ -309,7 +312,7 @@ async function onSave() {
   editing.value = null
 }
 async function onDelete(p: { id: string }) {
-  if (window.confirm(t('canvas.promptDeleteConfirm'))) await deletePrompt(p.id)
+  if (await confirmStudio({ message: t('canvas.promptDeleteConfirm'), danger: true })) await deletePrompt(p.id)
 }
 async function copyText(text: string) {
   try {
@@ -320,7 +323,7 @@ async function copyText(text: string) {
   }
 }
 async function recoverPrompts() {
-  if (!window.confirm(t('canvas.recoverPromptsConfirm'))) return
+  if (!(await confirmStudio({ message: t('canvas.recoverPromptsConfirm') }))) return
   try {
     const count = await recoverLegacyPrompts()
     appStore.showSuccess(t('canvas.recoverPromptsDone', { count }))
@@ -348,6 +351,11 @@ function reloadActive() {
 .prompt-delete:hover {
   border-color: var(--st-danger-border);
   color: var(--st-danger);
+}
+.studio-tag.is-tpl {
+  border-color: var(--st-accent-border);
+  background: var(--st-accent-soft);
+  color: var(--st-accent-text);
 }
 .prompt-spinner {
   display: inline-block;

@@ -121,12 +121,17 @@ export default defineConfig(({ mode, command }) => {
               return 'vendor-vue'
             }
 
-            // UI 工具库（较大，单独分离）
-            if (id.includes('/@vueuse/') || id.includes('/xlsx/')) {
+            // UI 响应式工具库（轻量公共依赖）
+            if (id.includes('/@vueuse/')) {
               return 'vendor-ui'
             }
 
-            // 图表库
+            // Excel 导出（仅后台导出按需动态加载，避免进入客户端首屏）
+            if (id.includes('/xlsx/')) {
+              return 'vendor-xlsx'
+            }
+
+            // 图表库（仅统计页加载）
             if (id.includes('/chart.js/') || id.includes('/vue-chartjs/')) {
               return 'vendor-chart'
             }
@@ -141,7 +146,38 @@ export default defineConfig(({ mode, command }) => {
               return 'vendor-stripe'
             }
 
-            // 其他小型第三方库合并
+            // Airwallex 支付 SDK 仅在对应支付页按需加载
+            if (id.includes('/@airwallex/')) {
+              return 'vendor-airwallex'
+            }
+
+            // 节点画布工作流库
+            if (id.includes('/@vue-flow/')) {
+              return 'vendor-flow'
+            }
+
+            // 压缩与文件下载（仅批量生图打包下载时使用）
+            if (id.includes('/jszip/') || id.includes('/file-saver/')) {
+              return 'vendor-archive'
+            }
+
+            // Markdown 渲染与二维码生成（仅聊天与扫码/2FA 弹窗使用）
+            if (id.includes('/marked/')) {
+              return 'vendor-markdown'
+            }
+            if (id.includes('/qrcode/')) {
+              return 'vendor-qrcode'
+            }
+
+            // 新手引导与品牌图标库
+            if (id.includes('/driver.js/')) {
+              return 'vendor-tour'
+            }
+            if (id.includes('/@lobehub/')) {
+              return 'vendor-icons'
+            }
+
+            // 其他小型核心基础库（axios / dompurify 等）
             return 'vendor-misc'
           }
 

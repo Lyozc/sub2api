@@ -9072,13 +9072,18 @@
         </div>
         <!-- /Tab: Email -->
 
+        <!-- Tab: Studio Showcase -->
+        <div v-show="activeTab === 'studioShowcase'">
+          <StudioShowcaseSettingsPanel :active="activeTab === 'studioShowcase'" />
+        </div>
+
         <!-- Tab: Backup -->
         <div v-show="activeTab === 'backup'">
           <BackupSettings />
         </div>
 
         <!-- Save dock — sticky so long tabs never require scrolling to the end -->
-        <div v-show="activeTab !== 'backup'" class="settings-save-dock">
+        <div v-show="activeTab !== 'backup' && activeTab !== 'studioShowcase'" class="settings-save-dock">
           <button
             type="submit"
             :disabled="saving || loadFailed"
@@ -9207,6 +9212,7 @@ import Toggle from "@/components/common/Toggle.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
+import StudioShowcaseSettingsPanel from "@/components/admin/settings/StudioShowcaseSettingsPanel.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import {
@@ -9273,6 +9279,7 @@ type SettingsTab =
   | "general"
   | "agreement"
   | "features"
+  | "studioShowcase"
   | "security"
   | "users"
   | "gateway"
@@ -9284,6 +9291,7 @@ const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
   { key: "features" as SettingsTab, icon: "bolt" as const },
+  { key: "studioShowcase" as SettingsTab, icon: "sparkles" as const },
   { key: "security" as SettingsTab, icon: "shield" as const },
   { key: "users" as SettingsTab, icon: "user" as const },
   { key: "gateway" as SettingsTab, icon: "server" as const },
@@ -13576,11 +13584,11 @@ watch(
 
 @media (min-width: 768px) {
   .settings-tabs {
-    @apply min-w-full;
+    @apply min-w-max;
   }
 
   .settings-tab {
-    @apply min-w-0 flex-1 basis-0 overflow-hidden px-2 text-[13px];
+    @apply min-w-fit flex-1 px-2.5 text-[13px];
   }
 
   .settings-tab-icon {

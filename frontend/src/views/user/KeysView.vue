@@ -1,32 +1,146 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <div class="client-account">
+    <!-- Unboxed Page Header Row (Title + Tabs + Primary Create CTA on 1 clean line) -->
+    <div class="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-0.5">
+      <div class="min-w-0">
+        <h1 class="client-account-title text-xl font-extrabold tracking-tight sm:text-2xl">
+          {{ t('keys.title') }}
+        </h1>
+        <p class="client-account-summary mt-0.5 text-xs">
+          {{ t('keys.description') }}
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div
+          v-if="mcpHubEnabled"
+          class="client-account-tabs inline-flex items-center gap-1 rounded-lg border p-1"
+        >
+          <button
+            type="button"
+            class="inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold"
+            :class="activeHubTab === 'keys' ? 'tab-active' : 'tab-inactive'"
+            :aria-pressed="activeHubTab === 'keys'"
+            @click="activeHubTab = 'keys'"
+          >
+            <Icon name="key" size="xs" />
+            <span>{{ t('cyberOs.devHub.tabKeys') }}</span>
+          </button>
+          <button
+            type="button"
+            class="inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold"
+            :class="activeHubTab === 'mcp' ? 'tab-active' : 'tab-inactive'"
+            :aria-pressed="activeHubTab === 'mcp'"
+            @click="activeHubTab = 'mcp'"
+          >
+            <Icon name="mcp" size="xs" />
+            <span>{{ t('cyberOs.devHub.tabMcp') }}</span>
+          </button>
+        </div>
+
+        <button
+          v-show="activeHubTab === 'keys'"
+          @click="showCreateModal = true"
+          class="btn btn-primary min-h-[38px] px-4 py-2 text-xs font-bold"
+          data-tour="keys-create-btn"
+        >
+          <Icon name="plus" size="sm" />
+          <span>{{ t('keys.createKey') }}</span>
+        </button>
+      </div>
+    </div>
+
+    <MCPView v-if="activeHubTab === 'mcp'" embedded />
+
+    <div v-show="activeHubTab === 'keys'">
+      <AgentQuickLauncher
+        class="client-account-launcher"
+        :api-keys="apiKeys"
+        :api-base-url="publicSettings?.api_base_url || ''"
+      />
+
+    <TablePageLayout auto-height>
       <template #filters>
-        <div class="flex flex-col gap-3">
-          <div class="flex flex-wrap items-center gap-3">
-            <SearchInput
-              v-model="filterSearch"
-              :placeholder="t('keys.searchPlaceholder')"
-              class="w-full sm:w-64"
-              @search="onFilterChange"
-            />
-            <Select
-              :model-value="filterGroupId"
-              class="w-40"
-              :options="groupFilterOptions"
-              @update:model-value="onGroupFilterChange"
-            />
-            <Select
-              :model-value="filterStatus"
-              class="w-40"
-              :options="statusFilterOptions"
-              @update:model-value="onStatusFilterChange"
-            />
-            <label class="flex cursor-pointer select-none items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-              <input v-model="showStudioKeys" type="checkbox" class="h-3.5 w-3.5 accent-primary-600" />
-              {{ t('keys.showStudioKeys') }}
-            </label>
+        <div class="flex flex-col gap-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex w-full min-w-0 flex-wrap items-center gap-2.5 sm:w-auto">
+              <SearchInput
+                v-model="filterSearch"
+                :placeholder="t('keys.searchPlaceholder')"
+                class="w-full sm:w-64"
+                @search="onFilterChange"
+              />
+              <Select
+                :model-value="filterGroupId"
+                class="min-w-0 flex-1 basis-[9rem] sm:w-40 sm:flex-none"
+                :aria-label="t('keys.group')"
+                :options="groupFilterOptions"
+                @update:model-value="onGroupFilterChange"
+              />
+              <Select
+                :model-value="filterStatus"
+                class="min-w-0 flex-1 basis-[8rem] sm:w-36 sm:flex-none"
+                :aria-label="t('common.status')"
+                :options="statusFilterOptions"
+                @update:model-value="onStatusFilterChange"
+              />
+              <label class="client-account-summary flex min-h-9 cursor-pointer select-none items-center gap-2 text-xs">
+                <input v-model="showStudioKeys" type="checkbox" class="h-4 w-4" />
+                {{ t('keys.showStudioKeys') }}
+              </label>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button
+                @click="loadApiKeys"
+                :disabled="loading"
+                class="btn btn-secondary min-h-[38px] px-2.5"
+                :aria-label="t('common.refresh')"
+                :title="t('common.refresh')"
+              >
+                <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
+              </button>
+              <div class="relative" ref="columnDropdownRef">
+                <button
+                  type="button"
+                  @click="showColumnDropdown = !showColumnDropdown"
+                  class="btn btn-secondary min-h-[38px] px-2.5 md:px-3"
+                  :title="t('keys.columnSettings')"
+                  :aria-label="t('keys.columnSettings')"
+                  :aria-expanded="showColumnDropdown"
+                >
+                  <svg aria-hidden="true" class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
+                  </svg>
+                  <span class="hidden md:inline">{{ t('keys.columnSettings') }}</span>
+                </button>
+                <div
+                  v-if="showColumnDropdown"
+                  class="client-account-option-list absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border py-1"
+                >
+                  <button
+                    v-for="col in toggleableColumns"
+                    :key="col.key"
+                    type="button"
+                    :aria-pressed="isColumnVisible(col.key)"
+                    @click="toggleColumn(col.key)"
+                    class="flex min-h-9 w-full items-center justify-between px-4 py-2 text-left text-sm"
+                  >
+                    <span>{{ col.label }}</span>
+                    <Icon
+                      v-if="isColumnVisible(col.key)"
+                      name="check"
+                      size="sm"
+                      class="text-primary-500"
+                      :stroke-width="2"
+                    />
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
+
           <EndpointPopover
             v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
             :api-base-url="publicSettings?.api_base_url || ''"
@@ -48,55 +162,6 @@
               {{ t('keys.bulkEdit.clearSelection') }}
             </button>
           </div>
-        </div>
-      </template>
-
-      <template #actions>
-        <div class="flex justify-end gap-3">
-          <button
-            @click="loadApiKeys"
-            :disabled="loading"
-            class="btn btn-secondary"
-            :title="t('common.refresh')"
-          >
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
-          <div class="relative" ref="columnDropdownRef">
-            <button
-              @click="showColumnDropdown = !showColumnDropdown"
-              class="btn btn-secondary px-2 md:px-3"
-              :title="t('keys.columnSettings')"
-            >
-              <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
-              </svg>
-              <span class="hidden md:inline">{{ t('keys.columnSettings') }}</span>
-            </button>
-            <div
-              v-if="showColumnDropdown"
-              class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
-            >
-              <button
-                v-for="col in toggleableColumns"
-                :key="col.key"
-                @click="toggleColumn(col.key)"
-                class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-              >
-                <span>{{ col.label }}</span>
-                <Icon
-                  v-if="isColumnVisible(col.key)"
-                  name="check"
-                  size="sm"
-                  class="text-primary-500"
-                  :stroke-width="2"
-                />
-              </button>
-            </div>
-          </div>
-          <button @click="showCreateModal = true" class="btn btn-primary" data-tour="keys-create-btn">
-            <Icon name="plus" size="md" class="mr-2" />
-            {{ t('keys.createKey') }}
-          </button>
         </div>
       </template>
 
@@ -125,14 +190,17 @@
                 {{ maskApiKey(value) }}
               </code>
               <button
+                type="button"
                 @click="copyToClipboard(value, row.id)"
-                class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
+                :disabled="!value"
+                class="client-account-icon inline-grid h-8 w-8 place-items-center rounded-md"
                 :class="
                   copiedKeyId === row.id
                     ? 'text-green-500'
                     : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
                 "
                 :title="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
+                :aria-label="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
               >
                 <Icon
                   v-if="copiedKeyId === row.id"
@@ -162,8 +230,9 @@
             <div class="group/dropdown relative">
               <button
                 :ref="(el) => setGroupButtonRef(row.id, el)"
+                type="button"
                 @click="openGroupSelector(row)"
-                class="-mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
+                class="client-account-icon -mx-1.5 flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1"
                 :title="t('keys.clickToChangeGroup')"
               >
                 <GroupBadge
@@ -202,7 +271,7 @@
           <template #cell-current_concurrency="{ value }">
             <span
               :class="[
-                'inline-flex min-w-8 items-center justify-center rounded px-2 py-1 text-sm font-semibold tabular-nums',
+                'inline-flex min-w-7 items-center justify-center rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums',
                 (value ?? 0) > 0
                   ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-900/25 dark:text-emerald-300 dark:ring-emerald-800'
                   : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-dark-400'
@@ -213,8 +282,8 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <div class="text-sm">
-              <div class="flex items-center gap-1.5">
+            <div class="text-xs tabular-nums">
+              <div class="flex items-center gap-1">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.today') }}:</span>
                 <span
                   v-if="usageLoading && !usageStats[row.id]"
@@ -225,7 +294,7 @@
                   ${{ (usageStats[row.id]?.today_actual_cost ?? 0).toFixed(4) }}
                 </span>
               </div>
-              <div class="mt-0.5 flex items-center gap-1.5">
+              <div class="mt-0.5 flex items-center gap-1">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.total') }}:</span>
                 <span
                   v-if="usageLoading && !usageStats[row.id]"
@@ -365,12 +434,12 @@
 
           <template #cell-expires_at="{ value }">
             <span v-if="value" :class="[
-              'text-sm',
+              'text-xs',
               new Date(value) < new Date() ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'
             ]">
               {{ formatDateTime(value) }}
             </span>
-            <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
+            <span v-else class="text-xs text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
           </template>
 
           <template #cell-status="{ value }">
@@ -404,54 +473,38 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
+            <div class="relative flex items-center gap-0.5" @click.stop>
               <!-- Use Key Button -->
               <button
+                type="button"
                 @click="openUseKeyModal(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
+                class="inline-flex min-h-[32px] items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-green-50 hover:text-green-600 dark:text-gray-300 dark:hover:bg-green-900/20 dark:hover:text-green-400"
               >
-                <Icon name="terminal" size="sm" />
-                <span class="text-xs">{{ t('keys.useKey') }}</span>
-              </button>
-              <!-- Import to CC Switch Button -->
-              <button
-                v-if="!publicSettings?.hide_ccs_import_button"
-                @click="importToCcswitch(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-              >
-                <Icon name="upload" size="sm" />
-                <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
-              </button>
-              <!-- Toggle Status Button -->
-              <button
-                @click="toggleKeyStatus(row)"
-                :class="[
-                  'flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors',
-                  row.status === 'active'
-                    ? 'text-gray-500 hover:bg-yellow-50 hover:text-yellow-600 dark:hover:bg-yellow-900/20 dark:hover:text-yellow-400'
-                    : 'text-gray-500 hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400'
-                ]"
-              >
-                <Icon v-if="row.status === 'active'" name="ban" size="sm" />
-                <Icon v-else name="checkCircle" size="sm" />
-                <span class="text-xs">{{ row.status === 'active' ? t('keys.disable') : t('keys.enable') }}</span>
+                <Icon name="terminal" size="xs" />
+                <span>{{ t('keys.useKey') }}</span>
               </button>
               <!-- Edit Button -->
               <button
+                type="button"
                 @click="editKey(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                class="inline-flex min-h-[32px] items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:text-gray-300 dark:hover:bg-dark-700 dark:hover:text-primary-400"
               >
-                <Icon name="edit" size="sm" />
-                <span class="text-xs">{{ t('common.edit') }}</span>
+                <Icon name="edit" size="xs" />
+                <span>{{ t('common.edit') }}</span>
               </button>
-              <!-- Delete Button -->
-              <button
-                @click="confirmDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-              >
-                <Icon name="trash" size="sm" />
-                <span class="text-xs">{{ t('common.delete') }}</span>
-              </button>
+              <!-- More Actions Overflow Menu -->
+              <div class="relative">
+                <button
+                  type="button"
+                  class="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-dark-700 dark:hover:text-white"
+                  :aria-label="t('cyberOs.devHub.moreActions')"
+                  :title="t('cyberOs.devHub.moreActions')"
+                  :aria-expanded="openActionMenuKeyId === row.id"
+                  @click.stop="toggleActionMenu(row.id, $event)"
+                >
+                  <Icon name="more" size="sm" />
+                </button>
+              </div>
             </div>
           </template>
 
@@ -477,6 +530,8 @@
         />
       </template>
     </TablePageLayout>
+    </div>
+    </div>
 
     <!-- Create/Edit Modal -->
     <BaseDialog
@@ -1282,12 +1337,51 @@
           </div>
         </div>
       </div>
+
+      <!-- Teleported Overflow Action Menu for API Key Row -->
+      <div
+        v-if="openActionMenuRow && actionMenuPosition"
+        class="fixed z-[100000025] min-w-[168px] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-dark-800"
+        :style="{ top: `${actionMenuPosition.top}px`, left: `${actionMenuPosition.left}px` }"
+        @click.stop
+      >
+        <button
+          v-if="!publicSettings?.hide_ccs_import_button"
+          type="button"
+          class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-dark-700"
+          @click="handleActionMenuSelect(() => importToCcswitch(openActionMenuRow!))"
+        >
+          <Icon name="upload" size="xs" class="text-blue-500" />
+          <span>{{ t('keys.importToCcSwitch') }}</span>
+        </button>
+        <button
+          type="button"
+          class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-dark-700"
+          @click="handleActionMenuSelect(() => toggleKeyStatus(openActionMenuRow!))"
+        >
+          <Icon
+            :name="openActionMenuRow.status === 'active' ? 'ban' : 'checkCircle'"
+            size="xs"
+            :class="openActionMenuRow.status === 'active' ? 'text-amber-500' : 'text-emerald-500'"
+          />
+          <span>{{ openActionMenuRow.status === 'active' ? t('keys.disable') : t('keys.enable') }}</span>
+        </button>
+        <button
+          type="button"
+          class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+          @click="handleActionMenuSelect(() => confirmDelete(openActionMenuRow!))"
+        >
+          <Icon name="trash" size="xs" />
+          <span>{{ t('common.delete') }}</span>
+        </button>
+      </div>
     </Teleport>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+import '@/styles/client-account.css'
+	import { ref, reactive, computed, defineAsyncComponent, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
 	import { useOnboardingStore } from '@/stores/onboarding'
@@ -1299,6 +1393,48 @@ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+import AgentQuickLauncher from '@/components/keys/AgentQuickLauncher.vue'
+import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+
+const MCPView = defineAsyncComponent(() => import('./MCPView.vue'))
+const activeHubTab = ref<'keys' | 'mcp'>('keys')
+const mcpHubEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.mcp))
+
+const openActionMenuKeyId = ref<number | null>(null)
+const actionMenuPosition = ref<{ top: number; left: number } | null>(null)
+const openActionMenuRow = computed(() =>
+  openActionMenuKeyId.value == null ? null : apiKeys.value.find((k) => k.id === openActionMenuKeyId.value) ?? null
+)
+
+function closeActionMenu() {
+  openActionMenuKeyId.value = null
+  actionMenuPosition.value = null
+}
+
+function toggleActionMenu(keyId: number, event: MouseEvent) {
+  if (openActionMenuKeyId.value === keyId) {
+    closeActionMenu()
+    return
+  }
+  const btn = event.currentTarget as HTMLElement | null
+  if (btn) {
+    const rect = btn.getBoundingClientRect()
+    const menuWidth = 176
+    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 140)
+    actionMenuPosition.value = { top, left }
+  }
+  openActionMenuKeyId.value = keyId
+}
+
+function handleActionMenuSelect(fn: () => void) {
+  closeActionMenu()
+  fn()
+}
+
+function handleEscapeActionMenu(event: KeyboardEvent) {
+  if (event.key === 'Escape') closeActionMenu()
+}
 	import DataTable from '@/components/common/DataTable.vue'
 	import Pagination from '@/components/common/Pagination.vue'
 	import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -2236,11 +2372,23 @@ onMounted(() => {
   loadUserGroupRates()
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
+  document.addEventListener('click', closeActionMenu)
+  document.addEventListener('keydown', handleEscapeActionMenu)
   resetTimer = setInterval(() => { now.value = new Date() }, 60000)
+  // 仪表盘「三步开始使用」跳转过来时（?create=1）直接打开创建弹窗，并清掉参数避免刷新后重复弹出
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('create') === '1') {
+    showCreateModal.value = true
+    params.delete('create')
+    const qs = params.toString()
+    window.history.replaceState(window.history.state, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash)
+  }
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', closeGroupSelector)
+  document.removeEventListener('click', closeActionMenu)
+  document.removeEventListener('keydown', handleEscapeActionMenu)
   if (resetTimer) clearInterval(resetTimer)
 })
 </script>

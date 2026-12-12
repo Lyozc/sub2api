@@ -1,6 +1,26 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <!-- Unboxed Page Header Row (consistent with ModelPlazaContent & MonitorHero) -->
+    <div class="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-0.5">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+            {{ t('nav.availableChannels') }}
+          </h1>
+          <span
+            v-if="!loading"
+            class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300"
+          >
+            {{ filteredChannels.length }}
+          </span>
+        </div>
+        <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          {{ t('availableChannels.description') }}
+        </p>
+      </div>
+    </div>
+
+    <TablePageLayout auto-height>
       <template #filters>
         <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div class="flex flex-1 flex-wrap items-center gap-3">

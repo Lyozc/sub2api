@@ -1,9 +1,21 @@
 import { StudioSessionChangedError } from './studioSession'
 import type { StudioChatAttachment } from './studioChatAttachments'
 
+export interface StudioChatAlternative {
+  id: string
+  model: string
+  content: string
+  reasoning?: string
+  status: 'done' | 'streaming' | 'stopped' | 'failed'
+  startedAt?: number
+  error?: string
+}
+
 export interface StudioChatMessage {
   id: string
   role: 'user' | 'assistant'
+  /** Role that generated this reply, even if the conversation role later changes. */
+  roleId?: string
   content: string
   reasoning?: string
   status: 'done' | 'streaming' | 'stopped' | 'failed'
@@ -12,9 +24,11 @@ export interface StudioChatMessage {
   error?: string
   clientRequestId?: string
   attachments?: StudioChatAttachment[]
+  alternatives?: StudioChatAlternative[]
 }
 export interface StudioChatConversation {
   id: string
+  roleId?: string
   title: string
   createdAt: number
   updatedAt: number
@@ -66,7 +80,21 @@ export async function loadStudioChatHistory(owner: string, current: () => boolea
       } catch { /* Non-critical tombstone cleanup */ }
     }
     return rows.filter(row => !row.deleted && typeof row.id === 'string' && Array.isArray(row.messages))
-      .map(row => ({ ...row, draft: row.draft || '', messages: row.messages.map(message => message.status === 'streaming' ? { ...message, status: 'stopped' as const } : message) }))
+      .map(row => ({
+        ...row,
+        draft: row.draft || '',
+        messages: row.messages.map(message => ({
+          ...message,
+          status: message.status === 'streaming' ? ('stopped' as const) : message.status,
+          ...(message.alternatives?.length
+            ? {
+                alternatives: message.alternatives.map(alt =>
+                  alt.status === 'streaming' ? { ...alt, status: 'stopped' as const } : alt
+                )
+              }
+            : {})
+        }))
+      }))
   } finally { db.close() }
 }
 

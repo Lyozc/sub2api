@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import { RouterView, useRouter, useRoute } from 'vue-router'
-import { computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
-import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
 import { resolveRouteDocumentTitle } from '@/router/title'
-import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
-import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
+import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import { useSubscriptionStore } from '@/stores/subscriptions'
+import { useAnnouncementStore } from '@/stores/announcements'
+import { useAdminComplianceStore } from '@/stores/adminCompliance'
+import { useAdminSettingsStore } from '@/stores/adminSettings'
+
+const AnnouncementPopup = defineAsyncComponent(
+  () => import('@/components/common/AnnouncementPopup.vue'),
+)
+const AdminComplianceDialog = defineAsyncComponent(
+  () => import('@/components/admin/AdminComplianceDialog.vue'),
+)
 import { getSetupStatus } from '@/api/setup'
 import { updateFavicon } from '@/utils/branding'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
@@ -30,6 +40,14 @@ function updateDocumentTitle() {
     billingMode: resolveSiteBillingMode(appStore.cachedPublicSettings),
   })
 }
+
+// 管理后台保留原来的青色 + 深海军蓝（style.css 里 .admin-shell 的变量）。
+// 挂在 <html> 上，传送到 body 的弹窗也能拿到同一套颜色。
+watch(
+  () => route.path.startsWith('/admin'),
+  (isAdminPath) => document.documentElement.classList.toggle('admin-shell', isAdminPath),
+  { immediate: true }
+)
 
 // Watch for site settings changes and update favicon/title
 watch(
@@ -105,10 +123,10 @@ watch(
         startSubscriptionSync()
       }
 
-      // Announcements: new login vs page refresh restore
+      // Announcements: fetch immediately so the topbar ticker never flickers blank,
+      // while still deferring blocking login popups by 3s on a fresh login.
       if (oldValue === false) {
-        // New login: delay 3s then force fetch
-        setTimeout(() => announcementStore.fetchAnnouncements(true), 3000)
+        announcementStore.fetchAnnouncements(true, { delayPopupMs: 3000 })
       } else {
         // Page refresh restore (oldValue was undefined)
         announcementStore.fetchAnnouncements()
@@ -165,6 +183,6 @@ onMounted(async () => {
   <NavigationProgress />
   <RouterView />
   <Toast />
-  <AnnouncementPopup />
-  <AdminComplianceDialog />
+  <AnnouncementPopup v-if="announcementStore.currentPopup" />
+  <AdminComplianceDialog v-if="adminComplianceStore.shouldShow" />
 </template>

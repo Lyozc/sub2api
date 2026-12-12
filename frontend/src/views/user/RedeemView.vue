@@ -1,19 +1,23 @@
 <template>
-  <AppLayout>
-    <div class="mx-auto max-w-2xl space-y-6">
-      <!-- Current Balance Card -->
-      <div class="card overflow-hidden">
-        <div class="bg-gradient-to-br from-primary-500 to-primary-600 px-6 py-8 text-center">
+  <component :is="embedded ? 'div' : AppLayout">
+    <div :class="embedded ? 'space-y-5' : 'mx-auto max-w-2xl space-y-6'">
+      <!-- Current Balance Cyber HUD Card -->
+      <div v-if="!embedded" class="cyber-hero overflow-hidden">
+        <div class="cyber-grid-pattern pointer-events-none absolute inset-0 opacity-60"></div>
+        <div class="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary-500/20 blur-3xl"></div>
+        <div class="pointer-events-none absolute -bottom-16 -left-16 h-48 w-48 rounded-full bg-accent-500/20 blur-3xl"></div>
+        <div class="relative z-10 px-6 py-8 text-center">
           <div
-            class="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-sm"
+            class="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-primary-400/35 bg-gradient-to-br from-primary-500/20 to-accent-500/20 text-primary-600 shadow-[0_0_24px_-4px_rgba(6,182,212,0.4)] backdrop-blur-sm dark:text-primary-300"
           >
-            <Icon name="creditCard" size="xl" class="text-white" />
+            <Icon name="creditCard" size="xl" />
           </div>
-          <p class="text-sm font-medium text-primary-100">{{ t('redeem.currentBalance') }}</p>
-          <p class="mt-2 text-4xl font-bold text-white">
+          <p class="text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-cyan-200/70">{{ t('redeem.currentBalance') }}</p>
+          <p class="mt-2 font-mono text-4xl font-extrabold tabular-nums text-slate-900 dark:text-white">
             ${{ user?.balance?.toFixed(2) || '0.00' }}
           </p>
-          <p class="mt-2 text-sm text-primary-100">
+          <p class="mt-2 inline-flex items-center gap-1.5 rounded-full border border-primary-500/25 bg-primary-500/10 px-3 py-0.5 font-mono text-xs font-medium text-primary-700 dark:text-primary-300">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
             {{ t('redeem.concurrency') }}: {{ user?.concurrency || 0 }} {{ t('redeem.requests') }}
           </p>
         </div>
@@ -29,7 +33,7 @@
               </label>
               <div class="relative mt-1">
                 <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
-                  <Icon name="gift" size="md" class="text-gray-400 dark:text-dark-500" />
+                  <Icon name="gift" size="md" class="text-primary-500 dark:text-primary-400" />
                 </div>
                 <input
                   id="code"
@@ -38,7 +42,7 @@
                   required
                   :placeholder="t('redeem.redeemCodePlaceholder')"
                   :disabled="submitting"
-                  class="input py-3 pl-12 text-lg"
+                  class="input py-3 pl-12 font-mono text-base tracking-wider"
                 />
               </div>
               <p class="input-hint">
@@ -362,12 +366,13 @@
         </div>
       </div>
     </div>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useSubscriptionStore } from '@/stores/subscriptions'
@@ -375,6 +380,8 @@ import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { formatDateTime } from '@/utils/format'
+
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 const { t } = useI18n()
 const authStore = useAuthStore()

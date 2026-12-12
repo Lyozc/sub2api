@@ -3,6 +3,7 @@ export default {
   // Subscription Progress (Header component)
   subscriptionProgress: {
     title: '我的订阅',
+    miniLabel: '订阅 {count}',
     viewDetails: '查看订阅详情',
     activeCount: '{count} 个有效订阅',
     daily: '每日',
@@ -93,6 +94,9 @@ export default {
     markRead: '标记已读',
     markAllRead: '全部已读',
     viewAll: '查看全部公告',
+    backToList: '全部公告',
+    prevAnnouncement: '上一条公告',
+    nextAnnouncement: '下一条公告',
     markedAsRead: '已标记为已读',
     allMarkedAsRead: '所有公告已标记为已读',
     newCount: '有 {count} 条新公告',

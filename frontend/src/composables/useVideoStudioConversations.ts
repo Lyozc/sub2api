@@ -223,11 +223,12 @@ registerVideoTaskPersistence(async () => {
 })
 
 /** Explicit handoff waits for drafts to initialize, rather than racing a mount. */
-export async function applyVideoPrompt(value: string, acceptDraft?: (current: string) => boolean) {
+export async function applyVideoPrompt(value: string, acceptDraft?: (current: string) => boolean | Promise<boolean>) {
   const version = epoch, owner = sessionOwnerKey()
   await initVideoConversations()
   if (version !== epoch || owner !== sessionOwnerKey() || !conversationsReady.value) return false
-  if (acceptDraft && !acceptDraft(prompt.value)) return false
+  if (acceptDraft && !(await acceptDraft(prompt.value))) return false
+  if (version !== epoch || owner !== sessionOwnerKey() || !conversationsReady.value) return false
   if (!activeConversation.value) newVideoConversation()
   prompt.value = value.slice(0, 4000)
   await persistConversations()

@@ -729,3 +729,86 @@ describe('chat draw svg bypass hardening', () => {
     expect(e.validateSvg(doc)).toBe(true)
   })
 })
+
+describe('chat draw real-world workflow upgrades', () => {
+  let urlSeq = 0
+  beforeEach(() => {
+    vi.resetModules()
+    localStorage.clear()
+    localStorage.setItem('auth_user', JSON.stringify({ id: 1 }))
+    localStorage.setItem('auth_token', 'token-1')
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    urlSeq = 0
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => `blob:workflow-${++urlSeq}`)
+      static revokeObjectURL = vi.fn()
+    })
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close() {} })))
+    h.compress.mockReset().mockImplementation(async (f: File) => f)
+    h.enhance.mockReset().mockImplementation(async (_k: string, p: string) => p)
+    h.showError.mockReset()
+  })
+  afterEach(() => {
+    window.dispatchEvent(new Event('studio-session-ended'))
+    vi.unstubAllGlobals()
+  })
+
+  async function send(e: typeof import('../useChatDrawEngine'), text: string) {
+    e.draftText.value = text
+    await e.sendDraft()
+    await settle()
+  }
+
+  it('preserves per-session draft text and refs across session switches', async () => {
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    vi.stubGlobal('fetch', okFetch())
+    await send(e, 'session one')
+    const a = e.activeSessionId.value
+    const b = e.newSession()
+    await send(e, 'session two')
+    await e.selectSession(a)
+    e.draftText.value = 'unsent prompt for A'
+    await e.addDraftRefs([png()])
+    await e.selectSession(b)
+    expect(e.draftText.value).toBe('')
+    expect(e.draftRefs.value).toHaveLength(0)
+    await e.selectSession(a)
+    expect(e.draftText.value).toBe('unsent prompt for A')
+    expect(e.draftRefs.value).toHaveLength(1)
+  })
+
+  it('keeps draft refs after send when lockDraftRefs is enabled', async () => {
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    vi.stubGlobal('fetch', okFetch())
+    await e.addDraftRefs([png()])
+    e.lockDraftRefs.value = true
+    e.draftText.value = 'keep my subject'
+    await e.sendDraft()
+    await settle()
+    expect(e.draftText.value).toBe('')
+    expect(e.draftRefs.value).toHaveLength(1)
+  })
+
+  it('retries all failed images in a turn concurrently via retryFailedTurn', async () => {
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    let calls = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls++
+      if (calls <= 2) return new Response(JSON.stringify({ error: { message: 'rate limit' } }), { status: 429 })
+      return new Response(JSON.stringify({ data: [{ b64_json: 'AAAA' }] }), { status: 200 })
+    }))
+    e.count.value = 2
+    e.draftText.value = 'two shots'
+    await e.sendDraft()
+    await settle()
+    const turn = e.turns.value[0]
+    expect(turn.images.filter(i => i.status === 'failed')).toHaveLength(2)
+    await e.retryFailedTurn(turn)
+    await settle()
+    expect(turn.images.filter(i => i.status === 'done')).toHaveLength(2)
+  })
+})

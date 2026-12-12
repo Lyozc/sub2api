@@ -4,7 +4,11 @@
  * 在页面顶部显示加载进度，提供导航反馈
  */
 import { computed } from 'vue'
+import { i18n } from '@/i18n'
 import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
+
+// 全局挂载在 App 根部，直接读全局 i18n 实例
+const t = i18n.global.t
 
 const { isLoading } = useNavigationLoadingState()
 
@@ -18,7 +22,7 @@ const isVisible = computed(() => isLoading.value)
       v-show="isVisible"
       class="navigation-progress"
       role="progressbar"
-      aria-label="Loading"
+      :aria-label="t('common.loading')"
       aria-valuenow="0"
       aria-valuemin="0"
       aria-valuemax="100"

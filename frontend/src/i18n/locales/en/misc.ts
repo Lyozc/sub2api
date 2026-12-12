@@ -3,6 +3,7 @@ export default {
   // Subscription Progress (Header component)
   subscriptionProgress: {
     title: 'My Subscriptions',
+    miniLabel: '{count} Active',
     viewDetails: 'View subscription details',
     activeCount: '{count} active subscription(s)',
     daily: 'Daily',
@@ -95,6 +96,9 @@ export default {
     markRead: 'Mark as read',
     markAllRead: 'Mark all as read',
     viewAll: 'View all announcements',
+    backToList: 'All announcements',
+    prevAnnouncement: 'Previous announcement',
+    nextAnnouncement: 'Next announcement',
     markedAsRead: 'Marked as read',
     allMarkedAsRead: 'All announcements marked as read',
     newCount: '{count} new announcement | {count} new announcements',

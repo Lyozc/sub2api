@@ -13,6 +13,20 @@ import type {
   NotifyEmailEntry,
 } from "@/types";
 import type { RechargeBonusTier } from "@/utils/rechargeBonus";
+import {
+  normalizeStudioShowcaseConfig,
+  type StudioShowcaseConfig,
+} from "../studioShowcase";
+
+export type {
+  StudioChatShowcaseItem,
+  StudioMediaShowcaseCard,
+  StudioQuickChipItem,
+  StudioShowcaseChatConfig,
+  StudioShowcaseConfig,
+  StudioShowcaseMediaConfig,
+  StudioShowcaseRoleId,
+} from "../studioShowcase";
 
 export interface DefaultSubscriptionSetting {
   group_id: number;
@@ -1639,6 +1653,23 @@ export async function resetWebSearchUsage(payload: {
   );
 }
 
+export async function getStudioShowcaseConfig(): Promise<StudioShowcaseConfig> {
+  const { data } = await apiClient.get<StudioShowcaseConfig>(
+    "/admin/settings/studio-showcase",
+  );
+  return normalizeStudioShowcaseConfig(data);
+}
+
+export async function updateStudioShowcaseConfig(
+  config: StudioShowcaseConfig,
+): Promise<StudioShowcaseConfig> {
+  const { data } = await apiClient.put<StudioShowcaseConfig>(
+    "/admin/settings/studio-showcase",
+    config,
+  );
+  return normalizeStudioShowcaseConfig(data);
+}
+
 export const settingsAPI = {
   getSettings,
   updateSettings,
@@ -1670,6 +1701,8 @@ export const settingsAPI = {
   updateWebSearchEmulationConfig,
   testWebSearchEmulation,
   resetWebSearchUsage,
+  getStudioShowcaseConfig,
+  updateStudioShowcaseConfig,
 };
 
 export default settingsAPI;

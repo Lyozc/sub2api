@@ -44,6 +44,19 @@ export default {
     output: '输出',
     cache: '缓存',
     recentUsage: '最近使用',
+    recentUsageHint: '生成作品或调用模型后，费用会显示在这里。',
+    recentCreations: '最近创作',
+    noRecentCreations: '还没有本地创作记录',
+    noRecentCreationsHint: '在当前浏览器里发起的对话、生图与视频作品会展示在这里，点击即可继续编辑。',
+    startCreating: '开始创作',
+    kindChat: '对话',
+    kindImage: '生图',
+    kindVideo: '视频',
+    studioImageHint: '用文字或参考图生成图片',
+    studioVideoHint: '用文字或图片生成视频',
+    studioChatHint: '向模型提问、写作或分析',
+    clientTools: '接入工具',
+    usageSummary: '累计 {tokens} Token · 缓存命中率 {cacheRate}%',
     last7Days: '近 7 天',
     noUsageRecords: '暂无使用记录',
     startUsingApi: '开始使用 API 后，您的使用历史将显示在这里。',
@@ -56,7 +69,17 @@ export default {
     viewUsage: '查看使用记录',
     checkDetailedLogs: '查看详细的使用日志',
     redeemCode: '兑换码',
-    addBalanceWithCode: '使用兑换码充值'
+    addBalanceWithCode: '使用兑换码充值',
+    heroGreeting: '你好，{name}',
+    heroSubtitle: '多模态 AI 算力网关与全场景创作指挥中枢，实时掌控 API 遥测、渠道状态与生成工作流。',
+    apiEndpointLabel: 'API 接入端点',
+    copyEndpoint: '复制端点',
+    launchStudio: '进入创作中心',
+    launchStudioDesc: 'AI 视频 / 绘图 / 对话一站式工作台',
+    explorePlaza: '浏览模型广场',
+    explorePlazaDesc: '查看实时模型矩阵与渠道计费倍率',
+    topUpBalance: '充值与套餐',
+    topUpBalanceDesc: '即时补充算力余额或开通专属订阅'
   },
 
   // Groups (shared)
@@ -569,11 +592,11 @@ export default {
     latencyEmpty: '-',
     availabilityPrefix: '可用性',
     dialogLatency: '对话延迟',
-    endpointPing: '端点 PING',
+    endpointPing: '端点 Ping',
     history60pts: '近 {n} 次记录',
     nextUpdateIn: '{n}s 后刷新',
-    past: 'PAST',
-    now: 'NOW',
+    past: '过去',
+    now: '现在',
     maintenancePaused: '维护中 · 已暂停时间线采集',
     extraModelsCount: '+ {n} 模型',
     pollEvery: '{n}s 轮询',
@@ -600,9 +623,9 @@ export default {
       '30d': '30 天'
     },
     overall: {
-      operational: 'OPERATIONAL',
-      degraded: 'DEGRADED',
-      unavailable: 'UNAVAILABLE'
+      operational: '全部正常',
+      degraded: '部分降级',
+      unavailable: '不可用'
     },
     columns: {
       name: '名称',
@@ -1050,7 +1073,12 @@ export default {
   // Errors
   errors: {
     somethingWentWrong: '出错了',
+    status404: '错误码 404',
     pageNotFound: '页面未找到',
+    pageNotFoundDesc: '你访问的页面不存在，或已被移走。',
+    goToDashboard: '回到仪表盘',
+    goToStudio: '回到创作中心',
+    goHome: '回到首页',
     unauthorized: '未授权',
     forbidden: '禁止访问',
     serverError: '服务器错误',

@@ -747,6 +747,9 @@ const (
 
 	// Web Search Emulation
 	SettingKeyWebSearchEmulationConfig = "web_search_emulation_config" // JSON 配置
+
+	// 创作中心示例展示配置（对话 / 生图 / 视频）
+	SettingKeyStudioShowcaseConfig = "studio_showcase_config" // JSON 配置
 )
 
 // SettingKeyDefaultPlatformQuotas —— 系统全局：每用户 × 平台日/周/月 USD 上限（JSON）。

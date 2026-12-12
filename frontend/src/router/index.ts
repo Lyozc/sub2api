@@ -12,6 +12,7 @@ import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
+import { hasExplicitRedirectTarget, isPostAuthSource, resolveUserHomePath } from './homePath'
 import { resolveRouteDocumentTitle } from './title'
 
 /**
@@ -25,7 +26,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/setup/SetupWizardView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Setup'
+      title: 'Setup',
+      titleKey: 'setup.title'
     }
   },
 
@@ -45,7 +47,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/HomeView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Home'
+      title: 'Home',
+      titleKey: 'routeTitles.home'
     }
   },
   {
@@ -74,7 +77,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/EmailVerifyView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Verify Email'
+      title: 'Verify Email',
+      titleKey: 'auth.verifyYourEmail'
     }
   },
   {
@@ -134,7 +138,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/DingTalkEmailCompletionView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'DingTalk Email Completion'
+      title: 'DingTalk Email Completion',
+      titleKey: 'auth.dingtalk.createAccountTitle'
     }
   },
   {
@@ -163,7 +168,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/ResetPasswordView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Reset Password'
+      title: 'Reset Password',
+      titleKey: 'auth.resetPasswordTitle'
     }
   },
   {
@@ -173,6 +179,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: false,
       title: 'Key Usage',
+      titleKey: 'keyUsage.title',
     }
   },
   {
@@ -181,7 +188,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/public/LegalDocumentView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Legal Document'
+      title: 'Legal Document',
+      titleKey: 'routeTitles.legalDocument'
     }
   },
   {
@@ -197,8 +205,18 @@ const routes: RouteRecordRaw[] = [
 
   // ==================== User Routes ====================
   {
+    // 站点根路径：已登录的用户直接进入首页（创作中心），未登录的看介绍页。
     path: '/',
-    redirect: '/home'
+    redirect: () => {
+      const authStore = useAuthStore()
+      if (!authInitialized) {
+        authStore.checkAuth()
+        authInitialized = true
+      }
+      return authStore.isAuthenticated
+        ? resolveUserHomePath(authStore.isAdmin, authStore.isSimpleMode)
+        : '/home'
+    }
   },
   {
     path: '/dashboard',
@@ -232,7 +250,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: false,
       title: 'Creation Studio',
-      titleKey: 'canvas.appName'
+      titleKey: 'nav.creationStudio'
     }
   },
   {
@@ -258,6 +276,17 @@ const routes: RouteRecordRaw[] = [
       title: 'Usage Records',
       titleKey: 'usage.title',
       descriptionKey: 'usage.description'
+    }
+  },
+  {
+    path: '/vault',
+    name: 'CreditVault',
+    component: () => import('@/views/user/CreditVaultView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Wallet',
+      titleKey: 'cyberOs.rail.wallet'
     }
   },
   {
@@ -425,6 +454,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: false,
       requiresAdmin: false,
       title: 'Payment',
+      titleKey: 'payment.stripePay',
       requiresPayment: false
     }
   },
@@ -764,7 +794,8 @@ const routes: RouteRecordRaw[] = [
     name: 'NotFound',
     component: () => import('@/views/NotFoundView.vue'),
     meta: {
-      title: '404 Not Found'
+      title: '404 Not Found',
+      titleKey: 'errors.pageNotFound'
     }
   }
 ]
@@ -822,7 +853,7 @@ function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: bo
   return false
 }
 
-router.beforeEach(async (to, _from, next) => {
+router.beforeEach(async (to, from, next) => {
   // 开始导航加载状态
   navigationLoading.startNavigation()
 
@@ -869,8 +900,8 @@ router.beforeEach(async (to, _from, next) => {
         next()
         return
       }
-      // Admin users go to admin dashboard, regular users go to user dashboard
-      next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
+      // Admin users go to admin dashboard, regular users go to their home (creation studio)
+      next(resolveUserHomePath(authStore.isAdmin, authStore.isSimpleMode))
       return
     }
     // Model Plaza:公开路由但受「启用开关 + 可选强制登录」双重控制(后端同口径 fail-closed)
@@ -931,6 +962,21 @@ router.beforeEach(async (to, _from, next) => {
     // User is authenticated but not admin, redirect to user dashboard
     next('/dashboard')
     return
+  }
+
+  // 登录 / 注册 / 第三方回调完成后默认会去 /dashboard；普通用户改落到首页（创作中心），
+  // 但若用户显式带了 `?redirect=/dashboard`，则尊重原目标。
+  if (
+    to.path === '/dashboard' &&
+    !authStore.isAdmin &&
+    isPostAuthSource(from.path) &&
+    !hasExplicitRedirectTarget(from.query.redirect)
+  ) {
+    const home = resolveUserHomePath(false, authStore.isSimpleMode)
+    if (home !== '/dashboard') {
+      next(home)
+      return
+    }
   }
 
   if (requiresAdmin && authStore.isAdmin) {

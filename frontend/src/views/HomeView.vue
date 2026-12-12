@@ -12,399 +12,337 @@
     <div v-else v-html="homeContent"></div>
   </div>
 
-  <!-- Compact Home Page -->
   <div
-    v-else-if="compactHomeEnabled"
-    data-testid="compact-home"
-    class="flex min-h-screen flex-col bg-gray-50 text-gray-900 dark:bg-dark-950 dark:text-white"
+    v-else
+    class="client-shell client-overlay--proof public-proof flex min-h-[100dvh] flex-col"
+    :data-testid="compactHomeEnabled ? 'compact-home' : undefined"
   >
-    <header class="border-b border-gray-200 px-4 py-4 sm:px-6 dark:border-dark-800">
-      <nav class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 sm:gap-4">
-        <div class="flex min-w-0 flex-1 items-center gap-3">
-          <img
-            :src="siteLogo || '/logo.svg'"
-            alt="Logo"
-            class="h-9 w-9 shrink-0 rounded-lg object-contain"
-          />
-          <span class="min-w-0 truncate text-base font-semibold">{{ siteName }}</span>
+    <header class="proof-header">
+      <nav class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div class="flex min-w-0 flex-1 items-center gap-3 font-semibold">
+          <img :src="siteLogo || '/logo.svg'" alt="" class="h-9 w-9 shrink-0 rounded-md object-contain" />
+          <span class="truncate">{{ siteName }}</span>
         </div>
-        <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+        <div class="flex max-w-full flex-wrap items-center justify-end gap-1">
           <LocaleSwitcher />
-          <a
-            v-if="docUrl"
-            :href="docUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-800"
-            :title="t('home.viewDocs')"
-          >
-            <Icon name="book" size="md" />
+          <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="proof-nav-control" :aria-label="t('home.viewDocs')" :title="t('home.viewDocs')">
+            <Icon name="book" size="sm" aria-hidden="true" />
           </a>
-          <router-link
-            v-if="showModelPlazaEntry"
-            to="/model-plaza"
-            class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
-            :title="t('nav.modelPlaza')"
-          >
-            <Icon name="grid" size="md" />
+          <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="proof-nav-control" :aria-label="t('nav.modelPlaza')" :title="t('nav.modelPlaza')">
+            <Icon name="grid" size="sm" aria-hidden="true" />
             <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
           </router-link>
           <button
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-800"
+            type="button"
+            class="proof-nav-control"
             :title="isDark ? t('home.switchToLight') : t('home.switchToDark')"
+            :aria-label="isDark ? t('home.switchToLight') : t('home.switchToDark')"
             @click="toggleTheme"
           >
-            <Icon v-if="isDark" name="sun" size="md" />
-            <Icon v-else name="moon" size="md" />
+            <Icon :name="isDark ? 'sun' : 'moon'" size="sm" aria-hidden="true" />
           </button>
-          <router-link
-            :to="isAuthenticated ? dashboardPath : '/login'"
-            class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
-          >
-            {{ isAuthenticated ? t('home.dashboard') : t('home.login') }}
+          <router-link v-if="isAuthenticated || compactHomeEnabled" :to="isAuthenticated ? homePath : '/login'" class="btn btn-secondary min-h-10 px-3 text-sm">
+            {{ isAuthenticated ? homeNavLabel : t('home.login') }}
           </router-link>
         </div>
       </nav>
     </header>
 
-    <main class="flex min-w-0 flex-1 items-center justify-center px-4 py-16 sm:px-6">
-      <div class="min-w-0 max-w-2xl text-center">
-        <img
-          :src="siteLogo || '/logo.svg'"
-          alt="Logo"
-          class="mx-auto mb-6 h-20 w-20 rounded-2xl object-contain"
-        />
-        <h1 class="[overflow-wrap:anywhere] text-3xl font-bold md:text-4xl">{{ siteName }}</h1>
-        <p class="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere] text-base text-gray-600 dark:text-dark-300">{{ siteSubtitle }}</p>
-        <router-link
-          :to="isAuthenticated ? dashboardPath : '/login'"
-          class="mt-8 inline-flex min-h-10 items-center justify-center rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-700"
-        >
-          {{ isAuthenticated ? t('home.goToDashboard') : t('home.login') }}
-        </router-link>
-      </div>
+    <main v-if="compactHomeEnabled" class="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-16 sm:px-6">
+      <h1 class="proof-home-title">{{ siteName }}</h1>
+      <p class="proof-muted mt-4 max-w-lg whitespace-pre-wrap text-base [overflow-wrap:anywhere]">{{ siteSubtitle }}</p>
+      <router-link :to="isAuthenticated ? homePath : '/login'" class="btn btn-primary mt-7 self-start">
+        {{ isAuthenticated ? homeEnterLabel : t('home.login') }}
+        <Icon name="arrowRight" size="sm" aria-hidden="true" />
+      </router-link>
     </main>
 
-    <footer class="min-w-0 border-t border-gray-200 px-4 py-5 text-center text-sm text-gray-500 [overflow-wrap:anywhere] sm:px-6 dark:border-dark-800 dark:text-dark-400">
-      &copy; {{ currentYear }} {{ siteName }}
-    </footer>
-  </div>
-
-  <!-- Default Home Page: full-screen video hero with glass card -->
-  <div v-else class="relative flex min-h-screen flex-col overflow-hidden text-white">
-    <HeroVideoBackground
-      ref="heroBackground"
-      v-model:active-index="activeThemeIndex"
-      :themes="HOME_HERO_THEMES"
-    />
-
-    <!-- Header -->
-    <header class="relative z-20 px-4 py-4 sm:px-6">
-      <nav class="mx-auto flex max-w-6xl items-center justify-between gap-3">
-        <div class="flex min-w-0 items-center gap-3">
-          <img
-            :src="siteLogo || '/logo.svg'"
-            alt="Logo"
-            class="h-9 w-9 shrink-0 rounded-xl object-contain shadow-md"
-          />
-          <span class="min-w-0 truncate text-base font-semibold drop-shadow-md">{{ siteName }}</span>
-        </div>
-        <div class="flex shrink-0 items-center gap-2 [&_button]:text-white/80 [&_button:hover]:bg-white/10">
-          <LocaleSwitcher />
-          <a
-            v-if="docUrl"
-            :href="docUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="flex h-10 w-10 items-center justify-center rounded-lg text-white/80 transition-colors hover:bg-white/10 hover:text-white"
-            :title="t('home.viewDocs')"
-          >
-            <Icon name="book" size="md" />
-          </a>
-          <router-link
-            v-if="showModelPlazaEntry"
-            to="/model-plaza"
-            class="flex h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
-            :title="t('nav.modelPlaza')"
-          >
-            <Icon name="grid" size="md" />
-            <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
-          </router-link>
-          <!-- 未登录时登录入口即卡片内嵌表单,导航不再重复放置登录按钮 -->
-          <router-link
-            v-if="isAuthenticated"
-            :to="dashboardPath"
-            class="inline-flex min-h-10 items-center justify-center rounded-xl bg-amber-500/90 px-4 py-2 text-sm font-semibold text-black shadow-lg transition-all hover:bg-amber-400 hover:shadow-[0_0_24px_rgba(245,158,11,0.4)]"
-          >
-            {{ t('home.dashboard') }}
-          </router-link>
-        </div>
-      </nav>
-    </header>
-
-    <!-- Hero: glass card -->
-    <main class="relative z-10 flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
-      <div
-        class="w-full max-w-2xl rounded-3xl border border-white/20 bg-white/10 px-8 py-12 text-center shadow-2xl backdrop-blur-xl sm:px-12"
-      >
-        <span
-          class="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-200"
-        >
-          <span class="h-1.5 w-1.5 rounded-full bg-amber-300"></span>
-          {{ siteSubtitle || t('home.hero.badge') }}
-        </span>
-        <h1 class="mt-5 text-4xl font-bold drop-shadow-lg md:text-5xl">{{ siteName }}</h1>
-        <p class="mx-auto mt-4 max-w-md text-sm leading-relaxed text-white/75 md:text-base">
-          {{ t('home.hero.description') }}
-        </p>
-
-        <!-- 未登录:登录/注册标签页(视频背景透过毛玻璃可见) -->
-        <div
-          v-if="!isAuthenticated"
-          class="mx-auto mt-8 w-full max-w-sm"
-        >
-          <div
-            v-if="registrationEnabled"
-            class="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-white/20 bg-white/5 p-1 backdrop-blur"
-          >
-            <button
-              type="button"
-              class="h-9 rounded-lg text-sm font-medium transition-all"
-              :class="homeAuthMode === 'login'
-                ? 'bg-amber-500/90 text-black shadow'
-                : 'text-white/70 hover:bg-white/10 hover:text-white'"
-              @click="homeAuthMode = 'login'"
-            >
-              {{ t('auth.signIn') }}
-            </button>
-            <button
-              type="button"
-              class="h-9 rounded-lg text-sm font-medium transition-all"
-              :class="homeAuthMode === 'register'
-                ? 'bg-amber-500/90 text-black shadow'
-                : 'text-white/70 hover:bg-white/10 hover:text-white'"
-              @click="homeAuthMode = 'register'"
-            >
-              {{ t('auth.signUp') }}
+    <main v-else class="proof-home-main mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 lg:py-8">
+      <div class="proof-home-grid">
+        <figure class="proof-home-figure">
+          <div class="proof-home-preview relative overflow-hidden">
+            <HeroVideoBackground ref="heroBackground" v-model:active-index="activeThemeIndex" :themes="HOME_HERO_THEMES" />
+            <div class="proof-scene-title">
+              <h1 class="proof-home-title">{{ siteName }}</h1>
+              <p v-if="siteSubtitle" class="proof-scene-subtitle">{{ siteSubtitle }}</p>
+            </div>
+          </div>
+          <div v-if="!isAuthenticated" class="proof-studio-try" data-testid="home-trial-composer">
+            <div class="proof-trial-head">
+              <span class="proof-trial-label">{{ t('home.trial.label') }}</span>
+              <div class="proof-trial-modes" role="group" :aria-label="t('home.trial.modeGroup')">
+                <button
+                  v-for="option in trialModes"
+                  :key="option.kind"
+                  type="button"
+                  class="proof-trial-mode"
+                  :data-testid="`home-trial-mode-${option.kind}`"
+                  :aria-pressed="trialMode === option.kind"
+                  @click="trialMode = option.kind"
+                >
+                  {{ t(option.labelKey) }}
+                </button>
+              </div>
+            </div>
+            <form class="proof-trial-form" @submit.prevent="handleTrialSubmit">
+              <input
+                ref="trialInputEl"
+                v-model="trialPrompt"
+                type="text"
+                maxlength="4000"
+                data-testid="home-trial-input"
+                :aria-label="t('home.trial.label')"
+                :placeholder="trialPlaceholder"
+                class="proof-trial-input"
+              />
+              <button type="submit" data-testid="home-trial-submit" class="proof-trial-submit">
+                <span>{{ t('home.trial.submit') }}</span>
+                <Icon name="arrowRight" size="xs" aria-hidden="true" />
+              </button>
+            </form>
+            <button type="button" class="proof-trial-sample" @click="applyTrialSample">
+              <Icon name="sparkles" size="xs" aria-hidden="true" />
+              <span>{{ currentTrialSample }}</span>
             </button>
           </div>
-
-          <!-- 登录表单 -->
-          <form
-            v-if="homeAuthMode === 'login'"
-            class="space-y-3 text-left"
-            @submit.prevent="handleHomeLogin"
-          >
-            <input
-              v-model="loginEmail"
-              type="email"
-              autocomplete="email"
-              :placeholder="t('auth.emailPlaceholder')"
-              class="h-11 w-full rounded-xl border border-white/25 bg-white/10 px-4 text-sm text-white placeholder-white/50 outline-none backdrop-blur transition-colors focus:border-amber-300/70 focus:bg-white/15"
-            />
-            <div class="relative">
-              <input
-                v-model="loginPassword"
-                :type="showLoginPassword ? 'text' : 'password'"
-                autocomplete="current-password"
-                :placeholder="t('auth.passwordPlaceholder')"
-                class="h-11 w-full rounded-xl border border-white/25 bg-white/10 px-4 pr-10 text-sm text-white placeholder-white/50 outline-none backdrop-blur transition-colors focus:border-amber-300/70 focus:bg-white/15"
-              />
+          <figcaption class="proof-scene-tools">
+            <div v-if="HOME_HERO_THEMES.length > 1" class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('home.hero.themeLabel')">
               <button
+                v-for="(theme, index) in HOME_HERO_THEMES"
+                :key="theme.key"
                 type="button"
-                class="absolute inset-y-0 right-0 flex items-center px-3 text-white/50 transition-colors hover:text-white"
-                :aria-label="showLoginPassword ? t('auth.hidePassword') : t('auth.showPassword')"
-                @click="showLoginPassword = !showLoginPassword"
+                class="proof-theme-option"
+                :disabled="heroBackground?.isThemeFailed(index)"
+                :aria-pressed="index === activeThemeIndex"
+                @click="heroBackground?.selectTheme(index)"
               >
-                <Icon :name="showLoginPassword ? 'eyeOff' : 'eye'" size="sm" />
+                {{ t(theme.labelKey) }}
               </button>
             </div>
-            <p v-if="loginError" class="text-sm text-red-300">{{ loginError }}</p>
-            <div v-if="captchaWidgetReady" class="rounded-xl bg-white/95 p-3 dark:bg-dark-800/95">
-              <CaptchaChallenge
-                ref="loginCaptchaRef"
-                :turnstile-enabled="turnstileEnabled"
-                :turnstile-site-key="turnstileSiteKey"
-                :tencent-enabled="tencentCaptchaEnabled"
-                :tencent-app-id="tencentCaptchaAppId"
-                :tencent-region="tencentCaptchaRegion"
-                :aliyun-enabled="aliyunCaptchaEnabled"
-                :aliyun-scene-id="aliyunCaptchaSceneId"
-                :aliyun-prefix="aliyunCaptchaPrefix"
-                :aliyun-region="aliyunCaptchaRegion"
-                @verify="onCaptchaVerify"
-                @expire="onCaptchaExpire"
-                @error="onCaptchaError"
-              />
+            <dl v-if="heroStats.length" class="proof-scene-stats">
+              <div v-for="stat in heroStats" :key="stat.label" class="flex items-baseline gap-1.5">
+                <dt>{{ stat.label }}</dt>
+                <dd class="font-semibold">{{ stat.value }}</dd>
+              </div>
+            </dl>
+          </figcaption>
+        </figure>
+        <section id="home-auth-card" class="proof-home-access min-w-0">
+          <h2 class="mb-4 text-xl font-semibold tracking-tight">
+            {{ isAuthenticated ? t('cyberOs.portal.signedIn') : t(homeAuthMode === 'login' ? 'auth.signIn' : 'auth.createAccount') }}
+          </h2>
+          <div v-if="!isAuthenticated">
+            <p v-if="pendingTrialNotice" role="status" data-testid="home-trial-saved" class="proof-trial-notice mb-4">
+              {{ pendingTrialNotice }}
+            </p>
+            <div v-if="registrationEnabled" class="proof-auth-tabs mb-5 grid grid-cols-2 gap-1" role="group" :aria-label="t('cyberOs.portal.terminalTitle')">
+              <button type="button" :aria-pressed="homeAuthMode === 'login'" @click="homeAuthMode = 'login'">{{ t('auth.signIn') }}</button>
+              <button type="button" :aria-pressed="homeAuthMode === 'register'" @click="homeAuthMode = 'register'">{{ t('auth.signUp') }}</button>
             </div>
-            <button
-              type="submit"
-              :disabled="loginLoading || turnstilePending"
-              class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-500/90 px-6 text-sm font-semibold text-black shadow-lg transition-all hover:bg-amber-400 hover:shadow-[0_0_28px_rgba(245,158,11,0.45)] disabled:cursor-not-allowed disabled:opacity-60"
+            <!-- Login Form -->
+            <form
+              v-if="homeAuthMode === 'login'"
+              class="space-y-3 text-left"
+              @submit.prevent="handleHomeLogin"
             >
-              {{ loginLoading ? t('auth.signingIn') : t('auth.signIn') }}
-            </button>
-          </form>
-
-          <form
-            v-if="homeAuthMode === 'register'"
-            class="space-y-3 text-left"
-            @submit.prevent="handleHomeRegister"
-          >
-            <input
-              v-model="registerEmail"
-              type="email"
-              autocomplete="email"
-              :placeholder="t('auth.emailPlaceholder')"
-              class="h-11 w-full rounded-xl border border-white/25 bg-white/10 px-4 text-sm text-white placeholder-white/50 outline-none backdrop-blur transition-colors focus:border-amber-300/70 focus:bg-white/15"
-            />
-            <div class="relative">
-              <input
-                v-model="registerPassword"
-                :type="showRegisterPassword ? 'text' : 'password'"
-                autocomplete="new-password"
-                :placeholder="t('auth.createPasswordPlaceholder')"
-                class="h-11 w-full rounded-xl border border-white/25 bg-white/10 px-4 pr-10 text-sm text-white placeholder-white/50 outline-none backdrop-blur transition-colors focus:border-amber-300/70 focus:bg-white/15"
-              />
+              <div>
+                <label for="home-login-email" class="proof-field-label">{{ t('auth.emailLabel') }}</label>
+                <input
+                  id="home-login-email"
+                  v-model="loginEmail"
+                  type="email"
+                  autocomplete="email"
+                  :placeholder="t('auth.emailPlaceholder')"
+                  class="proof-field w-full px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label for="home-login-password" class="proof-field-label">{{ t('auth.passwordLabel') }}</label>
+                <div class="relative">
+                  <input
+                    id="home-login-password"
+                    v-model="loginPassword"
+                    :type="showLoginPassword ? 'text' : 'password'"
+                    autocomplete="current-password"
+                    :placeholder="t('auth.passwordPlaceholder')"
+                    class="proof-field w-full pl-3 pr-11 text-sm"
+                  />
+                  <button
+                    type="button"
+                    class="proof-field-toggle absolute inset-y-0 right-0 flex items-center px-3"
+                    :aria-label="showLoginPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+                    :aria-pressed="showLoginPassword"
+                    @click="showLoginPassword = !showLoginPassword"
+                  >
+                    <Icon :name="showLoginPassword ? 'eyeOff' : 'eye'" size="sm" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <p v-if="loginError" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ loginError }}</p>
+              <div v-if="captchaWidgetReady" class="proof-verification p-3">
+                <CaptchaChallenge
+                  ref="loginCaptchaRef"
+                  :turnstile-enabled="turnstileEnabled"
+                  :turnstile-site-key="turnstileSiteKey"
+                  :tencent-enabled="tencentCaptchaEnabled"
+                  :tencent-app-id="tencentCaptchaAppId"
+                  :tencent-region="tencentCaptchaRegion"
+                  :aliyun-enabled="aliyunCaptchaEnabled"
+                  :aliyun-scene-id="aliyunCaptchaSceneId"
+                  :aliyun-prefix="aliyunCaptchaPrefix"
+                  :aliyun-region="aliyunCaptchaRegion"
+                  @verify="onCaptchaVerify"
+                  @expire="onCaptchaExpire"
+                  @error="onCaptchaError"
+                />
+              </div>
               <button
-                type="button"
-                class="absolute inset-y-0 right-0 flex items-center px-3 text-white/50 transition-colors hover:text-white"
-                :aria-label="showRegisterPassword ? t('auth.hidePassword') : t('auth.showPassword')"
-                @click="showRegisterPassword = !showRegisterPassword"
+                type="submit"
+                :disabled="loginLoading || turnstilePending"
+                class="btn btn-primary w-full"
               >
-                <Icon :name="showRegisterPassword ? 'eyeOff' : 'eye'" size="sm" />
+                {{ loginLoading ? t('auth.signingIn') : t('auth.signIn') }}
               </button>
-            </div>
-            <!-- 邮箱验证码(实例开启邮箱验证时显示) -->
-            <div v-if="emailVerifyEnabled" class="flex gap-2">
+            </form>
+
+            <!-- Register Form -->
+            <form
+              v-if="homeAuthMode === 'register'"
+              class="space-y-3 text-left"
+              @submit.prevent="handleHomeRegister"
+            >
+              <div>
+                <label for="home-register-email" class="proof-field-label">{{ t('auth.emailLabel') }}</label>
+                <input
+                  id="home-register-email"
+                  v-model="registerEmail"
+                  type="email"
+                  autocomplete="email"
+                  :placeholder="t('auth.emailPlaceholder')"
+                  class="proof-field w-full px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label for="home-register-password" class="proof-field-label">{{ t('auth.passwordLabel') }}</label>
+                <div class="relative">
+                  <input
+                    id="home-register-password"
+                    v-model="registerPassword"
+                    :type="showRegisterPassword ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    :placeholder="t('auth.createPasswordPlaceholder')"
+                    class="proof-field w-full pl-3 pr-11 text-sm"
+                  />
+                  <button
+                    type="button"
+                    class="proof-field-toggle absolute inset-y-0 right-0 flex items-center px-3"
+                    :aria-label="showRegisterPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+                    :aria-pressed="showRegisterPassword"
+                    @click="showRegisterPassword = !showRegisterPassword"
+                  >
+                    <Icon :name="showRegisterPassword ? 'eyeOff' : 'eye'" size="sm" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <div v-if="emailVerifyEnabled" class="flex gap-2">
+                <input
+                  v-model="registerVerifyCode"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  :aria-label="t('auth.verificationCode')"
+                  autocomplete="one-time-code"
+                  :placeholder="t('auth.verificationCodeHint')"
+                  class="proof-field min-w-0 flex-1 px-3 text-sm"
+                />
+                <button
+                  type="button"
+                  :disabled="verifyCodeSending || verifyCodeCountdown > 0 || !registerEmail.trim()"
+                  class="btn btn-secondary shrink-0 px-3 text-xs"
+                  @click="handleSendVerifyCode"
+                >
+                  {{ verifyCodeSending
+                    ? t('auth.sendingCode')
+                    : verifyCodeCountdown > 0
+                      ? t('auth.resendCountdown', { countdown: verifyCodeCountdown })
+                      : t('auth.sendCode') }}
+                </button>
+              </div>
               <input
-                v-model="registerVerifyCode"
+                v-if="invitationCodeEnabled"
+                v-model="registerInviteCode"
                 type="text"
-                inputmode="numeric"
-                maxlength="6"
-                :placeholder="t('auth.verificationCodeHint')"
-                class="h-11 min-w-0 flex-1 rounded-xl border border-white/25 bg-white/10 px-4 text-sm text-white placeholder-white/50 outline-none backdrop-blur transition-colors focus:border-amber-300/70 focus:bg-white/15"
+                :aria-label="t('auth.invitationCodeLabel')"
+                :placeholder="t('auth.invitationCodePlaceholder')"
+                class="proof-field w-full px-3 text-sm"
               />
+              <p v-if="registerError" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ registerError }}</p>
+              <div v-if="captchaWidgetReady" class="proof-verification p-3">
+                <CaptchaChallenge
+                  ref="registerCaptchaRef"
+                  :turnstile-enabled="turnstileEnabled"
+                  :turnstile-site-key="turnstileSiteKey"
+                  :tencent-enabled="tencentCaptchaEnabled"
+                  :tencent-app-id="tencentCaptchaAppId"
+                  :tencent-region="tencentCaptchaRegion"
+                  :aliyun-enabled="aliyunCaptchaEnabled"
+                  :aliyun-scene-id="aliyunCaptchaSceneId"
+                  :aliyun-prefix="aliyunCaptchaPrefix"
+                  :aliyun-region="aliyunCaptchaRegion"
+                  @verify="onCaptchaVerify"
+                  @expire="onCaptchaExpire"
+                  @error="onCaptchaError"
+                />
+              </div>
               <button
-                type="button"
-                :disabled="verifyCodeSending || verifyCodeCountdown > 0 || !registerEmail.trim()"
-                class="h-11 shrink-0 rounded-xl border border-white/25 bg-white/10 px-3 text-xs font-medium text-white backdrop-blur transition-colors hover:border-white/40 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
-                @click="handleSendVerifyCode"
+                type="submit"
+                :disabled="registerLoading || turnstilePending"
+                class="btn btn-primary w-full"
               >
-                {{ verifyCodeSending
-                  ? t('auth.sendingCode')
-                  : verifyCodeCountdown > 0
-                    ? t('auth.resendCountdown', { countdown: verifyCodeCountdown })
-                    : t('auth.sendCode') }}
+                {{ registerLoading ? t('auth.processing') : t('auth.createAccount') }}
               </button>
-            </div>
-            <input
-              v-if="invitationCodeEnabled"
-              v-model="registerInviteCode"
-              type="text"
-              :placeholder="t('auth.invitationCodePlaceholder')"
-              class="h-11 w-full rounded-xl border border-white/25 bg-white/10 px-4 text-sm text-white placeholder-white/50 outline-none backdrop-blur transition-colors focus:border-amber-300/70 focus:bg-white/15"
-            />
-            <p v-if="registerError" class="text-sm text-red-300">{{ registerError }}</p>
-            <div v-if="captchaWidgetReady" class="rounded-xl bg-white/95 p-3 dark:bg-dark-800/95">
-              <CaptchaChallenge
-                ref="registerCaptchaRef"
-                :turnstile-enabled="turnstileEnabled"
-                :turnstile-site-key="turnstileSiteKey"
-                :tencent-enabled="tencentCaptchaEnabled"
-                :tencent-app-id="tencentCaptchaAppId"
-                :tencent-region="tencentCaptchaRegion"
-                :aliyun-enabled="aliyunCaptchaEnabled"
-                :aliyun-scene-id="aliyunCaptchaSceneId"
-                :aliyun-prefix="aliyunCaptchaPrefix"
-                :aliyun-region="aliyunCaptchaRegion"
-                @verify="onCaptchaVerify"
-                @expire="onCaptchaExpire"
-                @error="onCaptchaError"
-              />
-            </div>
-            <button
-              type="submit"
-              :disabled="registerLoading || turnstilePending"
-              class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-500/90 px-6 text-sm font-semibold text-black shadow-lg transition-all hover:bg-amber-400 hover:shadow-[0_0_28px_rgba(245,158,11,0.45)] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {{ registerLoading ? t('auth.processing') : t('auth.createAccount') }}
-            </button>
-          </form>
-        </div>
+            </form>
+          </div>
+          <div v-else class="grid gap-3">
+            <p class="proof-muted break-all text-sm">{{ authStore.user?.email || siteName }}</p>
+            <router-link :to="homePath" class="btn btn-primary">
+              {{ homeEnterLabel }} <Icon name="arrowRight" size="sm" aria-hidden="true" />
+            </router-link>
+            <router-link v-if="homeIsStudio" to="/dashboard" class="btn btn-secondary">
+              <Icon name="grid" size="sm" aria-hidden="true" /> {{ t('nav.dashboard') }}
+            </router-link>
+          </div>
+        </section>
 
-        <!-- 已登录:进入控制台 -->
-        <div v-else class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <router-link
-            :to="dashboardPath"
-            class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-500/90 px-6 py-2.5 text-sm font-semibold text-black shadow-lg transition-all hover:bg-amber-400 hover:shadow-[0_0_28px_rgba(245,158,11,0.45)] sm:w-auto"
-          >
-            {{ t('home.goToDashboard') }}
-            <Icon name="arrowRight" size="sm" :stroke-width="2" />
-          </router-link>
-          <router-link
-            v-if="showModelPlazaEntry"
-            to="/model-plaza"
-            class="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-white/25 bg-white/10 px-6 py-2.5 text-sm font-medium text-white backdrop-blur transition-colors hover:border-white/40 hover:bg-white/20 sm:w-auto"
-          >
-            {{ t('nav.modelPlaza') }}
-          </router-link>
-        </div>
+      </div>
+
+      <div v-if="showcaseModelPills.length" class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span v-for="pill in showcaseModelPills" :key="pill.name" class="flex min-w-0 items-center gap-2 text-xs">
+          <span class="[overflow-wrap:anywhere]">{{ pill.name }}</span>
+          <strong class="proof-muted tabular-nums">{{ pill.badge }}</strong>
+        </span>
+      </div>
+
+      <p class="proof-home-description">{{ t('home.hero.description') }}</p>
+      <div class="proof-home-features">
+        <section v-for="feature in homeFeatures" :key="feature.title" class="proof-feature">
+          <h2 class="flex items-center gap-2 text-base font-semibold">
+            <Icon :name="feature.icon" size="sm" aria-hidden="true" /> {{ t(feature.title) }}
+          </h2>
+          <p class="proof-muted mt-2 text-sm leading-relaxed">{{ t(feature.description) }}</p>
+        </section>
       </div>
     </main>
 
-    <!-- Stats cards -->
-    <section class="relative z-10 mx-auto mb-10 w-full max-w-3xl px-4 sm:px-6">
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div
-          v-for="stat in heroStats"
-          :key="stat.label"
-          class="rounded-2xl border border-white/15 bg-white/10 px-6 py-5 text-center shadow-lg backdrop-blur-md"
-        >
-          <div class="text-2xl font-bold drop-shadow md:text-3xl">{{ stat.value }}</div>
-          <div class="mt-1 text-xs font-medium uppercase tracking-wide text-white/70">{{ stat.label }}</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Theme picker -->
-    <section
-      v-if="HOME_HERO_THEMES.length > 1"
-      class="relative z-10 mb-8 flex flex-wrap items-center justify-center gap-3 px-4"
-      :aria-label="t('home.hero.themeLabel')"
-    >
-      <button
-        v-for="(theme, index) in HOME_HERO_THEMES"
-        :key="theme.key"
-        type="button"
-        class="group relative h-14 w-28 overflow-hidden rounded-xl border transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-30"
-        :class="
-          index === activeThemeIndex
-            ? 'border-amber-300/80 shadow-lg ring-2 ring-amber-300/50'
-            : 'border-white/20 hover:border-white/50 hover:shadow-md'
-        "
-        :disabled="heroBackground?.isThemeFailed(index)"
-        :title="t(theme.labelKey)"
-        @click="heroBackground?.selectTheme(index)"
-      >
-        <span class="absolute inset-0 bg-gradient-to-br transition-transform duration-300 group-hover:scale-110" :class="theme.gradient"></span>
-        <span
-          class="absolute inset-0 flex items-center justify-center text-xs font-semibold text-black/70 drop-shadow-sm transition-colors group-hover:text-black/85"
-          :class="index === activeThemeIndex ? 'text-black/85' : ''"
-        >
-          {{ t(theme.labelKey) }}
-        </span>
-      </button>
-    </section>
-
-    <!-- Footer -->
-    <footer class="relative z-10 border-t border-white/10 px-4 py-5 text-center text-xs text-white/60 sm:px-6">
+    <footer class="proof-footer px-4 py-4 text-center text-xs [overflow-wrap:anywhere]">
       &copy; {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}
     </footer>
   </div>
 </template>
 
 <script setup lang="ts">
+import '@/styles/client-proof.css'
+import '@/styles/public-proof.css'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -412,24 +350,32 @@ import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
 import HeroVideoBackground from '@/components/home/HeroVideoBackground.vue'
-import { HOME_HERO_THEMES, HOME_HERO_STATS } from '@/config/homeThemes'
+import { HOME_HERO_THEMES } from '@/config/homeThemes'
+import { resolveSiteSubtitle } from '@/utils/siteSubtitle'
 import { modelPlazaAPI } from '@/api/modelPlaza'
 import { authAPI, isTotp2FARequired } from '@/api'
 import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+import { cheapestPlazaModels } from '@/utils/modelPlazaRate'
+import { formatMultiplier } from '@/utils/formatters'
+import { resolveUserHomePath, USER_HOME_PATH } from '@/router/homePath'
+import { readPendingStudioPrompt, savePendingStudioPrompt, type StudioPromptKind } from '@/composables/useStudioPromptHandoff'
+import { resolvePreferredDarkMode, subscribeSystemThemeChange } from '@/utils/themePreference'
 
 const { t } = useI18n()
 const router = useRouter()
 
 const authStore = useAuthStore()
+// 首页模型标签只展示模型广场接口返回的真实最低倍率；接口关闭或失败时整行隐藏。
+const showcaseModelPills = ref<Array<{ name: string; badge: string }>>([])
 const appStore = useAppStore()
 
 // Site settings - directly from appStore (already initialized from injected config)
 const siteName = computed(() => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'Lyozc')
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
-const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'AI API Gateway Platform')
+const siteSubtitle = computed(() => resolveSiteSubtitle(appStore.cachedPublicSettings?.site_subtitle, t('cyberOs.portal.heroTag')))
 const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
 const homeContent = computed(() => appStore.cachedPublicSettings?.home_content || '')
 const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
@@ -449,25 +395,104 @@ const isDark = ref(document.documentElement.classList.contains('dark'))
 const heroBackground = ref<InstanceType<typeof HeroVideoBackground> | null>(null)
 const activeThemeIndex = ref(0)
 const modelCount = ref<number | null>(null)
+const platformCount = ref<number | null>(null)
 
-const heroStats = computed(() => [
-  {
-    value: modelCount.value !== null ? `${modelCount.value}+` : HOME_HERO_STATS.modelsFallback,
-    label: t('home.hero.stats.models')
-  },
-  { value: HOME_HERO_STATS.platformsValue, label: t('home.hero.stats.platforms') },
-  { value: HOME_HERO_STATS.uptimeValue, label: t('home.hero.stats.uptime') }
-])
+const homeFeatures = [
+  { icon: 'play', title: 'cyberOs.portal.showcaseVideoTitle', description: 'cyberOs.portal.showcaseVideoDesc' },
+  { icon: 'sparkles', title: 'cyberOs.portal.showcaseImageTitle', description: 'cyberOs.portal.showcaseImageDesc' },
+  { icon: 'terminal', title: 'cyberOs.portal.showcaseGatewayTitle', description: 'cyberOs.portal.showcaseGatewayDesc' }
+] as const
+
+const trialModes: ReadonlyArray<{ kind: StudioPromptKind; labelKey: string }> = [
+  { kind: 'chat', labelKey: 'home.trial.modeChat' },
+  { kind: 'image', labelKey: 'home.trial.modeImage' },
+  { kind: 'video', labelKey: 'home.trial.modeVideo' }
+]
+const initialPendingTrial = readPendingStudioPrompt()
+const trialMode = ref<StudioPromptKind>(initialPendingTrial?.kind || 'chat')
+const trialPrompt = ref(initialPendingTrial?.text || '')
+const trialInputEl = ref<HTMLInputElement | null>(null)
+const pendingTrialSavedMode = ref<StudioPromptKind | null>(initialPendingTrial?.kind ?? null)
+
+const trialPlaceholder = computed(() => {
+  if (trialMode.value === 'image') return t('home.trial.placeholderImage')
+  if (trialMode.value === 'video') return t('home.trial.placeholderVideo')
+  return t('home.trial.placeholderChat')
+})
+
+const currentTrialSample = computed(() => {
+  if (trialMode.value === 'image') return t('home.trial.sampleImage')
+  if (trialMode.value === 'video') return t('home.trial.sampleVideo')
+  return t('home.trial.sampleChat')
+})
+
+const pendingTrialNotice = computed(() => {
+  if (!pendingTrialSavedMode.value) return ''
+  const modeLabel = t(
+    pendingTrialSavedMode.value === 'image'
+      ? 'home.trial.modeImage'
+      : pendingTrialSavedMode.value === 'video'
+        ? 'home.trial.modeVideo'
+        : 'home.trial.modeChat'
+  )
+  return t('home.trial.savedNotice', { mode: modeLabel })
+})
+
+function applyTrialSample() {
+  trialPrompt.value = currentTrialSample.value
+  trialInputEl.value?.focus()
+}
+
+function handleTrialSubmit() {
+  if (!trialPrompt.value.trim()) {
+    trialPrompt.value = currentTrialSample.value
+  }
+  if (savePendingStudioPrompt(trialMode.value, trialPrompt.value)) {
+    pendingTrialSavedMode.value = trialMode.value
+  }
+  const targetId = homeAuthMode.value === 'register' ? 'home-register-email' : 'home-login-email'
+  const field = document.getElementById(targetId) as HTMLInputElement | null
+  if (field) {
+    field.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    field.focus()
+  }
+}
+
+function resolvePostAuthDestination() {
+  if (trialPrompt.value.trim()) {
+    savePendingStudioPrompt(trialMode.value, trialPrompt.value)
+  }
+  const pending = readPendingStudioPrompt()
+  if (homeIsStudio.value && pending) {
+    const tab = pending.kind === 'image' ? 'chat' : pending.kind === 'video' ? 'video' : 'conversation'
+    return { path: USER_HOME_PATH, query: { tab } }
+  }
+  return homePath.value
+}
+
+const heroStats = computed(() => {
+  const stats: Array<{ value: number; label: string }> = []
+  if (modelCount.value !== null) stats.push({ value: modelCount.value, label: t('home.hero.stats.models') })
+  if (platformCount.value !== null) stats.push({ value: platformCount.value, label: t('home.hero.stats.platforms') })
+  return stats
+})
 
 async function loadModelCount() {
   if (!modelPlazaEnabled.value) return
   try {
     const data = await modelPlazaAPI.getModelPlaza()
     const names = new Set<string>()
+    const platforms = new Set<string>()
     for (const group of data.groups) {
+      if (group.platform) platforms.add(group.platform)
       for (const model of group.models) names.add(model.name)
     }
     if (names.size > 0) modelCount.value = names.size
+    if (platforms.size > 0) platformCount.value = platforms.size
+    showcaseModelPills.value = cheapestPlazaModels(data.groups, 4).map((item) => ({
+      name: item.name,
+      badge: `${formatMultiplier(item.rate)}x`
+    }))
   } catch {
     // Model plaza may be disabled or require auth; stats card falls back to the configured value
   }
@@ -652,7 +677,7 @@ async function handleHomeRegister() {
     })
     if (user) {
       appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteName.value }))
-      await router.push(dashboardPath.value)
+      await router.push(resolvePostAuthDestination())
     }
   } catch (error: unknown) {
     registerError.value = extractI18nErrorMessage(error, t, 'auth.errors', t('auth.registrationFailed'))
@@ -688,7 +713,7 @@ async function handleHomeLogin() {
       return
     }
     appStore.showSuccess(t('auth.loginSuccess'))
-    await router.push(dashboardPath.value)
+    await router.push(resolvePostAuthDestination())
   } catch (error: unknown) {
     loginError.value = extractI18nErrorMessage(error, t, 'auth.errors', t('auth.loginFailed'))
     resetCaptchaProof(loginCaptchaRef.value)
@@ -703,7 +728,11 @@ const showModelPlazaEntry = computed(
   () => modelPlazaEnabled.value && (isAuthenticated.value || !modelPlazaRequiresAuth.value),
 )
 const isAdmin = computed(() => authStore.isAdmin)
-const dashboardPath = computed(() => isAdmin.value ? '/admin/dashboard' : '/dashboard')
+// 登录后的首页：普通用户是创作中心，简易模式是仪表盘，管理员是管理后台。
+const homePath = computed(() => resolveUserHomePath(isAdmin.value, !!authStore.isSimpleMode))
+const homeIsStudio = computed(() => homePath.value === USER_HOME_PATH)
+const homeNavLabel = computed(() => homeIsStudio.value ? t('nav.creationStudio') : t('nav.dashboard'))
+const homeEnterLabel = computed(() => homeIsStudio.value ? t('home.goToStudio') : t('home.goToDashboard'))
 
 // Current year for footer
 const currentYear = computed(() => new Date().getFullYear())
@@ -715,17 +744,24 @@ function toggleTheme() {
   localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
 }
 
-// Initialize theme
+// Use the saved theme or follow system appearance on first visit.
+let stopSystemThemeWatch: (() => void) | null = null
+
 function initTheme() {
-  const savedTheme = localStorage.getItem('theme')
-  if (
-    savedTheme === 'dark' ||
-    (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  ) {
-    isDark.value = true
-    document.documentElement.classList.add('dark')
-  }
+  const shouldUseDark = resolvePreferredDarkMode()
+  isDark.value = shouldUseDark
+  document.documentElement.classList.toggle('dark', shouldUseDark)
+  stopSystemThemeWatch?.()
+  stopSystemThemeWatch = subscribeSystemThemeChange((systemDark) => {
+    isDark.value = systemDark
+    document.documentElement.classList.toggle('dark', systemDark)
+  })
 }
+
+onBeforeUnmount(() => {
+  stopSystemThemeWatch?.()
+  stopSystemThemeWatch = null
+})
 
 onMounted(() => {
   initTheme()

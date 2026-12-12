@@ -5,7 +5,7 @@
  * 历史记录、提示词草稿等状态全部放在这里,用户切走再回来时进度原样恢复,
  * 进行中的生成在后台照常完成并自动入库。页面组件只是本引擎的"显示器"。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, toRaw } from 'vue'
 import { i18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
@@ -45,7 +45,13 @@ const CLARITY_BASE: Record<string, number> = { '1k': 1024, '2k': 2048, '4k': 409
 
 // 模型选项带所属分组:工作台密钥按分组各一把(gpt/grok 生图同台),
 // 生成时经 X-Image-Studio-Group 头路由到对应分组。
-export interface ImageModelOption { id: string; group_id: number; group_name: string; platform?: string }
+export interface ImageModelOption {
+  id: string
+  group_id: number
+  group_name: string
+  platform?: string
+  unit_prices?: Record<string, number>
+}
 
 function toOptions(ids: string[]): ImageModelOption[] {
   return ids.map(id => ({ id, group_id: 0, group_name: '' }))
@@ -312,11 +318,23 @@ export async function loadModels() {
 function openIdb(owner = sessionOwnerKey()): Promise<IDBDatabase> {
   return openStudioHistoryDb('image', owner)
 }
+function plainHistoryItem(item: HistoryItem): HistoryItem {
+  const raw = toRaw(item)
+  return {
+    ...raw,
+    images: Array.isArray(raw.images)
+      ? raw.images.map(img => {
+          const rawImg = toRaw(img)
+          return { ...rawImg, blob: toRaw(rawImg.blob) }
+        })
+      : []
+  }
+}
 async function idbPut(item: HistoryItem, owner = sessionOwnerKey()) {
   const db = await openIdb(owner)
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction('history', 'readwrite')
-    tx.objectStore('history').put(item)
+    tx.objectStore('history').put(plainHistoryItem(item))
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
@@ -327,7 +345,7 @@ async function idbPutMany(items: HistoryItem[], owner = sessionOwnerKey()) {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction('history', 'readwrite')
     const store = tx.objectStore('history')
-    for (const it of items) store.put(it)
+    for (const it of items) store.put(plainHistoryItem(it))
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
@@ -407,34 +425,48 @@ export async function toggleHistoryStar(item: HistoryItem) {
   item.starred = !item.starred
   await idbPut(item).catch(() => undefined)
 }
-export async function deleteHistory(id: number) {
+export async function deleteHistory(id: number): Promise<boolean> {
+  try {
+    await idbDelete(id)
+  } catch {
+    return false
+  }
   const cached = objectUrlCache.get(id)
   if (cached) {
     URL.revokeObjectURL(cached)
     objectUrlCache.delete(id)
   }
   history.value = history.value.filter(it => it.id !== id)
-  await idbDelete(id).catch(() => undefined)
   updateStorageMeter()
+  return true
 }
-export async function deleteHistoryImage(id: number, index: number) {
+export async function deleteHistoryImages(id: number, indices: number[]): Promise<boolean> {
   const target = history.value.find(it => it.id === id)
-  if (!target) return
-  const nextImages = target.images.filter((_, i) => i !== index)
+  if (!target) return true
+  const removeSet = new Set(indices)
+  if (!removeSet.size) return true
+  const nextImages = target.images.filter((_, i) => !removeSet.has(i))
   const remainingValid = nextImages.filter(img => img && img.blob && !img.failed)
   if (!remainingValid.length) {
-    await deleteHistory(id)
-    return
+    return deleteHistory(id)
+  }
+  const updated: HistoryItem = { ...target, images: nextImages }
+  try {
+    await idbPut(updated)
+  } catch {
+    return false
   }
   const cached = objectUrlCache.get(id)
   if (cached) {
     URL.revokeObjectURL(cached)
     objectUrlCache.delete(id)
   }
-  const updated: HistoryItem = { ...target, images: nextImages }
   history.value = history.value.map(it => (it.id === id ? updated : it))
-  await idbPut(updated).catch(() => undefined)
   updateStorageMeter()
+  return true
+}
+export async function deleteHistoryImage(id: number, index: number): Promise<boolean> {
+  return deleteHistoryImages(id, [index])
 }
 export async function clearAllHistory() {
   if (!window.confirm(t('imageStudio.clearAllConfirm'))) return

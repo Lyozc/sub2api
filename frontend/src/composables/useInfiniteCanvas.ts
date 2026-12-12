@@ -23,7 +23,65 @@ export interface PromptItem {
 }
 
 // ===== 状态 =====
-export const activeTab = ref<'conversation' | 'chat' | 'video' | 'prompts' | 'assets' | 'config'>('chat')
+export type StudioThemeMode = 'dark' | 'light'
+const STUDIO_THEME_KEY = 'studio_theme'
+
+function readInitialStudioTheme(): StudioThemeMode {
+  try {
+    const savedTheme = localStorage.getItem('theme')
+    if (savedTheme === 'light' || savedTheme === 'dark') return savedTheme
+    const saved = localStorage.getItem(STUDIO_THEME_KEY)
+    if (saved === 'light' || saved === 'dark') return saved
+    if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
+      return 'dark'
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)')
+      if (typeof mql?.matches === 'boolean') return mql.matches ? 'dark' : 'light'
+    }
+  } catch { /* Ignore storage read errors */ }
+  return 'dark'
+}
+
+export const studioTheme = ref<StudioThemeMode>(readInitialStudioTheme())
+
+export function setStudioTheme(mode: StudioThemeMode) {
+  studioTheme.value = mode
+  try {
+    localStorage.setItem(STUDIO_THEME_KEY, mode)
+  } catch { /* Ignore storage write errors */ }
+}
+
+export function toggleStudioThemeMode(): StudioThemeMode {
+  const next: StudioThemeMode = studioTheme.value === 'dark' ? 'light' : 'dark'
+  setStudioTheme(next)
+  return next
+}
+
+export const activeTab = ref<'conversation' | 'chat' | 'video' | 'batch' | 'prompts' | 'assets' | 'config'>('conversation')
+
+export interface StudioModelRequest {
+  model: string
+  groupId: number | null
+  nonce: number
+}
+
+export const requestedStudioModel = ref<StudioModelRequest | null>(null)
+let studioModelRequestSeq = 0
+
+export function requestStudioModel(model: string, groupId: number | null = null) {
+  const trimmed = model.trim()
+  if (!trimmed) return
+  requestedStudioModel.value = {
+    model: trimmed,
+    groupId: typeof groupId === 'number' && Number.isFinite(groupId) && groupId > 0 ? groupId : null,
+    nonce: ++studioModelRequestSeq
+  }
+}
+
+export function clearRequestedStudioModel() {
+  requestedStudioModel.value = null
+}
 
 export const prompts = ref<PromptItem[]>([])
 
@@ -64,7 +122,10 @@ function builtinPrompts(): PromptItem[] {
     { id: 'b7', name: t('canvas.p.recipeName'), category: t('canvas.p.life'), builtin: true, updatedAt: 0, content: t('canvas.p.recipe') },
     { id: 'b8', name: t('canvas.p.roastName'), category: t('canvas.p.fun'), builtin: true, updatedAt: 0, content: t('canvas.p.roast') },
     { id: 'b9', name: t('canvas.p.glassPptName'), category: t('canvas.p.work'), builtin: true, updatedAt: 0, content: t('canvas.p.glassPpt') },
-    { id: 'b10', name: t('canvas.p.videoCamName'), category: t('canvas.p.video'), builtin: true, updatedAt: 0, content: t('canvas.p.videoCam') }
+    { id: 'b10', name: t('canvas.p.videoCamName'), category: t('canvas.p.video'), builtin: true, updatedAt: 0, content: t('canvas.p.videoCam') },
+    { id: 'b11', name: t('canvas.p.tplProductPosterName'), category: t('canvas.p.work'), builtin: true, updatedAt: 0, content: t('canvas.p.tplProductPoster') },
+    { id: 'b12', name: t('canvas.p.tplShortVideoName'), category: t('canvas.p.video'), builtin: true, updatedAt: 0, content: t('canvas.p.tplShortVideo') },
+    { id: 'b13', name: t('canvas.p.tplSceneVideoName'), category: t('canvas.p.video'), builtin: true, updatedAt: 0, content: t('canvas.p.tplSceneVideo') }
   ]
 }
 
@@ -85,6 +146,16 @@ export async function addPrompt(name: string, category: string, content: string)
   await tx('prompts', 'readwrite', s => s.put(item))
   await loadPrompts()
   appStore().showSuccess(t('canvas.promptSaved'))
+}
+export async function quickSavePrompt(content: string, category: string) {
+  const cleaned = content.trim()
+  if (!cleaned) return
+  const firstLine = cleaned.split('\n')[0].trim()
+  const name = firstLine.length > 26 ? `${firstLine.slice(0, 26)}…` : firstLine
+  const item: PromptItem = { id: uid(), name, category: category || t('canvas.p.uncategorized'), content: cleaned, updatedAt: Date.now() }
+  await tx('prompts', 'readwrite', s => s.put(item))
+  await loadPrompts()
+  appStore().showSuccess(t('canvas.savedToPromptLibrary'))
 }
 export async function updatePrompt(item: PromptItem) {
   if (item.builtin) return

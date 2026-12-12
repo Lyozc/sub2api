@@ -10,6 +10,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -87,6 +88,78 @@ func TestStudioChatDefaultsToHighestReasoningEffort(t *testing.T) {
 			require.True(t, called)
 		})
 	}
+}
+
+func TestStudioChatSetsClaudeOutputLimit(t *testing.T) {
+	for _, tc := range []struct {
+		model  string
+		effort string
+		want   float64
+	}{
+		{"claude-opus-5-5", "", 64000},
+		{"claude-opus-5-5", "low", 64000},
+		{"claude-sonnet-5-5", "", 64000},
+		{"claude-haiku-5-5", "", 64000},
+		{"claude-fable-5-2", "", 64000},
+		{"claude-opus-4-5", "", 64000},
+		{"anthropic/claude-opus-5.5", "", 64000},
+		// Models outside the Claude effort catalog keep the gateway default.
+		{"claude-haiku-4-5", "", 0},
+		{"gpt-6.2-sol", "", 0},
+		{"gemini-3.8-flash", "", 0},
+		{"deepseek-v4-pro", "", 0},
+		{"chat-model", "", 0},
+	} {
+		t.Run(tc.model+"/"+tc.effort, func(t *testing.T) {
+			r := gin.New()
+			r.Use(func(c *gin.Context) { c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 7}) })
+			called := false
+			r.POST("/chat", prepareStudioChat(newStudioAIRouteKeyService(7)), func(c *gin.Context) {
+				called = true
+				var body map[string]any
+				require.NoError(t, json.NewDecoder(c.Request.Body).Decode(&body))
+				if tc.want == 0 {
+					require.NotContains(t, body, "max_tokens")
+				} else {
+					require.Equal(t, tc.want, body["max_tokens"])
+				}
+				c.Status(200)
+			})
+			req := httptest.NewRequest("POST", "/chat", strings.NewReader(`{"key_id":11,"model":"`+tc.model+`","reasoning_effort":"`+tc.effort+`","messages":[{"role":"user","content":"hello"}]}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			require.Equal(t, 200, rec.Code)
+			require.True(t, called)
+		})
+	}
+}
+
+func TestStudioChatClaudeOutputLimitReachesAnthropicRequest(t *testing.T) {
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 7}) })
+	called := false
+	r.POST("/chat", prepareStudioChat(newStudioAIRouteKeyService(7)), func(c *gin.Context) {
+		called = true
+		var cc apicompat.ChatCompletionsRequest
+		require.NoError(t, json.NewDecoder(c.Request.Body).Decode(&cc))
+		responses, err := apicompat.ChatCompletionsToResponses(&cc)
+		require.NoError(t, err)
+		anthropic, err := apicompat.ResponsesToAnthropicRequest(responses)
+		require.NoError(t, err)
+		require.Equal(t, 64000, anthropic.MaxTokens)
+		require.NotNil(t, anthropic.Thinking)
+		require.Equal(t, "adaptive", anthropic.Thinking.Type)
+		require.NotNil(t, anthropic.OutputConfig)
+		require.Equal(t, "max", anthropic.OutputConfig.Effort)
+		c.Status(200)
+	})
+	req := httptest.NewRequest("POST", "/chat", strings.NewReader(`{"key_id":11,"model":"claude-opus-5-5","messages":[{"role":"user","content":"hello"}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	require.Equal(t, 200, rec.Code)
+	require.True(t, called)
 }
 
 func TestStudioChatRespectsExplicitReasoningEffortAndClampsSafely(t *testing.T) {

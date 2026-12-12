@@ -78,6 +78,9 @@ func prepareStudioChat(keys *service.APIKeyService) gin.HandlerFunc {
 		if effort != "" {
 			chat["reasoning_effort"] = effort
 		}
+		if maxTokens := service.StudioChatMaxTokens(model); maxTokens > 0 {
+			chat["max_tokens"] = maxTokens
+		}
 		var payload bytes.Buffer
 		encoder := json.NewEncoder(&payload)
 		encoder.SetEscapeHTML(false)

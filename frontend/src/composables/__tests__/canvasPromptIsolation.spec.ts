@@ -53,5 +53,14 @@ describe('prompt ownership', () => {
   expect(updated.content).toBe('updated text')
   expect(updated.category).toBe('canvas.p.uncategorized')
  })
+ it('defaults studio theme to darkroom aurora and persists user toggles', async () => {
+  const studio = await import('../useInfiniteCanvas')
+  expect(studio.studioTheme.value).toBe('dark')
+  expect(studio.toggleStudioThemeMode()).toBe('light')
+  expect(localStorage.getItem('studio_theme')).toBe('light')
+  vi.resetModules()
+  const reloaded = await import('../useInfiniteCanvas')
+  expect(reloaded.studioTheme.value).toBe('light')
+ })
 
 })

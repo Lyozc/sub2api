@@ -130,4 +130,20 @@ describe('HeroVideoBackground', () => {
     await flushPromises()
     expect(wrapper.emitted('update:activeIndex')?.at(-1)).toEqual([2])
   })
+
+  it('defers video download on mobile viewports until user explicitly selects a theme', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(max-width: 767px)'
+    }) as MediaQueryList)
+
+    const wrapper = mountHero()
+    await flushPromises()
+    expect(wrapper.find('img').attributes('src')).toBe(HOME_HERO_FALLBACK_IMAGE)
+    expect(wrapper.findAll('video')).toHaveLength(0)
+
+    await wrapper.vm.selectTheme(1)
+    await flushPromises()
+    expect(wrapper.findAll('video')).toHaveLength(themes.length)
+    expect(wrapper.emitted('update:activeIndex')?.at(-1)).toEqual([1])
+  })
 })

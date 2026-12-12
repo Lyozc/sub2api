@@ -2,54 +2,67 @@
   <AppLayout>
     <div
       data-testid="profile-shell"
-      class="mx-auto max-w-[950px] space-y-6"
+      class="client-account mx-auto max-w-6xl space-y-4"
     >
-      <ProfileInfoCard
-        :user="user"
-        :linuxdo-enabled="linuxdoOAuthEnabled"
-        :dingtalk-enabled="dingtalkOAuthEnabled"
-        :oidc-enabled="oidcOAuthEnabled"
-        :oidc-provider-name="oidcOAuthProviderName"
-        :wechat-enabled="wechatOAuthEnabled"
-        :wechat-open-enabled="wechatOAuthOpenEnabled"
-        :wechat-mp-enabled="wechatOAuthMPEnabled"
-      />
+      <header class="px-0.5">
+        <h1 class="client-account-title text-xl font-extrabold tracking-tight sm:text-2xl">{{ t('nav.profile') }}</h1>
+        <p class="client-account-summary mt-0.5 text-xs">{{ t('profile.description') }}</p>
+      </header>
+      <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        <!-- Left 7 Cols: Account Overview, Basics & Connected Identities -->
+        <div class="min-w-0 space-y-5 lg:col-span-7">
+          <ProfileInfoCard
+            :user="user"
+            :linuxdo-enabled="linuxdoOAuthEnabled"
+            :dingtalk-enabled="dingtalkOAuthEnabled"
+            :oidc-enabled="oidcOAuthEnabled"
+            :oidc-provider-name="oidcOAuthProviderName"
+            :wechat-enabled="wechatOAuthEnabled"
+            :wechat-open-enabled="wechatOAuthOpenEnabled"
+            :wechat-mp-enabled="wechatOAuthMPEnabled"
+          />
 
-      <div
-        v-if="contactInfo"
-        class="card border-primary-200 bg-primary-50 p-6 dark:bg-primary-900/20"
-      >
-        <div class="flex items-center gap-4">
-          <div class="rounded-xl bg-primary-100 p-3 text-primary-600">
-            <Icon name="chat" size="lg" />
-          </div>
-          <div>
-            <h3 class="font-semibold text-primary-800 dark:text-primary-200">
-              {{ t('common.contactSupport') }}
-            </h3>
-            <p class="text-sm font-medium">{{ contactInfo }}</p>
+          <div
+            v-if="contactInfo"
+            class="cyber-hud-card p-5"
+          >
+            <div class="flex items-center gap-4">
+              <div class="client-account-chip shrink-0 rounded-md p-3">
+                <Icon name="chat" size="lg" aria-hidden="true" />
+              </div>
+              <div class="min-w-0">
+                <h2 class="font-semibold">
+                  {{ t('common.contactSupport') }}
+                </h2>
+                <p class="client-account-summary break-words text-sm">{{ contactInfo }}</p>
+              </div>
+            </div>
           </div>
         </div>
+
+        <!-- Right 5 Cols: Password, Notifications & 2FA / Passkeys -->
+        <div class="min-w-0 space-y-5 lg:col-span-5">
+          <ProfilePasswordForm />
+
+          <ProfileBalanceNotifyCard
+            v-if="user && balanceLowNotifyEnabled"
+            :enabled="user.balance_notify_enabled ?? true"
+            :threshold="user.balance_notify_threshold"
+            :extra-emails="user.balance_notify_extra_emails ?? []"
+            :system-default-threshold="systemDefaultThreshold"
+            :user-email="user.email"
+          />
+
+          <ProfileTotpCard />
+          <ProfilePasskeyCard :enabled="passkeyEnabled" />
+        </div>
       </div>
-
-      <ProfilePasswordForm />
-
-      <ProfileBalanceNotifyCard
-        v-if="user && balanceLowNotifyEnabled"
-        :enabled="user.balance_notify_enabled ?? true"
-        :threshold="user.balance_notify_threshold"
-        :extra-emails="user.balance_notify_extra_emails ?? []"
-        :system-default-threshold="systemDefaultThreshold"
-        :user-email="user.email"
-      />
-
-      <ProfileTotpCard />
-      <ProfilePasskeyCard :enabled="passkeyEnabled" />
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import '@/styles/client-account.css'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'

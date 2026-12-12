@@ -1,6 +1,6 @@
 <template>
-  <div ref="dialog" tabindex="-1" role="dialog" aria-modal="true" :aria-label="t('canvas.importFromImage')" @keydown.esc.stop="emit('close')" class="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-[2px] sm:p-6" @click.self="$emit('close')">
-    <div class="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--st-border)] bg-[var(--st-panel)] shadow-2xl  ">
+  <div ref="dialog" tabindex="-1" role="dialog" aria-modal="true" :aria-label="t('canvas.importFromImage')" @keydown.esc.stop="emit('close')" class="fixed inset-0 z-[220] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm sm:p-6" @click.self="$emit('close')">
+    <div class="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--st-border)] bg-[var(--st-dock-bg)] shadow-[var(--st-dock-shadow)] backdrop-blur-2xl">
       <div class="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--st-border)] px-4 py-3 ">
         <span class="text-sm font-bold">{{ t('canvas.importFromImage') }}</span>
         <button
@@ -35,8 +35,8 @@
       <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--st-border)] px-4 py-3 ">
         <span class="text-xs text-[var(--st-muted)]">{{ t('canvas.importPicked', { n: selected.size, max: maxSelect }) }}</span>
         <div class="ml-auto flex gap-2">
-          <button type="button" class="rounded-lg border border-[var(--st-border)] px-3 py-1.5 text-xs font-medium text-[var(--st-text-soft)] hover:border-[var(--st-border-strong)]  " @click="$emit('close')">{{ t('common.cancel') }}</button>
-          <button type="button" class="rounded-lg bg-[var(--st-accent)] px-3 py-1.5 text-xs font-semibold text-[var(--st-accent-on)] hover:bg-[var(--st-accent-hover)] disabled:cursor-not-allowed disabled:opacity-50" :disabled="selected.size === 0" @click="confirmImport">{{ t('canvas.importConfirm') }}</button>
+          <button type="button" class="rounded-full border border-[var(--st-border)] px-3.5 py-1.5 text-xs font-medium text-[var(--st-text-soft)] hover:border-[var(--st-border-strong)]" @click="$emit('close')">{{ t('common.cancel') }}</button>
+          <button type="button" class="rounded-full px-4 py-1.5 text-xs font-semibold text-[var(--st-accent-on)] [background:var(--st-cta-gradient)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none" :disabled="selected.size === 0" @click="confirmImport">{{ t('canvas.importConfirm') }}</button>
         </div>
       </div>
     </div>

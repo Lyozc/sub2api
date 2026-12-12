@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
@@ -551,4 +553,37 @@ func (h *SettingHandler) TestWebSearchEmulation(c *gin.Context) {
 		return
 	}
 	response.Success(c, result)
+}
+
+// GetStudioShowcaseConfig 获取创作中心示例展示配置
+// GET /api/v1/admin/settings/studio-showcase
+func (h *SettingHandler) GetStudioShowcaseConfig(c *gin.Context) {
+	cfg, err := h.settingService.GetStudioShowcaseConfig(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, cfg)
+}
+
+// UpdateStudioShowcaseConfig 更新创作中心示例展示配置
+// PUT /api/v1/admin/settings/studio-showcase
+func (h *SettingHandler) UpdateStudioShowcaseConfig(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 5<<20)
+	var cfg service.StudioShowcaseConfig
+	if err := c.ShouldBindJSON(&cfg); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"code": http.StatusRequestEntityTooLarge, "message": "Request payload exceeds 5MB limit"})
+			return
+		}
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	updated, err := h.settingService.SaveStudioShowcaseConfig(c.Request.Context(), &cfg)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, updated)
 }

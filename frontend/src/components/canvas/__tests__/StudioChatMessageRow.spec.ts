@@ -1,9 +1,15 @@
-import { mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import { marked } from 'marked'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StudioChatMessage } from '@/composables/studioChatStorage'
 import StudioChatMessageRow from '../StudioChatMessageRow.vue'
+
+const fillPrompt = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useStudioPromptHandoff', () => ({
+  useStudioPromptHandoff: () => ({ fillPrompt }), STUDIO_MEDIA_PROMPT_LIMIT: 4000
+}))
+vi.mock('@/composables/useInfiniteCanvas', () => ({ studioTheme: 'dark' }))
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -31,6 +37,65 @@ afterEach(() => {
 })
 
 describe('studio chat rendering', () => {
+  it('passes one edited shot to a video draft and keeps edits if replacing the existing draft is declined', async () => {
+    fillPrompt.mockReset().mockResolvedValueOnce(undefined).mockResolvedValueOnce(true)
+    const content = 'Overview\n\n```video-prompt\nTracking shot\n```\n\n```video-prompt\nClose-up\n```\n\n```js\nOther code\n```'
+    const wrapper = row({ id: 'shot', role: 'assistant', roleId: 'storyboard', content, status: 'done' })
+    await wrapper.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(document.body.querySelector('form[role="dialog"]')).not.toBeNull())
+    const dialog = new DOMWrapper(document.body.querySelector<HTMLFormElement>('form[role="dialog"]')!)
+    const editor = dialog.get('textarea')
+    expect(editor.element.value).toBe('Tracking shot')
+    await dialog.get('[data-testid="handoff-choice"]').trigger('click')
+    await flushPromises()
+    const options = dialog.findAll('[role="option"]')
+    expect(options).toHaveLength(3)
+    await options[1].trigger('click')
+    await flushPromises()
+    expect(editor.element.value).toBe('Close-up')
+    await editor.setValue('Close-up of the product')
+    await dialog.trigger('submit')
+    expect(fillPrompt).toHaveBeenCalledWith('video', 'Close-up of the product')
+    expect(document.body.querySelector('form[role="dialog"]')).not.toBeNull()
+    await dialog.trigger('submit')
+    await flushPromises()
+    expect(document.body.querySelector('form[role="dialog"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('allows editing a nonstandard photo reply down to the destination limit before applying it', async () => {
+    fillPrompt.mockReset().mockResolvedValue(true)
+    const content = 'x'.repeat(4001)
+    const wrapper = row({ id: 'photo', role: 'assistant', roleId: 'photographer', content, status: 'done' })
+    await wrapper.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(document.body.querySelector('form[role="dialog"]')).not.toBeNull())
+    const dialog = new DOMWrapper(document.body.querySelector<HTMLFormElement>('form[role="dialog"]')!)
+    expect(dialog.get('textarea').element.value).toBe(content)
+    expect(dialog.get('[type="submit"]').attributes('disabled')).toBeDefined()
+    await dialog.trigger('submit')
+    expect(fillPrompt).not.toHaveBeenCalled()
+    await dialog.get('textarea').setValue('Photograph the bottle against a white background')
+    await dialog.trigger('submit')
+    expect(fillPrompt).toHaveBeenCalledWith('image', 'Photograph the bottle against a white background')
+    wrapper.unmount()
+  })
+
+  it('offers both image and video handoff buttons for general assistant replies', async () => {
+    fillPrompt.mockReset().mockResolvedValue(true)
+    const wrapper = row({ id: 'general', role: 'assistant', content: 'A rainy neon alley at dusk', status: 'done' })
+    expect(wrapper.find('[data-testid="chat-handoff-image"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chat-handoff-video"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="chat-handoff-video"]').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(document.body.querySelector('form[role="dialog"]')).not.toBeNull())
+    const dialog = new DOMWrapper(document.body.querySelector<HTMLFormElement>('form[role="dialog"]')!)
+    await dialog.trigger('submit')
+    expect(fillPrompt).toHaveBeenCalledWith('video', 'A rainy neon alley at dusk')
+    wrapper.unmount()
+  })
+
   it('explains message-only HTTP/2 failures in saved chats, with retry guidance only on the last reply', async () => {
     const message = reactive<StudioChatMessage>({
       id: 'reply', role: 'assistant', status: 'failed', content: '', error: 'Upstream HTTP/2 stream failed'
@@ -136,5 +201,107 @@ describe('studio chat rendering', () => {
     await regen.trigger('click')
     expect(wrapper.emitted('retry')).toHaveLength(1)
     wrapper.unmount()
+  })
+
+  it('renders direct action cards on video-prompt blocks and dispatches direct handoff', async () => {
+    fillPrompt.mockReset().mockResolvedValue(true)
+    const content = '```video-prompt\nSlow dolly-in on a ceramic cup\n```'
+    const wrapper = row({ id: 'direct', role: 'assistant', roleId: 'storyboard', content, status: 'done' })
+    const btn = wrapper.get('button[data-direct-handoff="video"]')
+    await btn.trigger('click')
+    await flushPromises()
+    expect(fillPrompt).toHaveBeenCalledWith('video', 'Slow dolly-in on a ceramic cup')
+    wrapper.unmount()
+  })
+
+  it('supports editing & resending user messages, forking, and adopting comparison model replies', async () => {
+    const userWrap = row({ id: 'u-1', role: 'user', content: 'Original prompt', status: 'done' })
+    await userWrap.get('[data-testid="chat-edit-user"]').trigger('click')
+    await userWrap.get('.chat-edit-form textarea').setValue('Updated prompt')
+    await userWrap.get('.chat-edit-form').trigger('submit')
+    expect(userWrap.emitted('editResend')).toEqual([['Updated prompt']])
+    userWrap.unmount()
+
+    const aiWrap = mount(StudioChatMessageRow, {
+      props: {
+        message: {
+          id: 'a-1',
+          role: 'assistant',
+          model: 'gpt-5',
+          content: 'Primary answer',
+          status: 'done',
+          alternatives: [
+            { id: 'alt-9', model: 'claude-4', content: 'Alt answer', status: 'done', startedAt: 1 }
+          ]
+        },
+        last: true,
+        copied: false,
+        retryDisabled: false,
+        previewVisible: false,
+        previewCreated: false,
+        zoomed: false,
+        availableModels: ['gpt-5', 'claude-4', 'gemini-3']
+      }
+    })
+    await aiWrap.get('[data-testid="chat-adopt-claude-4"]').trigger('click')
+    expect(aiWrap.emitted('adoptAlt')).toEqual([['alt-9']])
+    await aiWrap.get('[data-testid="chat-fork-msg"]').trigger('click')
+    expect(aiWrap.emitted('fork')).toHaveLength(1)
+    aiWrap.unmount()
+  })
+
+  it('emits queueVideoShots when a reply contains multiple video-prompt blocks', async () => {
+    const content = '```video-prompt\nShot A\n```\n\n```video-prompt\nShot B\n```'
+    const wrapper = row({ id: 'multi-vid', role: 'assistant', roleId: 'storyboard', content, status: 'done' })
+    const btn = wrapper.get('[data-testid="chat-queue-video-shots"]')
+    await btn.trigger('click')
+    expect(wrapper.emitted('queueVideoShots')).toEqual([[['Shot A', 'Shot B']]])
+    wrapper.unmount()
+  })
+
+  it('renders throttled sanitized markdown during streaming and supports stopping PK compare & deleting messages', async () => {
+    vi.useFakeTimers()
+    const message = reactive<StudioChatMessage>({
+      id: 'stream-md',
+      role: 'assistant',
+      model: 'gpt-5',
+      status: 'streaming',
+      content: ''
+    })
+    const wrapper = row(message)
+    message.content = '## Live Title\n\n**Bold** <img src=x onerror="xss">'
+    await nextTick()
+    // Before 160ms throttle elapses, still plain text
+    expect(wrapper.find('.chat-live-text').exists()).toBe(true)
+    vi.advanceTimersByTime(170)
+    await nextTick()
+    expect(wrapper.find('.chat-streaming-markdown h2').text()).toBe('Live Title')
+    expect(wrapper.find('.chat-streaming-markdown strong').text()).toBe('Bold')
+    expect(wrapper.find('img').exists()).toBe(false)
+    wrapper.unmount()
+
+    const pkWrap = mount(StudioChatMessageRow, {
+      props: {
+        message: {
+          id: 'pk-1',
+          role: 'assistant',
+          model: 'gpt-5',
+          content: 'Primary',
+          status: 'done',
+          alternatives: [{ id: 'alt-run', model: 'claude-4', content: 'Halfway', status: 'streaming', startedAt: 1 }]
+        },
+        last: true,
+        copied: false,
+        retryDisabled: false,
+        previewVisible: false,
+        previewCreated: false,
+        zoomed: false
+      }
+    })
+    await pkWrap.get('[data-testid="chat-compare-stop"]').trigger('click')
+    expect(pkWrap.emitted('stopAlt')).toEqual([['alt-run']])
+    await pkWrap.get('[data-testid="chat-delete-msg"]').trigger('click')
+    expect(pkWrap.emitted('deleteMsg')).toHaveLength(1)
+    pkWrap.unmount()
   })
 })

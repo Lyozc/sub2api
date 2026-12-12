@@ -17,12 +17,13 @@
  *   - sessionEpoch:登出/切账号时递增,旧账号的任何异步回调都不得再改共享状态
  *   - sessionGen[sid]:清空/删除某会话时递增,该会话旧轮次的 worker 不得再写库/改状态
  */
-import { computed, ref, toRaw } from 'vue'
+import { computed, ref, toRaw, watch } from 'vue'
 import { notifyStudioChange, onStudioChange } from './studioBroadcast'
 import { imageFileExtension } from './studioMedia'
 import { i18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
+import { activeTab, clearRequestedStudioModel, requestedStudioModel } from './useInfiniteCanvas'
 import {
   MAX_REFS, models, model as studioModel, initError, loadModels,
   blobFromB64, compressRefFile
@@ -83,6 +84,24 @@ export function buildSessionTitle(prompt: string): string {
   return s.length > TITLE_MAX ? `${s.slice(0, TITLE_MAX)}…` : s
 }
 
+export function resolveImageUnitPrice(
+  option: { unit_prices?: Record<string, number> } | undefined,
+  res: ChatResolution = 'auto',
+  fmt: ChatFormat = 'auto'
+): number | null {
+  if (fmt === 'svg' || !option?.unit_prices) return null
+  const unit = option.unit_prices[res] ?? option.unit_prices.auto ?? option.unit_prices['1k']
+  return typeof unit === 'number' && Number.isFinite(unit) && unit >= 0 ? unit : null
+}
+
+export function formatUsdAmount(amount: number): string {
+  if (!Number.isFinite(amount) || amount < 0) return ''
+  if (amount === 0) return '$0.00'
+  if (amount < 0.01) return `$${amount.toFixed(4)}`
+  if (amount < 0.1) return `$${amount.toFixed(3)}`
+  return `$${amount.toFixed(2)}`
+}
+
 // ===== 类型 =====
 export interface ChatImage {
   id: string
@@ -92,6 +111,7 @@ export interface ChatImage {
   actualSize?: string
   /** 该图由哪种操作产生:首轮生成 / 重绘 / 变体 */
   kind?: 'variant'
+  starred?: boolean
 }
 export interface ChatTurn {
   id: string
@@ -117,6 +137,8 @@ export interface ChatTurn {
   /** SVG 输出:生成时使用的润色密钥与模型 */
   aiKeyId?: number
   aiModel?: string
+  /** 单张图片实付单价(来自接口 unit_prices;未配置时为空) */
+  unitPrice?: number
   /** 来源操作:普通发送 / 重绘 / 变体 */
   origin?: 'redraw' | 'variant'
   status: 'running' | 'done' | 'failed' | 'cancelled'
@@ -161,6 +183,7 @@ export const totalImages = computed(() => sessionRecords.value.reduce((n, s) => 
 
 export const draftText = ref('')
 export const draftRefs = ref<DraftRef[]>([])
+export const lockDraftRefs = ref(false)
 export const ratio = ref<string>('1:1')
 export const resolution = ref<ChatResolution>('1k')
 export const quality = ref<ChatQuality>('auto')
@@ -255,18 +278,102 @@ function authHeaders(s: Session): Record<string, string> {
   return { Authorization: `Bearer ${localStorage.getItem('auth_token') || ''}` }
 }
 
-// ===== 设置持久化(按用户) =====
+// ===== 设置与会话草稿持久化(按用户) =====
 const LS_SETTINGS = 'chat_draw_settings'
 const LS_ACTIVE = 'chat_draw_active'
+const LS_DRAFTS = 'chat_draw_drafts'
+const sessionDrafts = new Map<string, { text: string; refs: DraftRef[] }>()
+let restoringDraft = false
+
+function readStoredDraftTexts(owner: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(`${LS_DRAFTS}:${owner}`) || '{}')
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, string> : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeStoredDraftText(owner: string, sid: string, text: string) {
+  if (!owner || !sid) return
+  try {
+    const map = readStoredDraftTexts(owner)
+    if (text.trim()) map[sid] = text.slice(0, 4000)
+    else delete map[sid]
+    const keys = Object.keys(map)
+    if (keys.length > 30) {
+      for (const oldKey of keys.slice(0, keys.length - 30)) delete map[oldKey]
+    }
+    localStorage.setItem(`${LS_DRAFTS}:${owner}`, JSON.stringify(map))
+  } catch { /* Ignore quota errors */ }
+}
+
+function stashCurrentDraft(sid: string) {
+  if (!sid) return
+  const text = draftText.value
+  const refs = [...draftRefs.value]
+  if (text.trim() || refs.length) {
+    sessionDrafts.set(sid, { text, refs })
+  } else {
+    sessionDrafts.delete(sid)
+  }
+  writeStoredDraftText(sessionOwnerKey(), sid, text)
+  restoringDraft = true
+  draftText.value = ''
+  draftRefs.value = []
+  restoringDraft = false
+}
+
+function restoreDraft(sid: string, owner = sessionOwnerKey()) {
+  restoringDraft = true
+  try {
+    const stashed = sid ? sessionDrafts.get(sid) : undefined
+    if (stashed) {
+      sessionDrafts.delete(sid)
+      draftText.value = stashed.text
+      draftRefs.value = stashed.refs
+      return
+    }
+    const storedText = sid ? readStoredDraftTexts(owner)[sid] || '' : ''
+    draftText.value = storedText
+    draftRefs.value = []
+  } finally {
+    restoringDraft = false
+  }
+}
+
+function discardStashedDraft(sid: string, owner = sessionOwnerKey()) {
+  const stashed = sessionDrafts.get(sid)
+  if (stashed) {
+    stashed.refs.forEach(r => URL.revokeObjectURL(r.url))
+    sessionDrafts.delete(sid)
+  }
+  writeStoredDraftText(owner, sid, '')
+}
+
+function discardAllStashedDrafts(owner = sessionOwnerKey()) {
+  for (const entry of sessionDrafts.values()) {
+    entry.refs.forEach(r => URL.revokeObjectURL(r.url))
+  }
+  sessionDrafts.clear()
+  try { localStorage.removeItem(`${LS_DRAFTS}:${owner}`) } catch { /* ignore */ }
+}
+
+watch(draftText, (val) => {
+  if (restoringDraft || !sessionsLoaded.value || !activeSessionId.value) return
+  writeStoredDraftText(sessionOwnerKey(), activeSessionId.value, val)
+})
+
 function loadSettings(owner: string) {
   resolution.value = 'auto'
   format.value = 'auto'
   count.value = 1
   gifFrames.value = 8
   gifFrameMs.value = 200
+  lockDraftRefs.value = false
   try {
     const raw = JSON.parse(localStorage.getItem(`${LS_SETTINGS}:${owner}`) || 'null') as Partial<{
-      ratio: string; resolution: ChatResolution; quality: ChatQuality; count: number; format: ChatFormat; model: string; modelGroupId: number; polish: boolean
+      ratio: string; resolution: ChatResolution; quality: ChatQuality; count: number; format: ChatFormat; model: string; modelGroupId: number; polish: boolean; lockRefs: boolean
       gifFrames: number; gifFrameMs: number
     }> | null
     if (!raw) return
@@ -280,12 +387,13 @@ function loadSettings(owner: string) {
     if (raw.model) model.value = raw.model
     modelGroupId.value = raw.modelGroupId ?? null
     polishEnabled.value = Boolean(raw.polish)
+    lockDraftRefs.value = Boolean(raw.lockRefs)
   } catch { /* 损坏的设置忽略 */ }
 }
 export function saveSettings() {
   count.value = clampCount(count.value)
   localStorage.setItem(`${LS_SETTINGS}:${sessionOwnerKey()}`, JSON.stringify({
-    ratio: ratio.value, resolution: resolution.value, quality: quality.value, count: clampCount(count.value), format: format.value, model: model.value, modelGroupId: modelGroupId.value, polish: polishEnabled.value,
+    ratio: ratio.value, resolution: resolution.value, quality: quality.value, count: clampCount(count.value), format: format.value, model: model.value, modelGroupId: modelGroupId.value, polish: polishEnabled.value, lockRefs: lockDraftRefs.value,
     gifFrames: clampGifFrames(gifFrames.value), gifFrameMs: clampGifFrameMs(gifFrameMs.value)
   }))
 }
@@ -566,8 +674,8 @@ function isPinned(sid: string): boolean {
 function evictInactive() {
   for (const sid of Object.keys(turnStore.value)) {
     if (sid === activeSessionId.value || isPinned(sid)) continue
-    // 未落库的空会话切走即丢弃
-    if (unsavedIds.has(sid)) {
+    // 未落库的空会话且无未发草稿时，切走即丢弃
+    if (unsavedIds.has(sid) && !sessionDrafts.has(sid)) {
       unsavedIds.delete(sid)
       sessionRecords.value = sessionRecords.value.filter(s => s.id !== sid)
     }
@@ -709,6 +817,7 @@ async function loadAccount(s: Session) {
   const saved = localStorage.getItem(`${LS_ACTIVE}:${s.owner}`) || ''
   const target = findSession(saved) ? saved : (sessions.value[0]?.id || newMemorySession().id)
   activeSessionId.value = target
+  if (!draftText.value && !draftRefs.value.length) restoreDraft(target, s.owner)
   await ensureSessionLoaded(target)
 }
 
@@ -730,15 +839,36 @@ export async function initChatDraw() {
   // 会话与模型都就绪后才放行发送;仅 DB 读完不算完成(模型未加载时 model 可能为空)
   if (isCurrent(s)) sessionsLoaded.value = true
 }
+watch(
+  [sessionsLoaded, models, requestedStudioModel, activeTab],
+  ([ready]) => {
+    const req = requestedStudioModel.value
+    if (!ready || !req || activeTab.value !== 'chat' || !models.value.length) return
+    const target = req.model.toLowerCase()
+    const matched =
+      req.groupId != null
+        ? models.value.find(o => o.id.toLowerCase() === target && o.group_id === req.groupId)
+        : models.value.find(o => o.id.toLowerCase() === target)
+    if (matched) {
+      model.value = matched.id
+      modelGroupId.value = matched.group_id ?? null
+      clearRequestedStudioModel()
+    } else if (req.groupId != null) {
+      appStore().showError(t('studioChat.requestedGroupNoKey'))
+      clearRequestedStudioModel()
+    }
+  },
+  { immediate: true }
+)
 export { initError }
 
 // ===== 会话操作 =====
-/** 切换会话;切走的会话若空闲则从内存逐出 */
+/** 切换会话;切走的会话自动暂存当前未发草稿与参考图,空闲轮次从内存逐出 */
 export async function selectSession(sid: string) {
   if (!sessionsLoaded.value || sid === activeSessionId.value || !findSession(sid)) return
+  stashCurrentDraft(activeSessionId.value)
   activeSessionId.value = sid
-  draftText.value = ''
-  clearDraftRefs()
+  restoreDraft(sid)
   clearNotice(sid)
   saveActive()
   evictInactive()
@@ -750,10 +880,10 @@ export function newSession(): string {
   if (!sessionsLoaded.value) return activeSessionId.value
   const cur = activeSessionId.value
   if (unsavedIds.has(cur) && !(turnStore.value[cur]?.length) && !isPinned(cur)) return cur
+  stashCurrentDraft(cur)
   const s = newMemorySession()
   activeSessionId.value = s.id
-  draftText.value = ''
-  clearDraftRefs()
+  restoreDraft(s.id)
   saveActive()
   evictInactive()
   return s.id
@@ -792,10 +922,11 @@ export async function deleteSession(sid: string) {
   delete older[sid]
   olderMap.value = older
   sessionLimits.delete(sid)
+  discardStashedDraft(sid, owner)
   if (activeSessionId.value === sid) {
-    activeSessionId.value = sessions.value[0]?.id || newMemorySession().id
-    draftText.value = ''
     clearDraftRefs()
+    activeSessionId.value = sessions.value[0]?.id || newMemorySession().id
+    restoreDraft(activeSessionId.value, owner)
     saveActive()
   }
   const loading = ensureSessionLoaded(activeSessionId.value)
@@ -823,8 +954,11 @@ export async function clearAllSessions() {
   sessionLimits.clear()
   sessionNotices.value = {}
   revokeAllUrls()
+  discardAllStashedDrafts(owner)
+  restoringDraft = true
   draftText.value = ''
   clearDraftRefs()
+  restoringDraft = false
   activeSessionId.value = newMemorySession().id
   saveActive()
   await enqueueWrite(() => dbTx(owner, ['turns', 'sessions', 'asset-deletions'], 'readwrite', tx => {
@@ -910,6 +1044,24 @@ export function removeDraftRef(idx: number) {
   if (!item) return
   URL.revokeObjectURL(item.url)
   draftRefs.value = draftRefs.value.filter((_, i) => i !== idx)
+}
+export function replaceDraftRef(idx: number, blob: Blob): boolean {
+  const item = draftRefs.value[idx]
+  if (!item) return false
+  URL.revokeObjectURL(item.url)
+  const next = [...draftRefs.value]
+  next[idx] = { blob, url: URL.createObjectURL(blob) }
+  draftRefs.value = next
+  return true
+}
+export function reorderDraftRefs(fromIdx: number, toIdx: number): boolean {
+  if (fromIdx === toIdx) return false
+  if (fromIdx < 0 || toIdx < 0 || fromIdx >= draftRefs.value.length || toIdx >= draftRefs.value.length) return false
+  const next = [...draftRefs.value]
+  const [moved] = next.splice(fromIdx, 1)
+  next.splice(toIdx, 0, moved)
+  draftRefs.value = next
+  return true
 }
 function clearDraftRefs() {
   draftRefs.value.forEach(r => URL.revokeObjectURL(r.url))
@@ -1228,9 +1380,11 @@ function pushTurn(turn: ChatTurn, run: Run) {
 }
 
 // ===== 对外操作 =====
-export async function sendDraft() {
-  const text = draftText.value.trim()
-  if (!text || busy.value) return
+export async function sendDraft(extraPromptSuffix = '') {
+  const rawText = draftText.value.trim()
+  if (!rawText || busy.value) return
+  const suffix = extraPromptSuffix.trim()
+  const text = suffix ? `${rawText}，${suffix}`.slice(0, 4000) : rawText
   const option = models.value.find(o => o.id === model.value && (modelGroupId.value == null || o.group_id === modelGroupId.value))
   if (!option) {
     appStore().showError(initError.value || t('imageStudio.noImageModels'))
@@ -1266,7 +1420,8 @@ export async function sendDraft() {
     aiModel: aiModel.value || undefined
   }
   draftText.value = ''
-  clearDraftRefs()
+  writeStoredDraftText(sessionOwnerKey(), activeSessionId.value, '')
+  if (!lockDraftRefs.value) clearDraftRefs()
   const run = runFor(activeSessionId.value)
 
 
@@ -1289,6 +1444,7 @@ export async function sendDraft() {
     gifFrameMs: snapshot.gifFrameMs,
     aiKeyId: snapshot.aiKeyId,
     aiModel: snapshot.aiModel,
+    unitPrice: resolveImageUnitPrice(snapshot.option, snapshot.resolution, snapshot.format) ?? undefined,
     status: 'running',
     images: newImages(snapshot.count)
   }
@@ -1331,6 +1487,57 @@ export async function retryImage(turn: ChatTurn, img: ChatImage) {
   img.status = 'pending'
   img.error = undefined
   await runImages(turn.id, [img.id], runFor(turn.sessionId))
+}
+
+/** 一键重试本轮全部失败图片（并发重跑，无需一张张干等） */
+export async function retryFailedTurn(turn: ChatTurn) {
+  if (sessionBusy(turn.sessionId)) return
+  const failed = turn.images.filter(img => img.status === 'failed')
+  if (!failed.length) return
+  for (const img of failed) {
+    img.status = 'pending'
+    img.error = undefined
+  }
+  await runImages(turn.id, failed.map(img => img.id), runFor(turn.sessionId))
+}
+
+/** 将成品图片直接以 PNG 写入系统剪贴板（便于直接粘贴到微信/文档/对话区） */
+export async function copyImageToClipboard(blob: Blob): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+    appStore().showError(t('canvasChat.imageCopyFailed'))
+    return false
+  }
+  try {
+    let pngBlob: Blob = blob
+    if (blob.type !== 'image/png') {
+      const url = URL.createObjectURL(blob)
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image()
+          el.onload = () => resolve(el)
+          el.onerror = () => reject(new Error('decode failed'))
+          el.src = url
+        })
+        const canvas = document.createElement('canvas')
+        canvas.width = img.naturalWidth || img.width || 1024
+        canvas.height = img.naturalHeight || img.height || 1024
+        const ctx = canvas.getContext('2d')
+        if (!ctx) throw new Error('canvas unavailable')
+        ctx.drawImage(img, 0, 0)
+        pngBlob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(b => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png')
+        })
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })])
+    appStore().showSuccess(t('canvasChat.imageCopied'))
+    return true
+  } catch {
+    appStore().showError(t('canvasChat.imageCopyFailed'))
+    return false
+  }
 }
 
 /** 停止当前会话的全部进行中轮次 */
@@ -1429,8 +1636,12 @@ export function resetChatDrawSession() {
   loadingOlder.value = false
   sessionNotices.value = {}
   activeSessionId.value = ''
+  for (const entry of sessionDrafts.values()) entry.refs.forEach(r => URL.revokeObjectURL(r.url))
+  sessionDrafts.clear()
+  restoringDraft = true
   draftText.value = ''
   clearDraftRefs()
+  restoringDraft = false
   revokeAllUrls()
   initOwner = ''
   modelGroupId.value = null
@@ -1455,6 +1666,43 @@ export async function listChatAssetTurns(): Promise<ChatTurn[]> {
   }
   return [...merged.values()]
 }
+export async function toggleChatImageStar(turnId: string, imageId: string): Promise<boolean> {
+  const session = currentSession()
+  let nextVal = false
+  for (const list of Object.values(turnStore.value)) {
+    const turn = list.find(item => item.id === turnId)
+    const img = turn?.images.find(image => image.id === imageId)
+    if (img) {
+      img.starred = !img.starred
+      nextVal = img.starred
+      break
+    }
+  }
+  await enqueueWrite(async () => {
+    if (!isCurrent(session)) return
+    const saved = await dbTx<boolean | undefined>(session.owner, ['turns'], 'readwrite', tx => {
+      const store = tx.objectStore('turns')
+      const req = store.get(turnId)
+      let result: boolean | undefined
+      req.onsuccess = () => {
+        const turn = req.result as ChatTurn | undefined
+        const img = turn?.images.find(image => image.id === imageId)
+        if (!turn || !img) return
+        img.starred = !img.starred
+        result = img.starred
+        store.put(turn)
+      }
+      return () => result
+    })
+    if (typeof saved === 'boolean') nextVal = saved
+    if (isCurrent(session)) {
+      chatAssetRevision.value++
+      notifyStudioChange('chat', session.owner)
+    }
+  }).catch(() => { /* Ignore transient star write failure */ })
+  return nextVal
+}
+
 export async function deleteChatAsset(turnId: string, imageId: string) {
   const session = currentSession()
   await enqueueWrite(async () => {

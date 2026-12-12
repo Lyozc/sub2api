@@ -165,6 +165,11 @@ type SettingService struct {
 
 	channelMonitorRuntimeListenersMu sync.Mutex
 	channelMonitorRuntimeListeners   []func()
+
+	// studioShowcaseCache 创作中心示例展示配置进程内缓存（*cachedStudioShowcaseConfig，60s TTL）。
+	studioShowcaseMu    sync.Mutex
+	studioShowcaseCache atomic.Value
+	studioShowcaseSF    singleflight.Group
 }
 
 // DefaultPlatformQuotaSetting 单 platform 三档限额（nil = 沿用上层；0 = 显式禁用；>0 = 上限）

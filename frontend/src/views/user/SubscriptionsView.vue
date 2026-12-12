@@ -1,5 +1,5 @@
 <template>
-  <AppLayout>
+  <component :is="embedded ? 'div' : AppLayout">
     <div class="space-y-6">
       <!-- Loading State -->
       <div v-if="loading" class="flex justify-center py-12">
@@ -9,40 +9,51 @@
       </div>
 
       <!-- Empty State -->
-      <div v-else-if="subscriptions.length === 0" class="card p-12 text-center">
-        <div
-          class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-gray-100 dark:bg-dark-700"
-        >
-          <Icon name="creditCard" size="xl" class="text-gray-400" />
+      <div v-else-if="subscriptions.length === 0" class="cyber-hero p-12 text-center">
+        <div class="cyber-grid-pattern pointer-events-none absolute inset-0 opacity-50"></div>
+        <div class="relative z-10">
+          <div
+            class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-primary-400/30 bg-primary-500/10 text-primary-600 dark:text-primary-300"
+          >
+            <Icon name="creditCard" size="xl" />
+          </div>
+          <h3 class="mb-2 text-lg font-bold text-slate-900 dark:text-white">
+            {{ t('userSubscriptions.noActiveSubscriptions') }}
+          </h3>
+          <p class="mx-auto max-w-md text-sm text-slate-500 dark:text-dark-300">
+            {{ t('userSubscriptions.noActiveSubscriptionsDesc') }}
+          </p>
+          <button
+            type="button"
+            class="btn btn-primary mt-5"
+            @click="router.push({ path: '/purchase', query: { tab: 'subscription' } })"
+          >
+            <Icon name="sparkles" size="sm" />
+            <span>{{ t('nav.subscribe') }}</span>
+          </button>
         </div>
-        <h3 class="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
-          {{ t('userSubscriptions.noActiveSubscriptions') }}
-        </h3>
-        <p class="text-gray-500 dark:text-dark-400">
-          {{ t('userSubscriptions.noActiveSubscriptionsDesc') }}
-        </p>
       </div>
 
-      <!-- Subscriptions Grid -->
-      <div v-else class="grid gap-6 lg:grid-cols-2">
+      <!-- Subscriptions Grid (full width when single subscription to eliminate right empty gap) -->
+      <div v-else class="grid gap-6" :class="subscriptions.length === 1 ? 'grid-cols-1' : 'lg:grid-cols-2'">
         <div
           v-for="subscription in subscriptions"
           :key="subscription.id"
-          class="overflow-hidden rounded-2xl border bg-white dark:bg-dark-800"
+          class="subscription-plan-card overflow-hidden rounded-2xl border bg-white/95 backdrop-blur-md transition-all duration-300 hover:shadow-card-hover dark:bg-dark-800/85"
           :class="platformBorderClass(subscription.group?.platform || '')"
         >
           <!-- Header -->
           <div
-            class="flex items-center justify-between border-b border-gray-100 p-4 dark:border-dark-700"
+            class="subscription-plan-header flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 dark:border-dark-700"
           >
             <div class="flex items-center gap-3">
               <div :class="['h-1.5 w-1.5 shrink-0 rounded-full', platformAccentDotClass(subscription.group?.platform || '')]" />
               <div>
                 <div class="flex items-center gap-2">
                   <h3 class="font-semibold text-gray-900 dark:text-white">
-                    {{ subscription.group?.name || `Group #${subscription.group_id}` }}
+                    {{ subscription.group?.name || t('adminAccessKeys.groupFallback', { id: subscription.group_id }) }}
                   </h3>
-                  <span :class="['rounded-md border px-2 py-0.5 text-[11px] font-medium', platformBadgeClass(subscription.group?.platform || '')]">
+                  <span :class="['subscription-plan-platform rounded-md border px-2 py-0.5 text-[11px] font-medium', platformBadgeClass(subscription.group?.platform || '')]">
                     {{ platformLabel(subscription.group?.platform || '') }}
                   </span>
                 </div>
@@ -71,8 +82,8 @@
                 {{ t(`userSubscriptions.status.${subscription.status}`) }}
               </span>
               <button
-                v-if="subscription.status === 'active'"
-                :class="['rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-colors', platformButtonClass(subscription.group?.platform || '')]"
+                v-if="subscription.status === 'active' && paymentEnabled"
+                :class="['subscription-plan-renew min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-colors', platformButtonClass(subscription.group?.platform || '')]"
                 @click="router.push({ path: '/purchase', query: { tab: 'subscription', group: String(subscription.group_id) } })"
               >
                 {{ t('payment.renewNow') }}
@@ -244,13 +255,15 @@
         </div>
       </div>
     </div>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+
 import { useRouter } from 'vue-router'
+import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { useAppStore } from '@/stores/app'
 import subscriptionsAPI from '@/api/subscriptions'
 import type { UserSubscription } from '@/types'
@@ -266,6 +279,8 @@ import {
   type RemainingDurationParts
 } from '@/utils/subscriptionQuota'
 
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+
 function platformAccentDotClass(p: string): string {
   switch (p) {
     case 'anthropic': return 'bg-orange-500'
@@ -278,6 +293,7 @@ function platformAccentDotClass(p: string): string {
 
 const { t } = useI18n()
 const router = useRouter()
+const paymentEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.payment))
 const appStore = useAppStore()
 
 const subscriptions = ref<UserSubscription[]>([])

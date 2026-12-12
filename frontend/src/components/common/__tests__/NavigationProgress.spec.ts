@@ -46,7 +46,8 @@ describe('NavigationProgress', () => {
 
     const progressBar = wrapper.find('.navigation-progress')
     expect(progressBar.attributes('role')).toBe('progressbar')
-    expect(progressBar.attributes('aria-label')).toBe('Loading')
+    // 文案走 i18n（测试环境未加载语言包时返回 key），不再写死英文
+    expect(progressBar.attributes('aria-label')).toBe('common.loading')
     expect(progressBar.attributes('aria-valuemin')).toBe('0')
     expect(progressBar.attributes('aria-valuemax')).toBe('100')
   })

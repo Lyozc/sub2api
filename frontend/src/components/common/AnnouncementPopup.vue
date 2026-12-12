@@ -3,84 +3,52 @@
     <Transition name="popup-fade">
       <div
         v-if="displayedAnnouncement"
-        class="fixed inset-0 z-[120] flex items-start justify-center overflow-y-auto bg-gradient-to-br from-black/70 via-black/60 to-black/70 p-4 pt-[8vh] backdrop-blur-md"
+        class="client-overlay--proof popup-backdrop fixed inset-0 z-[120] flex items-start justify-center overflow-y-auto p-4 pt-[8vh]"
       >
         <div
-          class="w-full max-w-[680px] overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-black/5 dark:bg-dark-800 dark:ring-white/10"
+          class="popup-dialog w-full max-w-[640px] overflow-hidden"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="displayedAnnouncement.title"
           @click.stop
         >
-          <!-- Header with warm gradient -->
-          <div class="relative overflow-hidden border-b border-amber-100/80 bg-gradient-to-br from-amber-50/80 via-orange-50/50 to-yellow-50/30 px-8 py-6 dark:border-dark-700/50 dark:from-amber-900/20 dark:via-orange-900/10 dark:to-yellow-900/5">
-            <!-- Decorative background -->
-            <div class="absolute right-0 top-0 h-full w-64 bg-gradient-to-l from-orange-100/30 to-transparent dark:from-orange-900/20"></div>
-            <div class="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-gradient-to-br from-amber-400/20 to-orange-500/20 blur-3xl"></div>
-            <div class="absolute -left-4 -bottom-4 h-24 w-24 rounded-full bg-gradient-to-tr from-yellow-400/20 to-amber-500/20 blur-2xl"></div>
-
-            <div class="relative z-10">
-              <!-- Icon and badge -->
-              <div class="mb-3 flex items-center gap-2">
-                <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-lg shadow-amber-500/30">
-                  <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                  </svg>
-                </div>
-                <span class="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-orange-600 px-2.5 py-1 text-xs font-medium text-white shadow-lg shadow-amber-500/30">
-                  <span class="relative flex h-2 w-2">
-                    <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75"></span>
-                    <span class="relative inline-flex h-2 w-2 rounded-full bg-white"></span>
-                  </span>
-                  {{ t('announcements.unread') }}
-                </span>
-              </div>
-
-              <!-- Title -->
-              <h2 class="mb-2 text-2xl font-bold leading-tight text-gray-900 dark:text-white">
-                {{ displayedAnnouncement.title }}
-              </h2>
-
-              <!-- Time -->
-              <div class="flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400">
-                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
+          <header class="popup-head">
+            <div class="mb-2 flex flex-wrap items-center gap-2">
+              <span class="popup-icon-badge" aria-hidden="true">
+                <Icon name="bell" size="xs" />
+              </span>
+              <span class="popup-pill">
+                {{ t('announcements.unread') }}
+              </span>
+              <span class="popup-meta flex items-center gap-1 text-xs">
+                <Icon name="clock" size="xs" aria-hidden="true" />
                 <time>{{ formatRelativeWithDateTime(displayedAnnouncement.created_at) }}</time>
-              </div>
+              </span>
             </div>
+
+            <h2 class="popup-title">
+              {{ displayedAnnouncement.title }}
+            </h2>
+          </header>
+
+          <div class="popup-scroll popup-body max-h-[54vh] overflow-y-auto">
+            <div
+              class="markdown-body prose prose-sm max-w-none dark:prose-invert"
+              v-html="renderedContent"
+            ></div>
           </div>
 
-          <!-- Body -->
-          <div class="max-h-[50vh] overflow-y-auto bg-white px-8 py-8 dark:bg-dark-800">
-            <div class="relative">
-              <div class="absolute left-0 top-0 bottom-0 w-1 rounded-full bg-gradient-to-b from-amber-500 via-orange-500 to-yellow-500"></div>
-              <div class="pl-6">
-                <div
-                  class="markdown-body prose prose-sm max-w-none dark:prose-invert"
-                  v-html="renderedContent"
-                ></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Footer -->
-          <div class="border-t border-gray-100 bg-gray-50/50 px-8 py-5 dark:border-dark-700 dark:bg-dark-900/30">
-            <div class="flex items-center justify-end">
-              <button
-                @click="handleDismiss"
-                data-testid="announcement-popup-dismiss"
-                class="rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-6 py-2.5 text-sm font-medium text-white shadow-lg shadow-amber-500/30 transition-all hover:shadow-xl hover:scale-105"
-              >
-                <span class="flex items-center gap-2">
-                  <svg v-if="preview" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                  <svg v-else class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                  {{ preview ? t('common.close') : t('announcements.markRead') }}
-                </span>
-              </button>
-            </div>
-          </div>
+          <footer class="popup-foot">
+            <button
+              type="button"
+              data-testid="announcement-popup-dismiss"
+              class="popup-btn-primary"
+              @click="handleDismiss"
+            >
+              <Icon :name="preview ? 'x' : 'check'" size="xs" aria-hidden="true" />
+              <span>{{ preview ? t('common.close') : t('announcements.markRead') }}</span>
+            </button>
+          </footer>
         </div>
       </div>
     </Transition>
@@ -95,6 +63,7 @@ import DOMPurify from 'dompurify'
 import { useAnnouncementStore } from '@/stores/announcements'
 import { formatRelativeWithDateTime } from '@/utils/format'
 import type { Announcement, UserAnnouncement } from '@/types'
+import Icon from '@/components/icons/Icon.vue'
 import '@/styles/announcement-markdown.css'
 
 type PreviewAnnouncement = Pick<Announcement | UserAnnouncement, 'title' | 'content' | 'created_at'>
@@ -158,44 +127,144 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.popup-backdrop {
+  background: rgb(9 9 14 / 54%);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.popup-dialog {
+  border: 1px solid var(--client-line, #e2e2e8);
+  border-radius: 18px;
+  background: var(--client-panel, #ffffff);
+  color: var(--client-ink, #1d1d1f);
+  box-shadow: var(--client-chrome-shadow, 0 20px 48px -18px rgb(0 0 0 / 34%));
+}
+
+.dark .popup-dialog {
+  border-color: var(--client-line, #282830);
+  background: var(--client-panel, #151519);
+  color: var(--client-ink, #f5f5f7);
+}
+
+.popup-head {
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--client-line, #e2e2e8);
+  background: var(--client-elevated, #f5f5f7);
+}
+
+.dark .popup-head {
+  border-color: var(--client-line, #282830);
+  background: var(--client-elevated, #202026);
+}
+
+.popup-icon-badge {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--client-accent-soft, #f2edff);
+  color: var(--client-accent, #6d28d9);
+}
+
+.popup-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--client-accent, #6d28d9);
+  color: var(--client-on-accent, #ffffff);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.popup-meta {
+  color: var(--client-muted, #56565c);
+}
+
+.dark .popup-meta {
+  color: var(--client-muted, #a1a1aa);
+}
+
+.popup-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--client-ink, #1d1d1f);
+  overflow-wrap: anywhere;
+}
+
+.dark .popup-title {
+  color: var(--client-ink, #f5f5f7);
+}
+
+.popup-body {
+  padding: 20px 24px 24px;
+}
+
+.popup-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 14px 24px;
+  border-top: 1px solid var(--client-line, #e2e2e8);
+  background: var(--client-elevated, #f5f5f7);
+}
+
+.dark .popup-foot {
+  border-color: var(--client-line, #282830);
+  background: var(--client-elevated, #202026);
+}
+
+.popup-btn-primary {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 18px;
+  border: 1px solid var(--client-accent, #6d28d9);
+  border-radius: 10px;
+  background: var(--client-accent, #6d28d9);
+  color: var(--client-on-accent, #ffffff);
+  font-size: 13px;
+  font-weight: 650;
+  transition: background-color 140ms ease;
+}
+
+.popup-btn-primary:hover {
+  background: color-mix(in srgb, var(--client-accent, #6d28d9) 88%, var(--client-ink, #000));
+}
+
 .popup-fade-enter-active {
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 180ms ease;
 }
-
 .popup-fade-leave-active {
-  transition: all 0.2s cubic-bezier(0.4, 0, 1, 1);
+  transition: opacity 140ms ease;
 }
-
 .popup-fade-enter-from,
 .popup-fade-leave-to {
   opacity: 0;
 }
 
-.popup-fade-enter-from > div {
-  transform: scale(0.94) translateY(-12px);
-  opacity: 0;
+@media (prefers-reduced-motion: reduce) {
+  .popup-fade-enter-active,
+  .popup-fade-leave-active {
+    transition: none;
+  }
 }
 
-.popup-fade-leave-to > div {
-  transform: scale(0.96) translateY(-8px);
-  opacity: 0;
+.popup-scroll::-webkit-scrollbar {
+  width: 6px;
 }
-
-/* Scrollbar Styling */
-.overflow-y-auto::-webkit-scrollbar {
-  width: 8px;
-}
-
-.overflow-y-auto::-webkit-scrollbar-track {
+.popup-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
-
-.overflow-y-auto::-webkit-scrollbar-thumb {
-  background: linear-gradient(to bottom, #cbd5e1, #94a3b8);
-  border-radius: 4px;
-}
-
-.dark .overflow-y-auto::-webkit-scrollbar-thumb {
-  background: linear-gradient(to bottom, #4b5563, #374151);
+.popup-scroll::-webkit-scrollbar-thumb {
+  background: var(--client-line-strong, #cbd5e1);
+  border-radius: 999px;
 }
 </style>

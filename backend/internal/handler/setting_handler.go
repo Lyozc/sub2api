@@ -127,6 +127,18 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 	})
 }
 
+// GetStudioShowcaseConfig 获取创作中心（对话/生图/视频）示例展示配置（独立懒加载接口）
+// GET /api/v1/settings/studio-showcase
+func (h *SettingHandler) GetStudioShowcaseConfig(c *gin.Context) {
+	cfg, err := h.settingService.GetStudioShowcaseConfig(c.Request.Context())
+	if err != nil {
+		// 前台页面优雅回退默认展示（不污染服务端缓存），避免瞬时 DB 波动打断创作首页。
+		response.Success(c, service.DefaultStudioShowcaseConfig())
+		return
+	}
+	response.Success(c, cfg)
+}
+
 // UnsubscribeNotificationEmail handles optional notification email opt-outs.
 // GET /api/v1/settings/email-unsubscribe?token=...
 func (h *SettingHandler) UnsubscribeNotificationEmail(c *gin.Context) {

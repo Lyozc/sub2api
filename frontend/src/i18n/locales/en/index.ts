@@ -7,10 +7,14 @@ import channelMonitorV2 from './channelMonitorV2'
 import batchImage from './batchImage'
 import admin from './admin'
 import misc from './misc'
+import studioChatRoles from './studioChatRoles'
+import studioAgentHome from './studioAgentHome'
 
 export default {
   adminAccessKeys,
   mcp,
+  studioChatRoles,
+  studioAgentHome,
   ...landing,
   ...common,
   ...dashboard,

@@ -1,0 +1,741 @@
+/* ============================================================================
+ * Apple HIG Semantic Surface, Color & Liquid Glass Tokens
+ * - Content layer: solid semantic base (--client-paper) & elevated cards (--client-panel), never glass.
+ * - Functional layer: Regular Liquid Glass on floating bars, menus, and command sheets.
+ * ========================================================================= */
+:is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
+  --client-paper: #f5f5f7;
+  --client-panel: #ffffff;
+  --client-elevated: #efeff4;
+  --client-thumb: #ffffff;
+  --client-ink: #1d1d1f;
+  --client-muted: #56565c;
+  --client-line: #e2e2e8;
+  --client-line-strong: #cfcfd8;
+  --client-accent: #6d28d9;
+  --client-accent-soft: #f2edff;
+  --client-on-accent: #ffffff;
+  --client-signal: #0284c7;
+  --client-hover: #ebebf0;
+  --client-focus: #6d28d9;
+  --client-panel-radius: 14px;
+  --client-control-radius: 10px;
+  --client-segment-radius: 7px;
+  --client-card-shadow: 0 1px 2px rgb(15 15 20 / 4%), 0 4px 16px -8px rgb(15 15 20 / 6%);
+  --client-thumb-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 0.5px rgb(0 0 0 / 5%);
+  --client-chrome-shadow: 0 10px 30px -12px rgb(15 15 25 / 18%), 0 1px 3px rgb(15 15 25 / 6%);
+  --client-glass-bg: rgb(245 245 247 / 78%);
+  --client-glass-panel: rgb(255 255 255 / 82%);
+  --client-glass-border: rgb(255 255 255 / 65%);
+}
+
+.dark :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
+  --client-paper: #09090b;
+  --client-panel: #151519;
+  --client-elevated: #202026;
+  --client-thumb: #2c2c34;
+  --client-ink: #f5f5f7;
+  --client-muted: #a1a1aa;
+  --client-line: #282830;
+  --client-line-strong: #383844;
+  --client-accent: #b49bff;
+  --client-accent-soft: #23183d;
+  --client-on-accent: #130a26;
+  --client-signal: #38bdf8;
+  --client-hover: #1e1e24;
+  --client-focus: #b49bff;
+  --client-card-shadow: 0 1px 2px rgb(0 0 0 / 32%), inset 0 1px 0 rgb(255 255 255 / 3%);
+  --client-thumb-shadow: 0 1px 3px rgb(0 0 0 / 45%), inset 0 1px 0 rgb(255 255 255 / 8%);
+  --client-chrome-shadow: 0 14px 36px -12px rgb(0 0 0 / 72%), inset 0 1px 0 rgb(255 255 255 / 7%);
+  --client-glass-bg: rgb(12 12 15 / 76%);
+  --client-glass-panel: rgb(24 24 30 / 80%);
+  --client-glass-border: rgb(255 255 255 / 9%);
+}
+
+/* Increase Contrast & Reduce Transparency system adaptations (Apple HIG Accessibility & Liquid Glass) */
+@media (prefers-contrast: more) {
+  :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
+    --client-muted: #3a3a40;
+    --client-line: #b8b8c4;
+    --client-accent: #5b21b6;
+  }
+  .dark :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
+    --client-muted: #d4d4dc;
+    --client-line: #525260;
+    --client-accent: #c4b5fd;
+  }
+}
+
+/* ============================================================================
+ * 用户端外框：顶部 Liquid Glass 通栏 + 左侧导航栏 + 手机底部 Liquid Glass 标签栏。
+ * 高度变量供创作中心等全高页面计算可用空间。
+ * ========================================================================= */
+.client-shell--proof {
+  --client-topbar-h: 58px;
+  --client-banner-h: 0px;
+  --client-rail-w: 76px;
+  --client-dock-space: 0px;
+  background: var(--client-paper);
+  color: var(--client-ink);
+}
+
+/* 顶部通栏：Regular Liquid Glass 功能层（内容滚动经过其下方时产生柔和折射与边缘过渡） */
+.client-shell--proof .client-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  height: var(--client-topbar-h);
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px 0 14px;
+  border-bottom: 1px solid var(--client-line);
+  background: var(--client-glass-bg);
+  color: var(--client-ink);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
+  backdrop-filter: blur(24px) saturate(1.45);
+}
+.client-shell--proof .client-workspace-brand {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 40px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  padding-inline-end: 4px;
+  border-radius: var(--client-control-radius);
+  color: var(--client-ink);
+  font-size: 0.96875rem;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+.client-shell--proof .client-logo {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--client-panel);
+  box-shadow: inset 0 0 0 1px var(--client-line);
+}
+.client-shell--proof .client-logo img { width: 100%; height: 100%; object-fit: cover; }
+.client-shell--proof .client-brand-name { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 右上角余额胶囊：清晰等宽数字，克制边框，不抢主操作色 */
+.client-shell--proof .client-accent-link {
+  display: inline-flex;
+  min-height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: 1px solid var(--client-line);
+  border-radius: 999px;
+  background: var(--client-panel);
+  color: var(--client-muted);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
+}
+.client-shell--proof .client-accent-link:hover {
+  border-color: color-mix(in srgb, var(--client-accent) 42%, var(--client-line));
+  background: var(--client-hover);
+  color: var(--client-ink);
+}
+.client-shell--proof .client-accent-link:active { transform: scale(0.98); }
+.client-shell--proof .client-accent-balance {
+  color: var(--client-ink);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+
+.client-shell--proof .client-tools { display: flex; min-width: 0; flex-shrink: 0; align-items: center; gap: 4px; margin-inline-start: auto; }
+.client-shell--proof .client-topbar-ticker + .client-tools { margin-inline-start: 0; }
+.client-shell--proof .client-tool {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--client-muted);
+  transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+}
+.client-shell--proof .client-tool--text { display: inline-flex; width: auto; gap: 6px; padding: 0 10px; font-size: 13px; font-weight: 600; }
+.client-shell--proof .client-tool:hover { background: var(--client-hover); color: var(--client-ink); }
+.client-shell--proof .client-tool:active { transform: scale(0.96); }
+.client-shell--proof .client-tools-divider { width: 1px; height: 20px; margin-inline: 4px; background: var(--client-line); }
+
+/* 语言切换与公告铃铛统一尺寸与单色交互 */
+.client-shell--proof .client-locale > button {
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  color: var(--client-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.client-shell--proof .client-locale > button:hover { background: var(--client-hover); }
+.client-shell--proof .client-locale .locale-dropdown-menu {
+  border-color: var(--client-line);
+  border-radius: var(--client-panel-radius);
+  background: color-mix(in srgb, var(--client-panel) 95%, transparent);
+  color: var(--client-ink);
+  box-shadow: var(--client-chrome-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
+  backdrop-filter: blur(24px) saturate(1.45);
+}
+.client-shell--proof .client-locale .locale-dropdown-option { color: var(--client-ink); }
+.client-shell--proof .client-locale .locale-dropdown-option:hover { background: var(--client-hover); }
+.client-shell--proof .client-locale .locale-dropdown-option.is-active {
+  background: var(--client-accent-soft);
+  color: var(--client-accent);
+  font-weight: 600;
+}
+.client-shell--proof .client-bell > button { width: 36px; height: 36px; border-radius: 9px; color: var(--client-muted); }
+.client-shell--proof .client-bell > button:hover { background: var(--client-hover); color: var(--client-ink); transform: none; }
+
+.client-shell--proof .client-profile {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 8px 2px 2px;
+  border-radius: 999px;
+  color: var(--client-ink);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 150ms ease;
+}
+.client-shell--proof .client-profile:hover { background: var(--client-hover); }
+.client-shell--proof .client-profile-name { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.client-shell--proof .client-profile-caret { color: var(--client-muted); }
+.client-shell--proof .client-avatar {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--client-accent-soft);
+  color: var(--client-accent);
+  font-size: 12px;
+  font-weight: 680;
+}
+.client-shell--proof .client-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.client-shell--proof .client-avatar--rail { width: 28px; height: 28px; font-size: 11px; }
+
+/* 浮动个人菜单：高不透明度磨砂层，避免底层顶栏文字透出干扰阅读 */
+.client-shell--proof .client-profile-menu {
+  border: 1px solid var(--client-line);
+  border-radius: var(--client-panel-radius);
+  background: color-mix(in srgb, var(--client-panel) 95%, transparent);
+  color: var(--client-ink);
+  box-shadow: var(--client-chrome-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
+  backdrop-filter: blur(24px) saturate(1.45);
+}
+.client-shell--proof .client-menu-divider { border-color: var(--client-line); }
+.client-shell--proof .client-menu-secondary { color: var(--client-muted); }
+.client-shell--proof .client-menu-kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--client-line);
+  border-radius: 6px;
+  background: var(--client-elevated);
+  color: var(--client-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.2;
+}
+.client-shell--proof .client-menu-locale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.client-shell--proof .client-menu-locale-pills {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--client-line);
+  border-radius: 9px;
+  background: var(--client-elevated);
+}
+.client-shell--proof .client-menu-locale-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--client-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.client-shell--proof .client-menu-locale-btn:hover { color: var(--client-ink); }
+.client-shell--proof .client-menu-locale-btn.is-active {
+  background: var(--client-thumb);
+  color: var(--client-ink);
+  box-shadow: var(--client-thumb-shadow);
+}
+.client-shell--proof .client-menu-mobile-only { display: none; }
+@media (max-width: 1023px) { .client-shell--proof .client-menu-mobile-only { display: flex; } }
+.client-shell--proof .client-menu-theme { display: none; }
+@media (max-width: 639px) { .client-shell--proof .client-menu-theme { display: flex; } }
+.client-shell--proof .client-profile-menu .client-menu-admin { color: #b45309; }
+.dark .client-shell--proof .client-profile-menu .client-menu-admin { color: #fbbf24; }
+
+/* 左侧导航栏 + 内容区 */
+.client-shell--proof .client-frame {
+  display: flex;
+  min-height: calc(100dvh - var(--client-topbar-h) - var(--client-banner-h));
+}
+.client-shell--proof .client-rail {
+  position: sticky;
+  top: var(--client-topbar-h);
+  display: flex;
+  width: var(--client-rail-w);
+  height: calc(100dvh - var(--client-topbar-h) - var(--client-banner-h));
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 0;
+  border-inline-end: 1px solid var(--client-line);
+  background: var(--client-paper);
+  color: var(--client-muted);
+}
+.client-shell--proof .client-rail-nav {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+.client-shell--proof .client-rail .client-nav-item {
+  display: flex;
+  width: 62px;
+  min-height: 54px;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  color: var(--client-muted);
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.15;
+  text-align: center;
+  transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+}
+.client-shell--proof .client-rail .client-nav-item svg { color: currentColor; opacity: 0.88; }
+.client-shell--proof .client-nav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.client-shell--proof .client-rail .client-nav-item:hover { background: var(--client-hover); color: var(--client-ink); }
+.client-shell--proof .client-rail .client-nav-item:hover svg { opacity: 1; }
+.client-shell--proof .client-rail .client-nav-item:active { transform: scale(0.96); }
+.client-shell--proof .client-rail .client-nav-item[aria-current='page'] {
+  background: var(--client-accent-soft);
+  color: var(--client-accent);
+  font-weight: 650;
+}
+.client-shell--proof .client-rail .client-nav-item[aria-current='page'] svg { color: var(--client-accent); opacity: 1; }
+.client-shell--proof .client-rail .client-nav-item--admin,
+.client-shell--proof .client-rail .client-nav-item--admin svg { color: #b45309; }
+.dark .client-shell--proof .client-rail .client-nav-item--admin,
+.dark .client-shell--proof .client-rail .client-nav-item--admin svg { color: #fbbf24; }
+.client-shell--proof .client-rail-divider { width: 32px; height: 1px; flex-shrink: 0; margin: 4px 0; background: var(--client-line); }
+.client-shell--proof .client-rail-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--client-line);
+}
+
+.client-shell--proof .client-workspace {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px clamp(16px, 2.4vw, 36px) calc(28px + var(--client-dock-space));
+}
+.client-shell--proof .client-main { min-width: 0; flex: 1; }
+.client-shell--proof:not(.is-studio) .client-main { width: 100%; max-width: 96rem; margin-inline: auto; }
+.client-shell--proof.is-studio .client-workspace { padding: 0 0 var(--client-dock-space); gap: 0; }
+
+/* Apple Segmented Control: 模型广场 / 可用渠道 / 渠道状态同心圆角分段控件 */
+.client-shell--proof .client-matrix {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--client-line);
+  border-radius: var(--client-control-radius);
+  background: var(--client-elevated);
+}
+.client-shell--proof .client-matrix-item {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: var(--client-segment-radius);
+  color: var(--client-muted);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+.client-shell--proof .client-matrix-item:hover { color: var(--client-ink); }
+.client-shell--proof .client-matrix-item[aria-current='page'] {
+  background: var(--client-thumb);
+  color: var(--client-ink);
+  box-shadow: var(--client-thumb-shadow);
+}
+
+/* 手机底部悬浮标签栏：iOS Tab Bar + Regular Liquid Glass */
+.client-shell--proof .client-dock {
+  position: fixed;
+  inset-inline: 10px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: none;
+  height: 60px;
+  max-width: 36rem;
+  align-items: center;
+  justify-content: space-around;
+  margin-inline: auto;
+  padding: 0 6px;
+  border: 1px solid var(--client-line);
+  border-radius: 20px;
+  background: var(--client-glass-panel);
+  box-shadow: var(--client-chrome-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
+  backdrop-filter: blur(24px) saturate(1.45);
+}
+.client-shell--proof .client-dock .client-nav-item {
+  display: flex;
+  min-width: 0;
+  min-height: 48px;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 14px;
+  color: var(--client-muted);
+  font-size: 11px;
+  font-weight: 580;
+  line-height: 1.15;
+  transition: color 150ms ease, transform 120ms ease;
+}
+.client-shell--proof .client-dock .client-nav-item:active { transform: scale(0.95); }
+.client-shell--proof .client-dock .client-nav-item[aria-current='page'] {
+  color: var(--client-accent);
+  font-weight: 660;
+}
+
+@media (max-width: 1023px) {
+  .client-shell--proof { --client-topbar-h: 54px; --client-dock-space: calc(76px + env(safe-area-inset-bottom)); }
+  .client-shell--proof .client-rail { display: none; }
+  .client-shell--proof .client-dock { display: flex; }
+  .client-shell--proof:has(> .client-mobile-ticker) { --client-banner-h: 32px; }
+  .client-shell--proof .client-topbar { gap: 8px; padding: 0 12px; }
+  .client-shell--proof .client-topbar-ticker + .client-tools,
+  .client-shell--proof .client-tools { margin-inline-start: auto; }
+  .client-shell--proof .client-profile-name,
+  .client-shell--proof .client-profile-caret { display: none; }
+  .client-shell--proof .client-profile { padding: 2px; min-width: 36px; min-height: 36px; justify-content: center; }
+  .client-shell--proof .client-workspace { padding: 14px 14px calc(18px + var(--client-dock-space)); }
+}
+@media (max-width: 639px) {
+  .client-shell--proof .client-tools { gap: 2px; }
+  .client-shell--proof .client-tool,
+  .client-shell--proof .client-bell > button { width: 36px; height: 36px; }
+  .client-shell--proof .client-locale > button > :not(:first-child),
+  .client-shell--proof .client-theme-tool,
+  .client-shell--proof .client-subscriptions { display: none; }
+  .client-shell--proof .client-tool--text span,
+  .client-shell--proof .client-accent-link > span:first-child,
+  .client-shell--proof .client-tools-divider { display: none; }
+  .client-shell--proof .client-tool--text { width: 36px; padding: 0; justify-content: center; }
+  .client-shell--proof .client-locale > button { padding-inline: 8px; min-width: 36px; }
+  .client-shell--proof .client-accent-link { padding-inline: 10px; min-height: 34px; }
+}
+@media (max-width: 420px) {
+  .client-shell--proof .client-brand-name { display: none; }
+}
+
+.client-shell--proof .client-subscriptions > button {
+  min-height: 36px;
+  border-radius: var(--client-control-radius);
+  background: var(--client-elevated);
+  color: var(--client-ink);
+}
+
+.client-shell--proof .client-subscriptions > button:hover { background: var(--client-hover); }
+.client-shell--proof .client-subscriptions > button :is(svg, .subscription-mini-count) { color: var(--client-ink); }
+.client-shell--proof .client-subscriptions .subscription-dropdown-panel {
+  border-color: var(--client-line);
+  border-radius: var(--client-panel-radius);
+  background: color-mix(in srgb, var(--client-panel) 95%, transparent);
+  color: var(--client-ink);
+  box-shadow: var(--client-chrome-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
+  backdrop-filter: blur(24px) saturate(1.45);
+}
+.client-shell--proof .client-subscriptions .subscription-dropdown-head { border-color: var(--client-line); }
+
+.client-shell--proof .subscription-plan-card {
+  border-color: var(--client-line);
+  border-radius: var(--client-panel-radius);
+  background: var(--client-panel);
+  box-shadow: var(--client-card-shadow);
+  backdrop-filter: none;
+}
+
+.client-shell--proof .subscription-plan-header { border-color: var(--client-line); }
+.client-shell--proof .subscription-plan-platform {
+  border-color: var(--client-line);
+  background: var(--client-elevated);
+  color: var(--client-muted);
+}
+.client-shell--proof .subscription-plan-renew {
+  border-radius: var(--client-control-radius);
+  background: var(--client-accent);
+  color: var(--client-on-accent);
+}
+.client-shell--proof .subscription-plan-renew:hover {
+  background: color-mix(in srgb, var(--client-accent) 90%, var(--client-ink));
+}
+
+.client-shell--proof .client-profile-menu .dropdown-item:not(.text-red-600) {
+  color: var(--client-ink);
+}
+
+.client-shell--proof .client-profile-menu .dropdown-item:not(.text-red-600):hover {
+  background: var(--client-hover);
+}
+
+/* 内容层卡片：绝不使用玻璃模糊（Apple HIG Liquid Glass Layer Discipline） */
+.client-shell--proof :is(.cyber-hero, .cyber-hud-card, .card) {
+  border-color: var(--client-line);
+  border-radius: var(--client-panel-radius);
+  background: var(--client-panel);
+  box-shadow: var(--client-card-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.client-shell--proof .cyber-hud-card:hover {
+  border-color: var(--client-line-strong);
+  box-shadow: var(--client-card-shadow);
+}
+
+.client-shell--proof :is(.btn, .input) {
+  border-radius: var(--client-control-radius);
+}
+
+.client-shell--proof .btn-primary {
+  border-color: var(--client-accent);
+  background: var(--client-accent);
+  color: var(--client-on-accent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+.client-shell--proof .btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--client-accent) 88%, var(--client-ink));
+  box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
+}
+
+.client-shell--proof .btn-secondary {
+  border-color: var(--client-line);
+  background: var(--client-panel);
+  color: var(--client-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.client-shell--proof .btn-secondary:hover:not(:disabled) {
+  border-color: var(--client-line-strong);
+  background: var(--client-hover);
+}
+
+/* 统一分段控件激活态（Apple Segmented Control） */
+.client-shell--proof .monitor-tabs {
+  border-color: var(--client-line);
+  background: var(--client-elevated);
+}
+
+.client-shell--proof .monitor-auto-refresh > button {
+  min-height: 34px;
+  border-color: var(--client-line);
+  border-radius: var(--client-control-radius);
+  background: var(--client-panel);
+  color: var(--client-ink);
+}
+
+.client-shell--proof .tab-active {
+  border-color: transparent;
+  background: var(--client-thumb);
+  color: var(--client-ink);
+  box-shadow: var(--client-thumb-shadow);
+}
+
+.client-shell--proof .tab-inactive {
+  background: transparent;
+  color: var(--client-muted);
+}
+
+.client-shell--proof .tab-inactive:hover {
+  background: transparent;
+  color: var(--client-ink);
+}
+
+.client-shell--proof :where(a, button, summary, [role='button'], [role='tab']):focus-visible,
+.client-command--proof button:focus-visible,
+.client-shell--proof :where(input[type='checkbox'], input[type='radio'], input[type='range']):focus-visible {
+  outline: 2px solid var(--client-focus);
+  outline-offset: 2px;
+  --tw-ring-color: var(--client-focus);
+}
+
+/* 独立输入框与下拉框：用贴合圆角的边框高亮与柔和外环，避免直角 outline 切穿圆角外观 */
+.client-shell--proof :where(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--client-focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--client-focus) 26%, transparent);
+  --tw-ring-color: var(--client-focus);
+}
+
+/* 嵌套在复合输入舱、搜索框或胶囊内的无边框输入元素：焦点态由外层圆角容器 :focus-within 呈现 */
+.client-shell--proof :is(.pollo-omni-box, .studio-field, .result-search, .chat-option, .chat-history-search, .client-command-input) :is(input, select, textarea):focus-visible,
+.client-command--proof .client-command-input input:focus-visible {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:is(.client-shell--proof, .client-command--proof, .client-overlay--proof) ::selection {
+  background: var(--client-accent);
+  color: var(--client-on-accent);
+}
+
+/* ⌘K 命令面板：macOS Spotlight 风格浮动玻璃面板 */
+.client-command--proof {
+  background: rgb(0 0 0 / 48%);
+  color: var(--client-ink);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.client-command--proof .client-command-dialog {
+  border-color: var(--client-line);
+  border-radius: 16px;
+  background: var(--client-glass-panel);
+  box-shadow: 0 24px 64px -20px rgb(0 0 0 / 55%), 0 0 0 0.5px var(--client-glass-border);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
+}
+
+.client-command--proof :is(.client-command-input, .client-command-redeem, .client-command-key) {
+  border-color: var(--client-line);
+}
+
+.client-command--proof .client-command-input { background: transparent; }
+.client-command--proof .client-command-input input {
+  color: var(--client-ink);
+}
+
+.client-command--proof .client-command-input input::placeholder,
+.client-command--proof :is(.client-command-key, .client-command-caption) {
+  color: var(--client-muted);
+}
+
+.client-command--proof .client-command-key {
+  border-radius: 7px;
+  background: var(--client-elevated);
+}
+
+.client-command--proof .client-command-close {
+  display: inline-grid;
+  min-width: 34px;
+  min-height: 34px;
+  place-items: center;
+}
+
+.client-command--proof .client-command-results {
+  scrollbar-color: var(--client-line) transparent;
+}
+
+.client-command--proof .client-command-results > [role='group'] + [role='group'] {
+  padding-top: 8px;
+  border-top: 1px solid var(--client-line);
+}
+
+.client-command--proof :is(.client-command-icon, .client-command-redeem) {
+  color: var(--client-accent);
+}
+
+.client-command--proof :is(.client-command-option[aria-selected='true'], .client-command-redeem) {
+  background: var(--client-accent-soft);
+  color: var(--client-accent);
+}
+
+.client-command--proof .client-command-option {
+  border: 1px solid transparent;
+  border-radius: var(--client-control-radius);
+}
+
+.client-command--proof .client-command-option[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--client-accent) 22%, var(--client-line));
+}
+
+.client-command--proof .client-command-option[aria-selected='false'] {
+  color: var(--client-ink);
+}
+
+.client-command--proof :is(.client-command-key:hover, .client-command-option[aria-selected='false']:hover) {
+  background: var(--client-hover);
+  color: var(--client-ink);
+}
+
+.client-command--proof .client-command-apply {
+  background: var(--client-accent);
+  color: var(--client-on-accent);
+}
+
+/* Reduce Transparency / Increase Contrast: 回退为不透明实底材质（Apple HIG Liquid Glass Checklist #5） */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .client-shell--proof :is(.client-topbar, .client-dock, .client-profile-menu, .locale-dropdown-menu, .subscription-dropdown-panel),
+  .client-command--proof,
+  .client-command--proof .client-command-dialog {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .client-shell--proof .client-topbar { background: var(--client-paper); }
+  .client-shell--proof :is(.client-dock, .client-profile-menu, .locale-dropdown-menu, .subscription-dropdown-panel),
+  .client-command--proof .client-command-dialog { background: var(--client-panel); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .client-command--proof {
+    transition: none;
+  }
+}

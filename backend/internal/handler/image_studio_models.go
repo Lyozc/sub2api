@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -12,6 +13,49 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+func resolveImageStudioUnitPrices(
+	ctx context.Context,
+	userID int64,
+	g *service.Group,
+	resolveUserMult func(context.Context, int64, int64, float64) float64,
+) map[string]float64 {
+	if g == nil || (g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil) {
+		return nil
+	}
+	var mult float64
+	if g.ImageRateIndependent {
+		mult = g.ImageRateMultiplier
+		if mult < 0 {
+			mult = 0
+		}
+	} else {
+		mult = g.RateMultiplier
+		if resolveUserMult != nil {
+			mult = resolveUserMult(ctx, userID, g.ID, g.RateMultiplier)
+		}
+		if mult <= 0 {
+			mult = 1
+		}
+	}
+	unitPrices := make(map[string]float64)
+	if g.ImagePrice1K != nil && *g.ImagePrice1K >= 0 {
+		unitPrices["1k"] = *g.ImagePrice1K * mult
+	}
+	if g.ImagePrice2K != nil && *g.ImagePrice2K >= 0 {
+		unitPrices["2k"] = *g.ImagePrice2K * mult
+		unitPrices["auto"] = *g.ImagePrice2K * mult
+	} else if g.ImagePrice1K != nil && *g.ImagePrice1K >= 0 {
+		unitPrices["auto"] = *g.ImagePrice1K * mult
+	}
+	if g.ImagePrice4K != nil && *g.ImagePrice4K >= 0 {
+		unitPrices["4k"] = *g.ImagePrice4K * mult
+	}
+	if len(unitPrices) == 0 {
+		return nil
+	}
+	return unitPrices
+}
 
 // imageStudioModelPattern 与生图工作台前端一致的生图模型识别规则。
 var imageStudioModelPattern = regexp.MustCompile(`(?i)(image|dall|flux|seedream|banana|diffusion)`)
@@ -41,15 +85,21 @@ func (h *GatewayHandler) ImageStudioModels(c *gin.Context, apiKeyService *servic
 	}
 
 	type modelItem struct {
-		ID        string `json:"id"`
-		GroupID   int64  `json:"group_id"`
-		GroupName string `json:"group_name"`
-		Platform  string `json:"platform"`
+		ID         string             `json:"id"`
+		GroupID    int64              `json:"group_id"`
+		GroupName  string             `json:"group_name"`
+		Platform   string             `json:"platform"`
+		UnitPrices map[string]float64 `json:"unit_prices,omitempty"`
 	}
 	out := make([]modelItem, 0)
 	seen := map[string]bool{}
+	var resolveMult func(context.Context, int64, int64, float64) float64
+	if h.gatewayService != nil {
+		resolveMult = h.gatewayService.ResolveUserGroupRateMultiplier
+	}
 	for i := range groups {
 		g := &groups[i]
+		unitPrices := resolveImageStudioUnitPrices(c.Request.Context(), subject.UserID, g, resolveMult)
 		ids := h.studioAvailableModels(c.Request.Context(), g)
 		if g.ModelAllowlistEnabled() {
 			ids = g.ModelAllowlist.FilterForListing(ids)
@@ -61,7 +111,7 @@ func (h *GatewayHandler) ImageStudioModels(c *gin.Context, apiKeyService *servic
 				continue
 			}
 			seen[key] = true
-			out = append(out, modelItem{ID: id, GroupID: g.ID, GroupName: g.Name, Platform: string(g.Platform)})
+			out = append(out, modelItem{ID: id, GroupID: g.ID, GroupName: g.Name, Platform: string(g.Platform), UnitPrices: unitPrices})
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"object": "list", "data": out})

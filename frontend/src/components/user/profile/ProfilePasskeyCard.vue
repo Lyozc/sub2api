@@ -20,67 +20,71 @@
       </button>
     </div>
 
-    <div class="px-6 py-6">
-      <div v-if="!enabled" class="mb-5 text-sm text-gray-500 dark:text-gray-400">
+    <div class="px-6 py-4">
+      <div
+        v-if="!enabled"
+        class="rounded-xl border border-slate-200/70 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-500 dark:border-slate-700/60 dark:bg-slate-900/50 dark:text-slate-400"
+      >
         {{ t('profile.passkey.featureDisabled') }}
       </div>
-      <div v-if="enabled && !supported" class="mb-5 text-sm text-amber-600 dark:text-amber-400">
-        {{ t('profile.passkey.unsupported') }}
-      </div>
-      <div>
-        <form
-          v-if="enabled && supported && showAddForm"
-          class="mb-5 flex flex-col gap-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700"
-          @submit.prevent="addPasskey"
-        >
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label for="passkey-name" class="input-label">{{ t('profile.passkey.name') }}</label>
-              <input
-                id="passkey-name"
-                v-model="newName"
-                class="input"
-                maxlength="100"
-                :placeholder="t('profile.passkey.namePlaceholder')"
-                autofocus
-              />
-            </div>
-            <div>
-              <label for="passkey-add-password" class="input-label">{{
-                t('profile.currentPassword')
-              }}</label>
-              <input
-                id="passkey-add-password"
-                v-model="newPassword"
-                type="password"
-                autocomplete="current-password"
-                class="input"
-                :placeholder="t('profile.passkey.passwordPlaceholder')"
-              />
-            </div>
-          </div>
-          <div class="flex justify-end gap-2">
-            <button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelAdd">
-              {{ t('common.cancel') }}
-            </button>
-            <button type="submit" class="btn btn-primary" :disabled="busy || newPassword.length === 0">
-              {{ busy ? t('common.processing') : t('profile.passkey.continue') }}
-            </button>
-          </div>
-        </form>
-
-        <div v-if="loading" class="flex justify-center py-6">
-          <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-500"></div>
+      <template v-else>
+        <div v-if="!supported" class="mb-4 text-sm text-amber-600 dark:text-amber-400">
+          {{ t('profile.passkey.unsupported') }}
         </div>
+        <div>
+          <form
+            v-if="supported && showAddForm"
+            class="mb-5 flex flex-col gap-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700"
+            @submit.prevent="addPasskey"
+          >
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="passkey-name" class="input-label">{{ t('profile.passkey.name') }}</label>
+                <input
+                  id="passkey-name"
+                  v-model="newName"
+                  class="input"
+                  maxlength="100"
+                  :placeholder="t('profile.passkey.namePlaceholder')"
+                  autofocus
+                />
+              </div>
+              <div>
+                <label for="passkey-add-password" class="input-label">{{
+                  t('profile.currentPassword')
+                }}</label>
+                <input
+                  id="passkey-add-password"
+                  v-model="newPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  class="input"
+                  :placeholder="t('profile.passkey.passwordPlaceholder')"
+                />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelAdd">
+                {{ t('common.cancel') }}
+              </button>
+              <button type="submit" class="btn btn-primary" :disabled="busy || newPassword.length === 0">
+                {{ busy ? t('common.processing') : t('profile.passkey.continue') }}
+              </button>
+            </div>
+          </form>
 
-        <div
-          v-else-if="credentials.length === 0"
-          class="rounded-lg border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400"
-        >
-          {{ t('profile.passkey.empty') }}
-        </div>
+          <div v-if="loading" class="flex justify-center py-6">
+            <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-500"></div>
+          </div>
 
-        <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
+          <div
+            v-else-if="credentials.length === 0"
+            class="rounded-lg border border-dashed border-gray-200 px-4 py-6 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400"
+          >
+            {{ t('profile.passkey.empty') }}
+          </div>
+
+          <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
           <div
             v-for="credential in credentials"
             :key="credential.id"
@@ -127,6 +131,7 @@
           </div>
         </div>
       </div>
+      </template>
     </div>
 
     <!-- 删除确认：吊销凭据需验证当前密码，防止被窃会话静默移除 Passkey -->
@@ -179,6 +184,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { getLocale } from '@/i18n'
 import { passkeyAPI, type PasskeyCredentialSummary } from '@/api'
 import { Icon } from '@/components/icons'
 import { useAppStore } from '@/stores/app'
@@ -290,7 +296,7 @@ async function confirmDelete(): Promise<void> {
 }
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(getLocale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric'

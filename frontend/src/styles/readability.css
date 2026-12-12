@@ -1,0 +1,106 @@
+/*
+ * 可读性修正（只作用于用户端外框和登录注册页，不影响管理后台）。
+ *
+ * 用户端改版大量使用 text-slate-400 / text-gray-400、text-primary-500/600 这类浅色字，
+ * 浅色主题下压在白色卡片上对比度只有 2.4–3.7；深色主题下 gray-500 / dark-500 压在深色卡片上只有 3.0–3.8，
+ * 都低于 WCAG AA 要求的 4.5，小字基本看不清。这里统一提到 AA 以上。
+ *
+ * 规则跳过 :hover 和 .group:hover 内的元素，保留原有的悬停变色效果。
+ */
+
+/* ---------- 浅色主题 ---------- */
+html:not(.dark) .client-shell :is(.text-slate-300, .text-slate-400, .text-gray-300, .text-gray-400):not(:hover):not(.group:hover *) {
+  color: #64748b; /* slate-500 */
+}
+
+html:not(.dark) .client-shell :is(.text-slate-500, .text-gray-500):not(:hover):not(.group:hover *) {
+  color: #475569; /* slate-600 */
+}
+
+html:not(.dark) .client-shell :is(.text-primary-400, .text-primary-500, .text-primary-600):not(:hover):not(.group:hover *) {
+  color: rgb(var(--c-primary-700));
+}
+
+html:not(.dark) .client-shell :is(.text-cyan-500, .text-cyan-600):not(:hover):not(.group:hover *) {
+  color: #0e7490; /* cyan-700 */
+}
+
+html:not(.dark) .client-shell :is(.text-emerald-500, .text-emerald-600, .text-green-500, .text-green-600):not(:hover):not(.group:hover *) {
+  color: #047857; /* emerald-700 */
+}
+
+html:not(.dark) .client-shell :is(.text-amber-500, .text-amber-600):not(:hover):not(.group:hover *) {
+  color: #b45309; /* amber-700 */
+}
+
+html:not(.dark) .client-shell :is(.text-accent-500, .text-purple-500):not(:hover):not(.group:hover *) {
+  color: #7e22ce; /* accent-700 */
+}
+
+html:not(.dark) .client-shell :is(.text-sky-500, .text-sky-600):not(:hover):not(.group:hover *) {
+  color: #0369a1; /* sky-700 */
+}
+
+html:not(.dark) .client-shell :is(.text-rose-500, .text-rose-600):not(:hover):not(.group:hover *) {
+  color: #be123c; /* rose-700 */
+}
+
+html:not(.dark) .client-shell :is(.placeholder-slate-400, .placeholder-gray-400, .input)::placeholder {
+  color: #64748b;
+}
+
+/* 快捷键提示等浅色底小字 */
+html:not(.dark) .client-shell kbd {
+  color: rgb(var(--c-primary-800));
+}
+
+/* 小号标签上的半透明处理会让本就不大的字更淡，浅色下去掉 */
+html:not(.dark) .client-shell .opacity-80:not(:hover):not(.group:hover *) {
+  opacity: 1;
+}
+
+/* ---------- 深色主题 ---------- */
+.dark .client-shell :is(.dark\:text-gray-500, .dark\:text-slate-500, .dark\:text-dark-500, .dark\:text-gray-600, .dark\:text-dark-600):not(:hover):not(.group:hover *) {
+  color: #a1a1aa;
+}
+
+.dark .client-shell :is(.text-gray-500, .text-slate-500, .text-gray-400, .text-slate-400):not([class*='dark:text-']):not(:hover):not(.group:hover *) {
+  color: #a1a1aa;
+}
+
+/* ---------- 改版里大量使用但从未定义的「未选中标签」样式 ---------- */
+.tab-inactive {
+  color: #475569;
+}
+
+.tab-inactive:hover {
+  color: #0f172a;
+  background-color: rgb(241 245 249 / 0.9);
+}
+
+.dark .tab-inactive {
+  color: rgb(var(--c-dark-300));
+}
+
+.dark .tab-inactive:hover {
+  color: #ffffff;
+  background-color: rgb(255 255 255 / 0.05);
+}
+
+/* ---------- 键盘操作时给出清晰的焦点框（鼠标点击不显示；.btn 自带焦点环，不重复） ---------- */
+.client-shell :is(a, button, [role='button'], [role='tab'], [role='option'], summary):not(.btn):focus-visible {
+  outline: 2px solid rgb(var(--c-primary-500));
+  outline-offset: 2px;
+}
+
+/* ---------- 尊重系统「减少动态效果」设置 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .client-shell *,
+  .client-shell *::before,
+  .client-shell *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

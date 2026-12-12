@@ -2,27 +2,22 @@
   <WorkbenchLayout
     v-model:fullscreen="fullscreen"
     class="video-studio"
+    :class="{ 'is-hero-mode': isHeroEmpty }"
     :label="t('videoStudio.title')"
     v-model:rail-collapsed="railCollapsed"
     :rail-close-label="L.collapseRail"
   >
     <template #rail>
       <div class="rail-head">
-        <button class="icon-button rail-close" type="button" :aria-label="L.collapseRail" @click="railCollapsed = true"><Icon name="x" size="sm" /></button>
         <div class="results-title">
           <h2>{{ L.recent }}</h2>
           <span class="count-badge">{{ totalCount }}</span>
         </div>
-        <button
-          type="button"
-          class="icon-button"
-          :aria-label="t('videoStudio.newCreation')"
-          :title="t('videoStudio.newCreation')"
-          :disabled="!conversationsReady"
-          @click="startNew"
-        >
-          <Icon name="plus" size="sm" />
-        </button>
+        <div class="rail-head-actions">
+          <button class="icon-button rail-close" type="button" :aria-label="L.collapseRail" :title="L.collapseRail" @click="railCollapsed = true">
+            <Icon name="chevronLeft" size="sm" />
+          </button>
+        </div>
       </div>
       <div class="rail-tools">
         <div class="result-filters" role="group" :aria-label="t('videoStudio.filterResults')">
@@ -84,46 +79,46 @@
     </template>
 
     <template #header>
-      <div class="results-header">
-        <button
-          ref="railToggle"
-          type="button"
-          class="icon-button"
-          :aria-label="railCollapsed ? L.expandRail : L.collapseRail"
-          :title="railCollapsed ? L.expandRail : L.collapseRail"
-          :aria-pressed="!railCollapsed"
-          @click="railCollapsed = !railCollapsed"
-        >
-          <Icon name="menu" size="sm" />
-        </button>
-        <div class="header-text">
-          <h1>{{ t('videoStudio.myCreations') }}</h1>
-          <p>
-            {{ activeCount ? t('videoStudio.activeTasks', { n: activeCount }) : t('videoStudio.resultsCaption') }}
-          </p>
-        </div>
-        <div class="result-filters view-switch" role="group" :aria-label="L.viewMode">
+      <div v-if="!isHeroEmpty" class="results-header">
+        <h1 class="visually-hidden">{{ t('videoStudio.myCreations') }}</h1>
+        <span v-if="activeCount" class="active-tasks-pill" role="status">
+          <span class="active-tasks-dot" aria-hidden="true"></span>
+          {{ t('videoStudio.activeTasks', { n: activeCount }) }}
+        </span>
+        <div class="ml-auto flex shrink-0 items-center gap-2">
+          <div class="result-filters view-switch" role="group" :aria-label="L.viewMode">
+            <button
+              v-for="value in ['gallery', 'preview'] as const"
+              :key="value"
+              type="button"
+              :class="{ selected: viewMode === value }"
+              :aria-pressed="viewMode === value"
+              @click="viewMode = value"
+            >
+              {{ L[value] }}
+            </button>
+          </div>
           <button
-            v-for="value in ['gallery', 'preview'] as const"
-            :key="value"
+            v-if="completedTasks.length >= 2"
             type="button"
-            :class="{ selected: viewMode === value }"
-            :aria-pressed="viewMode === value"
-            @click="viewMode = value"
+            class="sequence-btn"
+            data-testid="video-sequence-preview"
+            @click="sequenceOpen = true"
           >
-            {{ L[value] }}
+            <Icon name="film" size="xs" aria-hidden="true" />
+            <span>{{ t('videoStudio.sequencePreview') }}</span>
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            :aria-label="fullscreen ? L.exitFullscreen : L.fullscreen"
+            :title="fullscreen ? L.exitFullscreen : L.fullscreen"
+            :aria-pressed="fullscreen"
+            @click="fullscreen = !fullscreen"
+          >
+            <Icon :name="fullscreen ? 'minimize' : 'maximize'" size="sm" />
           </button>
         </div>
-        <button
-          type="button"
-          class="icon-button"
-          :aria-label="fullscreen ? L.exitFullscreen : L.fullscreen"
-          :title="fullscreen ? L.exitFullscreen : L.fullscreen"
-          :aria-pressed="fullscreen"
-          @click="fullscreen = !fullscreen"
-        >
-          <Icon :name="fullscreen ? 'x' : 'arrowUp'" size="sm" />
-        </button>
       </div>
     </template>
 
@@ -148,21 +143,48 @@
         <span class="button-spinner"></span>
         <p>{{ t('videoStudio.loadingConversations') }}</p>
       </div>
-      <template v-else-if="visibleTasks.length">
+      <template v-else-if="canvasTasks.length">
         <div v-if="viewMode === 'gallery'" class="results-grid">
           <VideoGenerationCard
-            v-for="task in visibleTasks"
+            v-for="task in canvasTasks"
             :key="task.taskId"
             :task="task"
             :now="now"
+            :starred="isVideoTaskStarred(task)"
             @reuse="continueCreation"
+            @extend-frame="onExtendLastFrame"
+            @frame-to-image="onFrameToImage"
+            @frame-capture-error="onFrameCaptureError"
+            @switch-model-retry="onSwitchModelRetry"
+            @toggle-star="onToggleTaskStar"
+            @save-prompt="onSaveVideoPrompt"
+            @delete="onDeleteVideoTask"
           />
         </div>
         <div v-else-if="previewTask" class="preview-stage">
-          <VideoGenerationCard :key="previewTask.taskId" :task="previewTask" :now="now" @reuse="continueCreation" />
+          <VideoGenerationCard
+            :key="previewTask.taskId"
+            :task="previewTask"
+            :now="now"
+            :starred="isVideoTaskStarred(previewTask)"
+            @reuse="continueCreation"
+            @extend-frame="onExtendLastFrame"
+            @frame-to-image="onFrameToImage"
+            @frame-capture-error="onFrameCaptureError"
+            @switch-model-retry="onSwitchModelRetry"
+            @toggle-star="onToggleTaskStar"
+            @save-prompt="onSaveVideoPrompt"
+            @delete="onDeleteVideoTask"
+          />
         </div>
         <p v-else class="rail-empty">{{ L.nothingToPreview }}</p>
       </template>
+      <StudioPolloHeroHeader
+        v-else-if="isHeroEmpty"
+        icon="play"
+        :title="t('canvas.pollo.videoHeroTitle')"
+        :subtitle="t('canvas.pollo.videoHeroSubtitle')"
+      />
       <div v-else class="empty-results">
         <div class="empty-visual" aria-hidden="true">
           <div class="empty-frame back"></div>
@@ -175,17 +197,73 @@
         <p>
           {{ totalCount ? t('videoStudio.tryOtherFilter') : L.emptyHint }}
         </p>
-        <div v-if="!totalCount" class="inspirations">
-          <button v-for="idea in inspirations" :key="idea.key" type="button" @click="applyIdea(idea.key)">
-            <Icon :name="idea.icon" size="xs" aria-hidden="true" />{{ t(`videoStudio.ideas.${idea.key}.title`)
-            }}<Icon name="arrowUp" size="xs" aria-hidden="true" />
-          </button>
-        </div>
       </div>
     </div>
 
     <template #composer>
-      <form class="composer" @submit.prevent="send" @dragover.prevent @drop.prevent="onRefDrop" @paste="onPaste">
+      <section v-if="videoStoryboardQueue.length" class="storyboard-queue" data-testid="video-storyboard-queue" :aria-label="t('videoStudio.queueTitle', { n: videoStoryboardQueue.length })">
+        <header class="sbq-head">
+          <strong class="sbq-title">
+            <Icon name="film" size="xs" aria-hidden="true" />
+            <span>{{ t('videoStudio.queueTitle', { n: videoStoryboardQueue.length }) }}</span>
+          </strong>
+          <div class="sbq-head-actions">
+            <button
+              type="button"
+              class="sbq-btn primary"
+              data-testid="video-queue-submit-all"
+              :disabled="!includedQueueItems.length || !canSubmitQueue"
+              @click="submitStoryboardQueue"
+            >
+              <Icon name="play" size="xs" aria-hidden="true" />
+              <span>{{ t('videoStudio.queueSubmitAll', { n: includedQueueItems.length }) }}</span>
+            </button>
+            <button type="button" class="sbq-btn" @click="clearVideoStoryboardQueue">
+              {{ t('videoStudio.queueClear') }}
+            </button>
+          </div>
+        </header>
+        <ul class="sbq-list">
+          <li v-for="(item, idx) in videoStoryboardQueue" :key="item.id" class="sbq-item" :class="{ muted: !item.included }">
+            <input
+              type="checkbox"
+              :checked="item.included"
+              :aria-label="item.prompt"
+              @change="toggleVideoQueueItem(item.id)"
+            />
+            <span class="sbq-idx tabular-nums">{{ idx + 1 }}</span>
+            <input
+              type="text"
+              class="sbq-input"
+              :value="item.prompt"
+              :aria-label="`${t('videoStudio.queueLoadShot')} ${idx + 1}`"
+              @input="updateVideoQueueItem(item.id, ($event.target as HTMLInputElement).value)"
+            />
+            <button type="button" class="sbq-mini" @click="loadQueueShot(item.id)">
+              {{ t('videoStudio.queueLoadShot') }}
+            </button>
+            <button
+              type="button"
+              class="sbq-mini danger"
+              :aria-label="t('common.delete')"
+              :title="t('common.delete')"
+              @click="removeVideoQueueItem(item.id)"
+            >
+              <Icon name="x" size="xs" />
+            </button>
+          </li>
+        </ul>
+      </section>
+      <form class="composer pollo-omni-box" @submit.prevent="send" @dragover.prevent @drop.prevent="onRefDrop" @paste="onPaste">
+        <StudioSlashMenu
+          ref="slashMenu"
+          :model-value="prompt"
+          mode="video"
+          :can-polish="polishEnabled && canPolish"
+          :disabled="!conversationsReady"
+          @insert-prompt="onSlashPrompt"
+          @action="onSlashAction"
+        />
         <div v-if="mode === 'i2v'" class="ref-strip" :aria-busy="preparingFirstFrame">
           <template v-if="hasKlingReferenceControls()">
             <figure v-for="item in klingRefThumbs" :key="item.name" class="ref-thumb">
@@ -210,12 +288,20 @@
             <Icon name="inbox" size="xs" />{{ t('videoStudio.materials') }}
           </button>
           <span v-if="preparingFirstFrame" class="settings-note" role="status">{{ t('videoStudio.preparingFrame') }}</span>
-          <span v-else-if="referenceHint" class="settings-note setting-error" role="status">{{ referenceHint }}</span>
+          <button
+            v-else-if="!hasKlingReferenceControls() && !refImages.length"
+            type="button"
+            class="text-action ref-upload-hint"
+            @click="onPlus"
+          >
+            <Icon name="upload" size="xs" aria-hidden="true" />{{ L.upload }}
+          </button>
+          <span v-else-if="referenceHint" class="settings-note" role="status">{{ referenceHint }}</span>
         </div>
-        <div class="composer-main">
+        <div class="composer-main pollo-omni-top">
           <button
             type="button"
-            class="plus-button"
+            class="plus-button pollo-ref-slot"
             :aria-label="L.upload"
             :title="L.upload"
             :disabled="!conversationsReady || preparingFirstFrame"
@@ -244,10 +330,10 @@
               :disabled="!conversationsReady"
               :placeholder="t('videoStudio.promptPlaceholder')"
               @keydown="onComposerKeydown"
+              @input="autoGrowPrompt"
             ></textarea>
-            <div class="prompt-bottom">
-              <span>{{ t('videoStudio.shortcutHint') }}</span
-              ><span>{{ prompt.length }} / {{ capabilities.prompt_max }}</span>
+            <div v-if="prompt.length > 0" class="prompt-bottom">
+              <span>{{ prompt.length }} / {{ capabilities.prompt_max }}</span>
             </div>
           </div>
         </div>
@@ -257,7 +343,7 @@
             {{ t('videoStudio.clearContext') }}
           </button>
         </p>
-        <div class="composer-toolbar">
+        <div class="composer-toolbar pollo-omni-bar">
           <div class="creation-modes" role="group" :aria-label="L.mode">
             <button
               v-for="value in ['t2v', 'i2v'] as const"
@@ -273,7 +359,10 @@
             </button>
           </div>
 
+          <span class="pollo-sep" aria-hidden="true"></span>
+
           <WorkbenchPopover
+            ref="modelPopover"
             :label="t('imageStudio.model')"
             :width="340"
             :disabled="!modelsReady"
@@ -306,6 +395,21 @@
             </template>
           </WorkbenchPopover>
 
+          <template v-if="isKling && capabilities.sound">
+            <span class="pollo-sep" aria-hidden="true"></span>
+            <button
+              type="button"
+              class="pollo-inline-btn"
+              :class="{ 'is-active': klingSettings.sound === 'on' }"
+              :disabled="!audioAllowed"
+              :title="t('videoStudio.sound')"
+              @click="klingSettings.sound = klingSettings.sound === 'on' ? 'off' : 'on'"
+            >
+              <span aria-hidden="true">♪</span>
+              <span>{{ t(klingSettings.sound === 'on' ? 'videoStudio.soundOn' : 'videoStudio.soundOff') }}</span>
+            </button>
+          </template>
+
           <WorkbenchPopover
             v-if="mode === 'i2v' && hasKlingReferenceControls()"
             ref="refPopover"
@@ -320,11 +424,12 @@
             <VideoReferenceControls @pick="showPicker = true" />
           </WorkbenchPopover>
 
+          <span class="pollo-sep" aria-hidden="true"></span>
+
           <WorkbenchPopover :label="L.output" :width="380">
             <template #trigger>
-              <Icon name="slidersHorizontal" size="xs" aria-hidden="true" /><span class="chip-text">{{
-                outputSummary
-              }}</span>
+              <span class="chip-text">{{ outputSummary }}</span>
+              <Icon name="slidersHorizontal" size="xs" aria-hidden="true" />
             </template>
             <div class="settings-panel">
               <VideoParameterControls
@@ -357,7 +462,7 @@
 
           <WorkbenchPopover :label="L.advanced" :width="360">
             <template #trigger>
-              <Icon name="cog" size="xs" aria-hidden="true" /><span class="chip-text">{{ L.advanced }}</span>
+              <Icon name="cog" size="xs" aria-hidden="true" /><span class="chip-text advanced-label">{{ L.advanced }}</span>
             </template>
             <template v-if="isKling && hasAdvancedSettings"
               ><div v-if="capabilities.modes.length" class="setting-field">
@@ -442,67 +547,116 @@
                 <span>{{ t('canvasChat.polish') }}</span
                 ><span class="switch-track" :class="{ enabled: polishEnabled }"><i></i></span></button
               ><template v-if="polishEnabled"
-                ><label class="ai-field"
-                  >{{ t('canvasChat.polishKey')
-                  }}<select :value="aiKeyId ?? ''" @change="setAIKey(($event.target as HTMLSelectElement).value || null)">
-                    <option value="">{{ t('canvas.aiNoKeys') }}</option>
-                    <option v-for="option in keyOptions" :key="option.value" :value="option.value">
-                      {{ option.label }}
-                    </option>
-                  </select></label
-                ><label class="ai-field"
-                  >{{ t('canvasChat.polishModel')
-                  }}<select
-                    :value="aiModel"
-                    :disabled="!aiModels.length"
-                    @change="setAIModel(($event.target as HTMLSelectElement).value)"
+                ><div v-if="!aiKeys.length && !aiOptionsLoading" class="ai-field">
+                  <span>{{ t('canvas.aiNoKeys') }}</span>
+                  <button
+                    type="button"
+                    class="pollo-inline-btn is-active self-start"
+                    :disabled="creatingStudioKey"
+                    @click="createStudioDefaultKey"
                   >
-                    <option v-if="!aiModels.length" value="">
-                      {{ t('canvas.aiNoModels') }}
-                    </option>
-                    <option v-for="value in aiModels" :key="value" :value="value">
-                      {{ value }}
-                    </option>
-                  </select></label
-                ></template
-              >
+                    <Icon name="plus" size="xs" aria-hidden="true" />
+                    <span>{{ t(creatingStudioKey ? 'studioChat.quickCreatingKey' : 'studioChat.quickCreateKey') }}</span>
+                  </button>
+                </div>
+                <div v-else class="flex flex-wrap items-center gap-2 pt-1">
+                  <ChatDrawToolbarSelect
+                    testid="video-polish-key"
+                    :menu-min-width="180"
+                    :model-value="aiKeyId"
+                    :options="keyOptions"
+                    :label="t('canvasChat.polishKey')"
+                    :empty-text="t('canvas.aiNoKeys')"
+                    @change="setAIKey"
+                  />
+                  <ChatDrawToolbarSelect
+                    testid="video-polish-model"
+                    :menu-min-width="220"
+                    :model-value="aiModel"
+                    :options="aiModelOptions"
+                    :label="t('canvasChat.polishModel')"
+                    :disabled="!aiModels.length"
+                    :empty-text="t('canvas.aiNoModels')"
+                    @change="setAIModel"
+                  />
+                </div>
+              </template>
             </div>
           </WorkbenchPopover>
+
+          <ChatDrawToolbarSelect
+            testid="video-camera-motion"
+            :menu-min-width="160"
+            :model-value="cameraMotionId"
+            :options="cameraMotionOptions"
+            :label="t('videoStudio.cameraMotion')"
+            :disabled="!conversationsReady"
+            @change="setCameraMotion"
+          />
+
+          <StudioPromptPicker
+            testid="video-prompt-picker"
+            :disabled="!conversationsReady"
+            @pick="insertPromptFromPicker"
+          />
 
           <button
             v-if="polishEnabled"
             type="button"
-            class="ai-button"
+            class="pollo-inline-btn is-active"
             data-testid="video-polish"
             :disabled="!canPolish"
             :aria-busy="aiLoading"
+            :aria-label="t('canvasChat.polishDraft')"
+            :title="t('canvasChat.polishDraft')"
             @click="onAIPrompt"
           >
-            <span v-if="aiLoading" class="button-spinner"></span><Icon v-else name="sparkles" size="xs" />{{
+            <span v-if="aiLoading" class="button-spinner"></span><Icon v-else name="sparkles" size="xs" aria-hidden="true" /><span class="hidden sm:inline">{{
               t('canvasChat.polish')
-            }}
+            }}</span>
           </button>
 
           <div class="send-group">
-            <div class="cost-estimate" data-testid="video-cost-estimate" aria-live="polite">
-              <strong>{{ preparingFirstFrame ? t('videoStudio.preparingFrame') : estimatedCost }}</strong>
-              <small v-if="estimateBreakdown && !preparingFirstFrame" data-testid="video-cost-breakdown">{{ estimateBreakdown }}</small>
+            <div
+              class="cost-estimate tabular-nums"
+              :class="inlineEstimatedCost || preparingFirstFrame ? 'hidden sm:block' : 'visually-hidden'"
+              data-testid="video-cost-estimate"
+              aria-live="polite"
+              :title="estimateBreakdown || estimatedCost"
+            >
+              <strong>{{ preparingFirstFrame ? t('videoStudio.preparingFrame') : (inlineEstimatedCost || estimatedCost) }}</strong>
+              <small v-if="estimateBreakdown && !preparingFirstFrame" data-testid="video-cost-breakdown" class="visually-hidden">{{ estimateBreakdown }}</small>
             </div>
-            <button class="generate-button" data-testid="video-send" type="submit" :disabled="!canSend">
-              <span v-if="generating" class="button-spinner" aria-hidden="true"></span
-              ><Icon v-else name="sparkles" size="sm" aria-hidden="true" />{{
-                usesDreaminaVideo
-                  ? t(generating ? 'videoStudio.dreaminaFetchingQuote' : 'videoStudio.dreaminaGetQuote')
-                  : generating ? t('videoStudio.batchGenerating') : t('videoStudio.generateN', { n: quantity })
-              }}
+            <button
+              class="generate-button pollo-send-pill tabular-nums"
+              data-testid="video-send"
+              type="submit"
+              :disabled="!canSend"
+              :title="sendDisabledReason || (estimatedCost ? `${estimatedCost}${estimateBreakdown ? ` (${estimateBreakdown})` : ''}` : t('videoStudio.generateN', { n: quantity }))"
+              :aria-label="t('videoStudio.generateN', { n: quantity })"
+            >
+              <template v-if="usesDreaminaVideo">
+                <Icon name="sparkles" size="xs" aria-hidden="true" />
+                <span>{{ t('videoStudio.dreaminaGetQuote') }}</span>
+              </template>
+              <template v-else>
+                <Icon name="arrowUp" size="sm" aria-hidden="true" />
+                <span class="sm:hidden">{{ polloButtonCost }}</span>
+                <span class="hidden sm:inline">{{ `${t('videoStudio.generateBtn')}${quantity > 1 ? ` ×${quantity}` : ''}` }}</span>
+              </template>
             </button>
           </div>
         </div>
       </form>
     </template>
 
+    <template v-if="isHeroEmpty" #heroFooter>
+      <StudioPolloShowcase kind="video" @pick="applyShowcasePrompt" />
+    </template>
+
     <template #overlay>
       <CanvasImagePicker v-if="showPicker" :max-select="1" @close="showPicker = false" @import="onImportFromImage" />
+      <StudioVideoSequencePlayer :open="sequenceOpen" :tasks="completedTasks" @close="sequenceOpen = false" />
     </template>
   </WorkbenchLayout>
 </template>
@@ -513,14 +667,33 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import StudioLegacyHistory from './StudioLegacyHistory.vue'
+import StudioPolloHeroHeader from './StudioPolloHeroHeader.vue'
+import StudioPolloShowcase from './StudioPolloShowcase.vue'
+import StudioPromptPicker from './StudioPromptPicker.vue'
+import StudioSlashMenu, { type SlashActionName } from './StudioSlashMenu.vue'
+import ChatDrawToolbarSelect from './chatdraw/ChatDrawToolbarSelect.vue'
 import VideoGenerationCard from './VideoGenerationCard.vue'
 import VideoParameterControls from './VideoParameterControls.vue'
 import VideoReferenceControls from './VideoReferenceControls.vue'
+import StudioVideoSequencePlayer from './StudioVideoSequencePlayer.vue'
 import CanvasImagePicker from './CanvasImagePicker.vue'
 import WorkbenchLayout from './WorkbenchLayout.vue'
 import WorkbenchPopover from './WorkbenchPopover.vue'
-import type { ToolbarValue } from './chatdraw/format'
+import type { ToolbarOption, ToolbarValue } from './chatdraw/format'
+import { confirmStudio } from '@/composables/useStudioConfirm'
+import { shouldSendOnKeydown, studioPreferences } from '@/composables/useStudioPreferences'
+import { registerStudioTopbar } from '@/composables/useStudioTopbar'
 import { sessionOwnerKey } from '@/composables/studioSession'
+import { activeTab, clearRequestedStudioModel, quickSavePrompt, requestedStudioModel } from '@/composables/useInfiniteCanvas'
+import { addDraftRefs, draftText as imageDraft } from '@/composables/useChatDrawEngine'
+import { VIDEO_CAMERA_MOTIONS, applyCameraMotionToPrompt } from '@/composables/videoFrameCapture'
+import {
+  clearVideoStoryboardQueue,
+  removeVideoQueueItem,
+  toggleVideoQueueItem,
+  updateVideoQueueItem,
+  videoStoryboardQueue
+} from '@/composables/studioVideoQueue'
 import {
   KLING_VIDEO_RESOLUTIONS,
   videoDurationAllowed,
@@ -551,7 +724,8 @@ import {
   removeRefImage,
   submitBatch,
   tasks,
-  generating,
+  activeVideoTaskCount,
+  MAX_CONCURRENT_VIDEO_TASKS,
   preparingFirstFrame,
   hasKlingReferenceControls,
   activeKlingReferences,
@@ -559,20 +733,28 @@ import {
   selectedReferenceError,
   klingReferences,
   removeKlingReference,
+  clearKlingReferences,
   selectedVideoCapabilities,
+  formatVideoUsdAmount,
+  isVideoTaskStarred,
   loadHistory,
+  toggleVideoTaskStar,
+  deleteHistory,
+  archiveVideoTask,
   type VideoTask,
   type VideoModelOption
 } from '@/composables/useVideoStudioEngine'
 import {
   activeConversationId,
   activeConversation,
+  conversations,
   conversationsReady,
   conversationStorageError,
   conversationInitError,
   initVideoConversations,
   persistConversations,
   newVideoConversation,
+  selectVideoConversation,
   reuseVideoTask,
   importVideoHistory
 } from '@/composables/useVideoStudioConversations'
@@ -582,6 +764,9 @@ import {
   aiKeyId,
   aiModels,
   aiModel,
+  aiOptionsLoading,
+  createStudioDefaultKey,
+  creatingStudioKey,
   initAIOptions,
   onAIKeyChange,
   rememberAIModel
@@ -605,14 +790,37 @@ const visibleTasks = computed(() =>
     })
     .sort((a, b) => b.submittedAt - a.submittedAt || b.taskId - a.taskId)
 )
+// 主画布只展示当前会话的任务（点击「+ 新建创作」即可进入干净的新画布），左侧栏继续保留全部历史便于一键回跳。
+const canvasTasks = computed(() => {
+  const activeId = activeConversationId.value
+  const firstId = conversations.value[0]?.id
+  return visibleTasks.value.filter((task) =>
+    task.conversationId ? task.conversationId === activeId : !activeId || activeId === firstId
+  )
+})
 const activeCount = computed(
   () => tasks.value.filter((task) => !task.archived && ['pending', 'processing', 'awaiting_approval'].includes(task.status)).length
 )
 const totalCount = computed(() => tasks.value.filter((task) => !task.archived).length)
+const completedTasks = computed(() =>
+  tasks.value.filter((task) => !task.archived && task.status === 'done' && Boolean(task.videoUrl))
+)
+const sequenceOpen = ref(false)
+const cameraMotionId = ref('')
+const cameraMotionOptions = computed<ToolbarOption[]>(() =>
+  VIDEO_CAMERA_MOTIONS.map((item) => ({
+    value: item.id,
+    label: t(item.labelKey)
+  }))
+)
+function setCameraMotion(value: ToolbarValue) {
+  cameraMotionId.value = value === null ? '' : String(value)
+}
 const showPicker = ref(false)
 const aiLoading = ref(false)
 const polishEnabled = ref(false)
 const promptInput = ref<HTMLTextAreaElement>()
+const slashMenu = ref<InstanceType<typeof StudioSlashMenu> | null>(null)
 const now = ref(Date.now())
 const contextTaskId = ref<number | null>(null)
 const isKling = computed(() => /^kling/i.test(model.value))
@@ -732,7 +940,7 @@ const canSend = computed(
     (!usesDreaminaVideo.value || quantity.value === 1) &&
     cfgValid.value &&
     (mode.value !== 'i2v' || (hasKlingReferenceControls() ? !selectedReferenceError() : refImages.value.length > 0)) &&
-    !generating.value &&
+    activeVideoTaskCount.value + quantity.value <= MAX_CONCURRENT_VIDEO_TASKS &&
     !preparingFirstFrame.value &&
     !aiLoading.value &&
     !initError.value &&
@@ -743,11 +951,41 @@ const canSend = computed(
 const canPolish = computed(
   () =>
     conversationsReady.value &&
-    !generating.value &&
     !preparingFirstFrame.value &&
     !aiLoading.value &&
     !!prompt.value.trim()
 )
+const includedQueueItems = computed(() => videoStoryboardQueue.value.filter((item) => item.included && item.prompt.trim()))
+const canSubmitQueue = computed(
+  () =>
+    conversationsReady.value &&
+    modelsReady.value &&
+    durationValid.value &&
+    capabilities.value.resolutions.includes(selectedResolution.value) &&
+    validVideoQuantity(quantity.value) &&
+    (!usesDreaminaVideo.value || quantity.value === 1) &&
+    cfgValid.value &&
+    (mode.value !== 'i2v' || (hasKlingReferenceControls() ? !selectedReferenceError() : refImages.value.length > 0)) &&
+    activeVideoTaskCount.value < MAX_CONCURRENT_VIDEO_TASKS &&
+    !preparingFirstFrame.value &&
+    !aiLoading.value &&
+    !initError.value &&
+    !!selectedModel.value
+)
+const sendDisabledReason = computed(() => {
+  if (canSend.value) return ''
+  if (preparingFirstFrame.value || aiLoading.value) return t('canvas.sendBlockedBusy')
+  if (activeVideoTaskCount.value + quantity.value > MAX_CONCURRENT_VIDEO_TASKS) {
+    return t('videoStudio.concurrencyLimit', { max: MAX_CONCURRENT_VIDEO_TASKS })
+  }
+  if (!modelsReady.value || !selectedModel.value || initError.value) return t('canvas.sendBlockedNoModel')
+  if (mode.value === 'i2v' && (hasKlingReferenceControls() ? Boolean(selectedReferenceError()) : refImages.value.length === 0)) {
+    return referenceHint.value || t('canvas.sendBlockedNoFirstFrame')
+  }
+  if (!prompt.value.trim()) return t('canvas.sendBlockedNoPrompt')
+  if (prompt.value.trim().length > capabilities.value.prompt_max) return t('canvas.sendBlockedTooLong')
+  return ''
+})
 const audioAllowed = computed(() => videoAudioAllowed(capabilities.value, selectedResolution.value)
   && !(mode.value === 'i2v' && hasKlingReferenceControls() && (activeKlingReferences().keepOriginalSound || capabilities.value.references?.disable_generated_audio_with_video && activeKlingReferences().media.some(item=>item.name.startsWith('video_')))))
 const estimatedUnitPrice = computed(() => {
@@ -774,7 +1012,8 @@ const estimateBreakdown = computed(() => {
   })
 })
 
-const keyOptions = computed(() => aiKeys.value.map((key) => ({ value: key.id, label: key.name })))
+const keyOptions = computed<ToolbarOption[]>(() => aiKeys.value.map((key) => ({ value: key.id, label: key.name })))
+const aiModelOptions = computed<ToolbarOption[]>(() => aiModels.value.map((value) => ({ value, label: value })))
 function setAIKey(value: ToolbarValue) {
   aiKeyId.value = value === null ? null : Number(value)
   void onAIKeyChange()
@@ -826,6 +1065,26 @@ watch(
   { immediate: true }
 )
 watch(
+  [modelsReady, models, requestedStudioModel, activeTab],
+  ([ready]) => {
+    const req = requestedStudioModel.value
+    if (!ready || !req || activeTab.value !== 'video') return
+    const target = req.model.toLowerCase()
+    const matched =
+      req.groupId != null
+        ? models.value.find((o) => o.id.toLowerCase() === target && o.group_id === req.groupId)
+        : models.value.find((o) => o.id.toLowerCase() === target)
+    if (matched) {
+      selectedModel.value = modelKey(matched)
+      clearRequestedStudioModel()
+    } else if (req.groupId != null) {
+      appStore.showError(t('studioChat.requestedGroupNoKey'))
+      clearRequestedStudioModel()
+    }
+  },
+  { immediate: true }
+)
+watch(
   [capabilities, selectedResolution],
   () => {
     const caps = capabilities.value
@@ -871,11 +1130,6 @@ watch(
   },
   { deep: true }
 )
-const inspirations = [
-  { key: 'cinematic', icon: 'play' },
-  { key: 'product', icon: 'cube' },
-  { key: 'fantasy', icon: 'sparkles' }
-] as const
 
 watch(
   aspectOptions,
@@ -901,12 +1155,15 @@ watch(
 )
 function startNew() {
   newVideoConversation()
+  while (refImages.value.length) removeRefImage(0)
+  clearKlingReferences()
   contextTaskId.value = null
+  viewMode.value = 'gallery'
   if (compactViewport.matches) railCollapsed.value = true
   void nextTick(() => promptInput.value?.focus())
 }
 function setCreationMode(value: 't2v' | 'i2v') {
-  if (value === 't2v') while (refImages.value.length) removeRefImage(0)
+  // 保留已上传的首帧参考图，避免手滑切到文生视频再切回时丢失参考图（文生视频提交时会自动忽略参考图）。
   mode.value = value
 }
 function clearFirstFrame() {
@@ -915,7 +1172,20 @@ function clearFirstFrame() {
 }
 function send() {
   if (!canSend.value) return
-  const created = submitBatch(activeConversationId.value)
+  const preset = VIDEO_CAMERA_MOTIONS.find((item) => item.id === cameraMotionId.value && item.promptKey)
+  const motionText = preset ? t(preset.promptKey) : ''
+  const originalPrompt = prompt.value
+  let created: VideoTask[] = []
+  try {
+    if (motionText) {
+      prompt.value = applyCameraMotionToPrompt(originalPrompt, motionText, capabilities.value.prompt_max)
+    }
+    created = submitBatch(activeConversationId.value)
+  } finally {
+    if (motionText) {
+      prompt.value = originalPrompt
+    }
+  }
   if (created.length) {
     if (activeConversation.value && !activeConversation.value.title) activeConversation.value.title = created[0].prompt.slice(0, 48)
     contextTaskId.value = null
@@ -931,7 +1201,7 @@ const { locale } = useI18n()
 const localMessages = {
   zh: {
     workbench: '视频工作台',
-    recent: '最近创作',
+    recent: '创作记录',
     gallery: '画廊',
     preview: '预览',
     viewMode: '结果视图',
@@ -953,7 +1223,7 @@ const localMessages = {
   },
   en: {
     workbench: 'Video workbench',
-    recent: 'Recent creations',
+    recent: 'History',
     gallery: 'Gallery',
     preview: 'Preview',
     viewMode: 'Result view',
@@ -978,16 +1248,27 @@ const L = computed(() => (String(locale.value).toLowerCase().startsWith('zh') ? 
 const viewMode = ref<'gallery' | 'preview'>('gallery')
 const previewTaskId = ref<number | null>(null)
 const compactViewport = window.matchMedia('(max-width: 860px)')
-const railCollapsed = ref(compactViewport.matches)
-const railToggle = ref<HTMLButtonElement>()
+const railCollapsed = ref(compactViewport.matches || !studioPreferences.autoOpenHistory)
 function onCompactViewport(event: MediaQueryListEvent) { if (event.matches) railCollapsed.value = true }
 const fullscreen = ref(false)
+const isHeroEmpty = computed(
+  () =>
+    conversationsReady.value &&
+    !conversationInitError.value &&
+    !canvasTasks.value.length &&
+    !search.value.trim() &&
+    resultFilter.value === 'all'
+)
 const fileInput = ref<HTMLInputElement>()
+const modelPopover = ref<{ open: () => void; close: () => void }>()
 const refPopover = ref<{ open: () => void; close: () => void }>()
 const previewTask = computed(
-  () => visibleTasks.value.find((task) => task.taskId === previewTaskId.value) || visibleTasks.value[0]
+  () => canvasTasks.value.find((task) => task.taskId === previewTaskId.value) || canvasTasks.value[0]
 )
 function selectPreview(task: VideoTask) {
+  if (task.conversationId && task.conversationId !== activeConversationId.value) {
+    selectVideoConversation(task.conversationId)
+  }
   previewTaskId.value = task.taskId
   viewMode.value = 'preview'
 }
@@ -995,7 +1276,7 @@ function openRailPreview(task: VideoTask) {
   selectPreview(task)
   if (compactViewport.matches) {
     railCollapsed.value = true
-    void nextTick(() => railToggle.value?.focus())
+    void nextTick(() => document.querySelector<HTMLElement>('[data-testid="studio-topbar-history"]')?.focus())
   }
 }
 function onRailKeydown(event: KeyboardEvent) {
@@ -1023,9 +1304,26 @@ function chooseModel(value: string, close: (returnFocus?: boolean) => void) {
 const outputSummary = computed(() => {
   const res = selectedResolution.value
   const ratio = aspectOptions.value.find((option) => option.value === videoSize.value)?.label || ''
-  return [res ? (res === '4k' ? '4K' : res) : L.value.defaultRes, `${seconds.value}${t('videoStudio.secondsUnit')}`, ratio, `×${quantity.value}`]
+  return [ratio, `${seconds.value}${t('videoStudio.secondsUnit')}`, res ? (res === '4k' ? '4K' : res) : L.value.defaultRes, String(quantity.value)]
     .filter(Boolean)
-    .join(' · ')
+    .join(' / ')
+})
+const polloButtonCost = computed(() => {
+  if (!durationValid.value || !validVideoQuantity(quantity.value)) return `×${quantity.value}`
+  const price = estimatedUnitPrice.value
+  if (price == null) return `${t('videoStudio.generateBtn')}${quantity.value > 1 ? ` ×${quantity.value}` : ''}`
+  const total = price * seconds.value * quantity.value
+  return formatVideoUsdAmount(total)
+})
+const inlineEstimatedCost = computed(() => {
+  if (usesDreaminaVideo.value || !durationValid.value || !validVideoQuantity(quantity.value)) return ''
+  const price = estimatedUnitPrice.value
+  if (price == null) return ''
+  const formatted = formatVideoUsdAmount(price * seconds.value * quantity.value)
+  if (!formatted) return ''
+  return t(hasBillableVideoReference.value ? 'videoStudio.estimatedMinInline' : 'videoStudio.estimatedCostInline', {
+    cost: formatted
+  })
 })
 const klingRefThumbs = computed(() => {
   if (mode.value !== 'i2v' || !hasKlingReferenceControls()) return []
@@ -1046,8 +1344,35 @@ async function onPlus() {
   if (hasKlingReferenceControls()) refPopover.value?.open()
   else fileInput.value?.click()
 }
+function autoGrowPrompt() {
+  const el = promptInput.value
+  if (!el) return
+  el.style.height = 'auto'
+  const max = parseFloat(getComputedStyle(el).maxHeight) || 144
+  el.style.height = `${Math.min(el.scrollHeight, max)}px`
+  el.style.overflowY = el.scrollHeight > max + 1 ? 'auto' : 'hidden'
+}
+watch(prompt, () => { void nextTick(autoGrowPrompt) }, { flush: 'post' })
+
+function onSlashPrompt(text: string) {
+  prompt.value = text.slice(0, capabilities.value.prompt_max)
+  void nextTick(() => promptInput.value?.focus())
+}
+function onSlashAction(name: SlashActionName) {
+  if (name === 'clear') {
+    prompt.value = ''
+    void nextTick(() => promptInput.value?.focus())
+  } else if (name === 'library') {
+    prompt.value = ''
+    activeTab.value = 'prompts'
+  } else if (name === 'polish') {
+    prompt.value = ''
+    void onAIPrompt()
+  }
+}
 function onComposerKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+  if (slashMenu.value?.handleKeydown(event)) return
+  if (shouldSendOnKeydown(event)) {
     event.preventDefault()
     send()
   }
@@ -1058,9 +1383,110 @@ async function continueCreation(task: VideoTask) {
   contextTaskId.value = task.taskId
   void nextTick(() => promptInput.value?.focus())
 }
-function applyIdea(key: string) {
-  prompt.value = t(`videoStudio.ideas.${key}.prompt`)
-  promptInput.value?.focus()
+async function onSwitchModelRetry(task: VideoTask) {
+  await continueCreation(task)
+  appStore.showInfo(t('videoStudio.switchModelRetryNotice'))
+  await nextTick()
+  modelPopover.value?.open()
+}
+async function onExtendLastFrame(payload: { blob: Blob; task: VideoTask }) {
+  const file = new File([payload.blob], `tail-frame-${payload.task.taskId}.png`, {
+    type: payload.blob.type || 'image/png'
+  })
+  const ok = await addRefImages([file], true)
+  if (!ok) return
+  appStore.showSuccess(t('videoStudio.frameExtendedNotice'))
+  void nextTick(() => promptInput.value?.focus())
+}
+async function onFrameToImage(payload: { blob: Blob; task: VideoTask }) {
+  const added = await addDraftRefs([payload.blob])
+  if (!added) {
+    appStore.showError(t('videoStudio.frameCaptureFailed'))
+    return
+  }
+  const cleaned = payload.task.prompt?.trim()
+  if (cleaned && !imageDraft.value.trim()) {
+    imageDraft.value = cleaned.slice(0, 4000)
+  }
+  activeTab.value = 'chat'
+  appStore.showSuccess(t('videoStudio.frameToImageNotice'))
+}
+function onFrameCaptureError() {
+  appStore.showError(t('videoStudio.frameCaptureFailed'))
+}
+async function onToggleTaskStar(task: VideoTask) {
+  await toggleVideoTaskStar(task)
+}
+async function onSaveVideoPrompt(text: string) {
+  await quickSavePrompt(text, t('canvas.kindVideo'))
+}
+async function onDeleteVideoTask(task: VideoTask) {
+  if (!(await confirmStudio({ message: t('videoStudio.deleteConfirm'), danger: true }))) return
+  if (task.historyId != null) {
+    await deleteHistory(task.historyId)
+  } else {
+    archiveVideoTask(task)
+  }
+  appStore.showSuccess(t('videoStudio.deleted'))
+}
+function loadQueueShot(id: string) {
+  const item = videoStoryboardQueue.value.find((entry) => entry.id === id)
+  if (!item) return
+  prompt.value = item.prompt.slice(0, capabilities.value.prompt_max)
+  removeVideoQueueItem(id)
+  void nextTick(() => promptInput.value?.focus())
+}
+function submitStoryboardQueue() {
+  const batch = includedQueueItems.value
+  if (!batch.length || !canSubmitQueue.value) {
+    appStore.showError(t('videoStudio.queueBlocked'))
+    return
+  }
+  if (activeVideoTaskCount.value + batch.length > MAX_CONCURRENT_VIDEO_TASKS) {
+    appStore.showError(t('videoStudio.concurrencyLimit', { max: MAX_CONCURRENT_VIDEO_TASKS }))
+    return
+  }
+  const preset = VIDEO_CAMERA_MOTIONS.find((item) => item.id === cameraMotionId.value && item.promptKey)
+  const motionText = preset ? t(preset.promptKey) : ''
+  const originalPrompt = prompt.value
+  let submitted = 0
+  const submittedIds = new Set<string>()
+  try {
+    for (const item of batch) {
+      const text = motionText
+        ? applyCameraMotionToPrompt(item.prompt, motionText, capabilities.value.prompt_max)
+        : item.prompt.slice(0, capabilities.value.prompt_max)
+      prompt.value = text
+      // 分镜队列严格按「每分镜 1 条任务」提交，避免被下方数量设置翻倍计费
+      const created = submitBatch(activeConversationId.value, 1)
+      if (!created.length) {
+        break
+      }
+      submitted += created.length
+      submittedIds.add(item.id)
+      previewTaskId.value = created[0].taskId
+    }
+  } finally {
+    prompt.value = originalPrompt
+  }
+  if (submitted > 0) {
+    for (const id of submittedIds) removeVideoQueueItem(id)
+    resultFilter.value = 'all'
+    search.value = ''
+    appStore.showSuccess(t('videoStudio.queueSubmitted', { n: submitted }))
+    void nextTick(() => resultList.value?.scrollTo({ top: 0, behavior: 'smooth' }))
+  }
+}
+async function applyShowcasePrompt(text: string) {
+  if (prompt.value.trim() && prompt.value !== text && !(await confirmStudio({ message: t('canvas.replaceDraftConfirm', { destination: t('canvas.tabVideo') }) }))) return
+  prompt.value = text
+  void nextTick(() => promptInput.value?.focus())
+}
+async function insertPromptFromPicker(text: string) {
+  if (prompt.value.trim() && prompt.value !== text && !(await confirmStudio({ message: t('canvas.replaceDraftConfirm', { destination: t('canvas.tabVideo') }) }))) return
+  prompt.value = text.slice(0, capabilities.value.prompt_max)
+  appStore.showSuccess(t('canvas.promptInserted'))
+  void nextTick(() => promptInput.value?.focus())
 }
 function addFirstFrame(files: File[]) {
   if (!files.some((file) => file.type.startsWith('image/'))) return
@@ -1157,7 +1583,15 @@ function syncTicker() {
   if (!active && tickTimer !== undefined) { window.clearInterval(tickTimer); tickTimer = undefined }
 }
 watch(() => tasks.value.map(task => `${task.status}:${task.archived}`).join(','), syncTicker)
+let unregisterTopbar: (() => void) | undefined
 onMounted(() => {
+  unregisterTopbar = registerStudioTopbar('video', {
+    historyOpen: () => !railCollapsed.value,
+    historyCount: () => totalCount.value,
+    toggleHistory: () => { railCollapsed.value = !railCollapsed.value },
+    newCreation: startNew,
+    newDisabled: () => !conversationsReady.value
+  })
   window.addEventListener('studio-session-ended', onSessionEnded)
   compactViewport.addEventListener('change', onCompactViewport)
   if (!modelsReady.value) retryInit()
@@ -1166,6 +1600,7 @@ onMounted(() => {
   syncTicker()
 })
 onUnmounted(() => {
+  unregisterTopbar?.()
   invalidatePolish()
   window.removeEventListener('studio-session-ended', onSessionEnded)
   compactViewport.removeEventListener('change', onCompactViewport)
@@ -1228,17 +1663,25 @@ select {
 button {
   cursor: pointer;
 }
-button:disabled {
+button:disabled:not(.pollo-send-pill) {
   opacity: 0.4;
   cursor: not-allowed;
 }
 button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--vs-focus);
-  outline-offset: 3px;
+  outline-offset: 2px;
+}
+.setting-input:focus-visible,
+.ai-field select:focus-visible {
+  outline: none;
+  border-color: var(--vs-accent-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vs-focus) 26%, transparent);
+}
+.prompt-box textarea:focus-visible,
+.result-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 input,
 textarea,
@@ -1263,28 +1706,154 @@ h1 {
   color: var(--vs-secondary);
   background: var(--vs-panel);
 }
+.sequence-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--vs-accent-border);
+  border-radius: 999px;
+  background: var(--vs-accent-soft);
+  color: var(--vs-accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sequence-btn:hover {
+  border-color: var(--vs-accent);
+}
+.storyboard-queue {
+  width: 100%;
+  max-width: 896px;
+  margin: 0 auto 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--vs-accent-border);
+  border-radius: 16px;
+  background: var(--vs-panel);
+  box-shadow: var(--st-shadow-sm, 0 4px 16px rgba(0, 0, 0, 0.1));
+}
+.sbq-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sbq-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--vs-accent-text);
+}
+.sbq-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sbq-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--vs-border);
+  background: var(--vs-surface);
+  color: var(--vs-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.sbq-btn.primary {
+  border-color: var(--vs-accent-border);
+  background: var(--vs-accent-soft);
+  color: var(--vs-accent-text);
+}
+.sbq-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 156px;
+  overflow-y: auto;
+}
+.sbq-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sbq-item.muted {
+  opacity: 0.5;
+}
+.sbq-idx {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--vs-surface);
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--vs-muted);
+}
+.sbq-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--vs-border);
+  border-radius: 8px;
+  background: var(--vs-surface);
+  color: var(--vs-text);
+  font-size: 12px;
+}
+.sbq-mini {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--vs-border);
+  background: var(--vs-panel);
+  color: var(--vs-secondary);
+  font-size: 11px;
+  font-weight: 550;
+}
+.sbq-mini.danger:hover {
+  color: var(--vs-danger);
+  border-color: var(--vs-danger);
+}
 select option {
   background: var(--vs-panel);
   color: var(--vs-text);
 }
 .creation-modes {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
+  height: 30px;
   padding: 2px;
   border: 1px solid var(--vs-border);
-  border-radius: 11px;
-  background: var(--vs-surface);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vs-text) 5%, transparent);
 }
 .creation-modes button {
-  display: flex;
-  flex: 1;
+  display: inline-flex;
   min-width: 0;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 26px;
+  gap: 4px;
+  height: 24px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: 999px;
   font-size: 12px;
   color: var(--vs-secondary);
   white-space: nowrap;
@@ -1293,10 +1862,10 @@ select option {
   flex-shrink: 0;
 }
 .creation-modes .selected {
-  background: var(--vs-panel);
+  background: var(--st-pill-gradient, var(--vs-panel));
   color: var(--vs-text);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  box-shadow: inset 0 0 0 1px var(--vs-accent-border);
 }
 .visually-hidden {
   position: absolute;
@@ -1310,7 +1879,19 @@ select option {
   border: 0;
 }
 /* ---- Rail ---- */
-.rail-close { display: none; }
+.rail-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rail-close {
+  display: none;
+}
+@media (min-width: 861px) {
+  .video-studio:not(.rail-collapsed) .rail-open-pill {
+    display: none;
+  }
+}
 .rail-head {
   display: flex;
   align-items: center;
@@ -1420,15 +2001,6 @@ select option {
 .composer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--vs-border);
-  border-radius: 16px;
-  background: var(--vs-panel);
-  box-shadow: var(--st-shadow, 0 16px 36px -24px rgba(16, 24, 40, 0.45));
-}
-.composer:focus-within {
-  border-color: var(--vs-accent-border);
 }
 .ref-strip {
   display: flex;
@@ -1473,22 +2045,7 @@ select option {
 .composer-main {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-}
-.plus-button {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border: 1px dashed var(--vs-border-strong);
-  border-radius: 11px;
-  background: var(--vs-surface);
-  color: var(--vs-secondary);
-}
-.plus-button:hover:enabled {
-  border-color: var(--vs-accent-border);
-  color: var(--vs-accent-text);
+  gap: 12px;
 }
 .prompt-box {
   flex: 1;
@@ -1498,12 +2055,13 @@ select option {
   display: block;
   width: 100%;
   min-height: 52px;
-  max-height: 28vh;
-  resize: vertical;
+  max-height: 144px;
+  resize: none;
+  overflow-y: hidden;
   background: transparent;
-  padding: 6px 2px;
-  font-size: 13.5px;
-  line-height: 1.7;
+  padding: 2px 4px;
+  font-size: 14.5px;
+  line-height: 1.55;
   outline: none;
   border: 0;
 }
@@ -1563,14 +2121,11 @@ textarea::placeholder {
 }
 .prompt-bottom {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 6px 12px 10px;
+  padding: 2px 4px 0;
   color: var(--vs-muted);
   font-size: 10.5px;
-}
-.prompt-bottom span:last-child {
-  white-space: nowrap;
 }
 .ai-button {
   display: inline-flex;
@@ -1735,29 +2290,38 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 .generate-button {
-  display: flex;
   flex-shrink: 0;
-  white-space: nowrap;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 12px;
-  background: var(--vs-accent);
-  color: var(--vs-on-accent);
-  border-radius: 11px;
-  font-size: 13.5px;
-  font-weight: 650;
-  box-shadow: 0 10px 24px -18px var(--vs-accent);
-}
-.generate-button:hover:enabled {
-  background: var(--vs-accent-hover);
 }
 .results-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
+  gap: 10px;
+  min-height: 42px;
+  padding: 6px 20px;
+}
+.active-tasks-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--vs-accent-border);
+  border-radius: 999px;
+  background: var(--vs-accent-soft);
+  color: var(--vs-accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.active-tasks-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vs-accent);
+}
+.ref-upload-hint {
+  color: var(--vs-muted);
+}
+.ref-upload-hint:hover {
+  color: var(--vs-accent-text);
 }
 .results-title {
   display: flex;
@@ -1872,15 +2436,18 @@ textarea::placeholder {
   position: absolute;
   width: 132px;
   height: 84px;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid var(--vs-border);
   background: var(--vs-panel);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 .empty-frame.back {
   transform: rotate(-10deg);
   left: 15px;
   top: 14px;
-  background: var(--vs-surface);
+  background: var(--st-pill-gradient, var(--vs-surface));
+  border-color: var(--vs-accent-border);
 }
 .empty-frame.front {
   display: grid;
@@ -1888,13 +2455,14 @@ textarea::placeholder {
   transform: rotate(7deg);
   left: 31px;
   top: 32px;
-  color: var(--vs-muted);
-  box-shadow: 0 12px 25px #00000008;
+  color: var(--vs-accent-text);
+  box-shadow: var(--st-shadow);
 }
 .empty-frame.front > svg {
   padding: 10px;
   box-sizing: content-box;
-  border: 1px solid var(--vs-border);
+  border: 1px solid var(--vs-accent-border);
+  background: var(--vs-accent-soft);
   border-radius: 50%;
 }
 .empty-spark {
@@ -1903,12 +2471,13 @@ textarea::placeholder {
   top: 9px;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border: 1px solid var(--vs-accent-border);
-  border-radius: 9px;
-  background: var(--vs-accent-soft);
-  color: var(--vs-accent-text);
+  border-radius: 11px;
+  background: var(--st-cta-gradient, var(--vs-accent-soft));
+  color: #fff;
+  box-shadow: var(--st-cta-shadow, none);
   transform: rotate(10deg);
 }
 .empty-results h3 {
@@ -1935,18 +2504,22 @@ textarea::placeholder {
   align-items: center;
   gap: 7px;
   min-height: 34px;
-  padding: 0 12px;
+  padding: 0 14px;
   border: 1px solid var(--vs-border);
   background: var(--vs-panel);
-  border-radius: 10px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 550;
   color: var(--vs-secondary);
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
 }
 .inspirations button:hover:enabled {
   border-color: var(--vs-accent-border);
-  background: var(--vs-accent-soft);
-  color: var(--vs-accent-text);
+  background: var(--st-pill-gradient, var(--vs-accent-soft));
+  color: var(--vs-text);
+  transform: translateY(-1px);
 }
 .inspirations button > svg:last-child {
   width: 11px;
@@ -2061,33 +2634,20 @@ textarea::placeholder {
     display: none;
   }
 }
+@media (max-width: 1560px) {
+  .advanced-label {
+    display: none;
+  }
+}
 @media (max-width: 520px) {
-  .composer {
-    padding: 8px;
-  }
   .composer-toolbar {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .creation-modes, .send-group { grid-column: 1 / -1; }
-  .composer-toolbar :deep(.wb-popover), .composer-toolbar :deep(.wb-chip) { width: 100%; }
-  .send-group {
-    width: 100%;
-    margin-left: 0;
-    justify-content: space-between;
-  }
-  .cost-estimate {
-    text-align: left;
+    gap: 5px;
   }
   .creation-modes button {
-    padding: 0 6px;
+    padding: 0 7px;
   }
-  .plus-button {
-    width: 34px;
-    height: 34px;
-  }
-  .prompt-bottom span:first-child {
-    display: none;
+  .prompt-box textarea {
+    font-size: 16px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

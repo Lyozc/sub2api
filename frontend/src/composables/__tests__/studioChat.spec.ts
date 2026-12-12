@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { reactive } from 'vue'
 import { readStudioChatResponse } from '../studioChatStream'
+import { getStudioChatRole } from '../studioChatRoles'
 import { loadStudioChatHistory, saveStudioChatConversation, StudioChatConflictError, type StudioChatConversation } from '../studioChatStorage'
 
 vi.mock('@/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }))
@@ -159,6 +160,85 @@ describe('chat history persistence', () => {
 })
 
 describe('studio chat workflow', () => {
+  it('saves a role and its editable draft together and sends one system message on each turn', async () => {
+    const engine = await import('../useStudioChat')
+    await engine.initStudioChat()
+    const role = getStudioChatRole('storyboard')!
+    const selected = engine.setChatRole(role.id, 'Editable example')
+    const reload = engine.reloadChatHistory()
+    expect(await selected).toBe(true)
+    await reload
+    expect(engine.activeChat.value).toMatchObject({ roleId: role.id, draft: 'Editable example', messages: [] })
+    expect(fetch).not.toHaveBeenCalled()
+
+    engine.activeChat.value!.draft = 'Edited by the creator'
+    await engine.sendChat()
+    engine.activeChat.value!.draft = 'Make the second shot wider'
+    await engine.sendChat()
+    await engine.sendChat(true)
+    const requestMessages = vi.mocked(fetch).mock.calls.map(([, options]) => JSON.parse(options!.body as string).messages)
+    const system = { role: 'system', content: role.systemKey }
+    expect(requestMessages[0]).toEqual([system, { role: 'user', content: 'Edited by the creator' }])
+    expect(requestMessages[1]).toEqual([system, { role: 'user', content: 'Edited by the creator' }, { role: 'assistant', content: 'Reply' }, { role: 'user', content: 'Make the second shot wider' }])
+    expect(requestMessages[2]).toEqual(requestMessages[1])
+
+    await engine.setChatRole('photographer')
+    engine.activeChat.value!.draft = 'Light the product'
+    await engine.sendChat()
+    await engine.reloadChatHistory()
+    const replies = engine.activeChat.value!.messages.filter(m => m.role === 'assistant')
+    expect(replies.map(m => m.roleId)).toEqual(['storyboard', 'storyboard', 'photographer'])
+    expect(engine.activeChat.value!.messages).toHaveLength(6)
+    expect(await engine.setChatRole(null)).toBe(true)
+    await engine.sendChat(true)
+    expect(JSON.parse(vi.mocked(fetch).mock.calls.at(-1)![1]!.body as string).messages[0].role).toBe('user')
+  })
+
+  it('keeps a new conversation separate when a role-only conversation is still being saved', async () => {
+    const engine = await import('../useStudioChat')
+    await engine.initStudioChat()
+    const first = engine.chatActiveId.value
+    const saving = engine.setChatRole('scriptwriter')
+    engine.newChat()
+    expect(engine.chatActiveId.value).not.toBe(first)
+    expect(engine.activeChat.value?.roleId).toBeUndefined()
+    await saving
+    engine.selectChat(first)
+    expect(engine.activeChat.value?.roleId).toBe('scriptwriter')
+  })
+
+  it('isolates role favorites by account and does not change the current conversation', async () => {
+    const engine = await import('../useStudioChat')
+    await engine.initStudioChat()
+    expect(engine.toggleSavedChatRole('photographer')).toBe(true)
+    expect(engine.savedChatRoleIds.value).toEqual(['photographer'])
+    expect(engine.activeChat.value?.roleId).toBeUndefined()
+    localStorage.setItem('auth_user', JSON.stringify({ id: 2 }))
+    expect(engine.toggleSavedChatRole('scriptwriter')).toBe(false)
+    window.dispatchEvent(new Event('studio-session-ended'))
+    expect(engine.savedChatRoleIds.value).toEqual([])
+    await engine.initStudioChat()
+    expect(engine.savedChatRoleIds.value).toEqual([])
+    engine.toggleSavedChatRole('scriptwriter')
+    localStorage.setItem('auth_user', JSON.stringify({ id: 1 }))
+    await engine.initStudioChat()
+    expect(engine.savedChatRoleIds.value).toEqual(['photographer'])
+    expect(engine.toggleSavedChatRole('photographer')).toBe(true)
+    await engine.initStudioChat()
+    expect(engine.savedChatRoleIds.value).toEqual([])
+  })
+
+  it('includes the system instruction when checking the gateway message limit', async () => {
+    const engine = await import('../useStudioChat')
+    await engine.initStudioChat()
+    await engine.setChatRole('storyboard')
+    engine.activeChat.value!.messages = Array.from({ length: 199 }, (_, id) => ({ id: String(id), role: 'user', content: 'x', status: 'done' }))
+    engine.activeChat.value!.draft = 'More'
+    await engine.sendChat()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(engine.chatOptionsError.value).toBe('studioChat.contextTooLong')
+  })
+
   it('sends continuous context and only key IDs, and saves messages without key material', async () => {
     const engine = await import('../useStudioChat'); await engine.initStudioChat()
     engine.activeChat.value!.draft = 'Hello'; await engine.sendChat()
@@ -430,5 +510,82 @@ describe('studio chat workflow', () => {
     expect(engine.activeChat.value!.messages[1]).toMatchObject({ content: 'Regenerated reply', status: 'done' })
     const secondBody = JSON.parse(vi.mocked(fetch).mock.calls[1][1]!.body as string)
     expect(secondBody.reasoning_effort).toBe('off')
+  })
+
+  it('clamps oversized historical assistant replies in gateway context instead of bricking the chat', async () => {
+    const engine = await import('../useStudioChat'); await engine.initStudioChat()
+    engine.activeChat.value!.messages = [
+      { id: 'u1', role: 'user', content: 'Write a book', status: 'done' },
+      { id: 'a1', role: 'assistant', content: 'A'.repeat(45000), status: 'done' }
+    ]
+    engine.activeChat.value!.draft = 'Continue chapter 2'
+    await engine.sendChat()
+    expect(fetch).toHaveBeenCalledOnce()
+    const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)
+    expect(body.messages[1].content.length).toBeLessThanOrEqual(32000)
+    // Original saved reply stays intact locally
+    expect(engine.activeChat.value!.messages[1].content.length).toBe(45000)
+  })
+
+  it('cancels an active model comparison via stopChatCompare and supports deleting messages & compact continuation', async () => {
+    const engine = await import('../useStudioChat'); await engine.initStudioChat()
+    h.models.mockResolvedValue(['chat-model', 'other-model'])
+    await engine.refreshChatOptions()
+    engine.activeChat.value!.messages = [
+      { id: 'u1', role: 'user', content: 'Design a logo', status: 'done' },
+      { id: 'a1', role: 'assistant', model: 'chat-model', content: 'Concept 1', status: 'done' }
+    ]
+    vi.mocked(fetch).mockImplementationOnce((_u, init) => new Promise((_res, rej) => {
+      init?.signal?.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')))
+    }))
+    const comparing = engine.compareChatReplyWithModel('a1', 'other-model')
+    await vi.waitFor(() => expect(engine.chatComparingMessageIds.value.has('a1')).toBe(true))
+    const altId = engine.activeChat.value!.messages[1].alternatives?.[0]?.id
+    engine.stopChatCompare('a1', altId)
+    await comparing
+    expect(engine.chatComparingMessageIds.value.has('a1')).toBe(false)
+    expect(engine.activeChat.value!.messages[1].alternatives?.[0]?.status).toBe('stopped')
+
+    const nextChat = await engine.continueChatWithSummary()
+    expect(nextChat).not.toBeNull()
+    expect(nextChat?.draft).toContain('Design a logo')
+    expect(engine.chatActiveId.value).toBe(nextChat?.id)
+
+    engine.selectChat(engine.chatConversations.value[0].id)
+    expect(await engine.deleteChatMessage('a1')).toBe(true)
+    expect(engine.activeChat.value!.messages.map(m => m.id)).toEqual(['u1'])
+  })
+
+  it('does not truncate history when editAndResendChatMessage is called without a valid key or model', async () => {
+    const engine = await import('../useStudioChat'); await engine.initStudioChat()
+    engine.activeChat.value!.messages = [
+      { id: 'u1', role: 'user', content: 'Original question', status: 'done' },
+      { id: 'a1', role: 'assistant', content: 'Important answer', status: 'done' }
+    ]
+    engine.chatModel.value = ''
+    expect(await engine.editAndResendChatMessage('u1', 'Edited question')).toBe(false)
+    expect(engine.activeChat.value!.messages.map(m => m.id)).toEqual(['u1', 'a1'])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('selects the key matching requestedStudioModel.groupId and refuses to bill a wrong group', async () => {
+    const canvas = await import('../useInfiniteCanvas')
+    const engine = await import('../useStudioChat')
+    canvas.activeTab.value = 'conversation'
+    h.keys.mockResolvedValue([
+      { id: 1, name: 'Expensive Key', key: 'sk-expensive', group_id: 10 },
+      { id: 2, name: 'Cheap Key', key: 'sk-cheap', group_id: 20 }
+    ])
+    h.models.mockImplementation(async (keyVal: string) => (keyVal === 'sk-cheap' ? ['target-model', 'other'] : ['target-model']))
+    canvas.requestStudioModel('target-model', 20)
+    await engine.initStudioChat()
+    expect(engine.chatKeyId.value).toBe(2)
+    expect(engine.chatModel.value).toBe('target-model')
+
+    // Requesting a group with no matching key must NOT silently switch model on the wrong group
+    canvas.requestStudioModel('other', 999)
+    await engine.refreshChatOptions()
+    expect(engine.chatOptionsError.value).toBe('studioChat.requestedGroupNoKey')
+    expect(engine.chatModel.value).toBe('target-model')
   })
 })

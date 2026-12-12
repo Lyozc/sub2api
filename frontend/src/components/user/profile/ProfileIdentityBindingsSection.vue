@@ -23,7 +23,7 @@
       </div>
 
       <div
-        v-for="item in providerItems"
+        v-for="item in activeProviderItems"
         :key="item.provider"
         :class="rowClass"
       >
@@ -189,6 +189,26 @@
               }}
             </button>
           </div>
+        </div>
+      </div>
+
+      <!-- Compact pill strip for disabled & unbound OAuth providers -->
+      <div
+        v-if="inactiveProviderItems.length > 0"
+        :class="props.embedded ? 'flex flex-wrap items-center gap-2 pt-1' : 'flex flex-wrap items-center gap-2 px-6 py-4'"
+      >
+        <div
+          v-for="item in inactiveProviderItems"
+          :key="item.provider"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 text-xs dark:border-slate-700/60 dark:bg-slate-900/40"
+        >
+          <span class="font-medium text-slate-600 dark:text-slate-300">{{ item.label }}</span>
+          <span
+            :data-testid="`profile-binding-${item.provider}-status`"
+            class="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+          >
+            {{ t('profile.authBindings.status.notBound') }}
+          </span>
         </div>
       </div>
     </div>
@@ -431,6 +451,7 @@ const providerItems = computed(() => [
   {
     provider: 'email' as const,
     label: t('profile.authBindings.providers.email'),
+    enabled: true,
     bound: getBindingStatus('email'),
     canBind: false,
     canUnbind: false,
@@ -439,6 +460,7 @@ const providerItems = computed(() => [
   {
     provider: 'linuxdo' as const,
     label: t('profile.authBindings.providers.linuxdo'),
+    enabled: isProviderEnabledForBinding('linuxdo'),
     bound: getBindingStatus('linuxdo'),
     canBind:
       !getBindingStatus('linuxdo') &&
@@ -450,6 +472,7 @@ const providerItems = computed(() => [
   {
     provider: 'dingtalk' as const,
     label: t('profile.authBindings.providers.dingtalk'),
+    enabled: isProviderEnabledForBinding('dingtalk'),
     bound: getBindingStatus('dingtalk'),
     canBind:
       !getBindingStatus('dingtalk') &&
@@ -461,6 +484,7 @@ const providerItems = computed(() => [
   {
     provider: 'oidc' as const,
     label: t('profile.authBindings.providers.oidc', { providerName: props.oidcProviderName }),
+    enabled: isProviderEnabledForBinding('oidc'),
     bound: getBindingStatus('oidc'),
     canBind:
       !getBindingStatus('oidc') &&
@@ -472,6 +496,7 @@ const providerItems = computed(() => [
   {
     provider: 'wechat' as const,
     label: t('profile.authBindings.providers.wechat'),
+    enabled: isProviderEnabledForBinding('wechat'),
     bound: getBindingStatus('wechat'),
     canBind:
       !getBindingStatus('wechat') &&
@@ -481,6 +506,18 @@ const providerItems = computed(() => [
     details: getBindingDetails('wechat'),
   },
 ])
+
+const activeProviderItems = computed(() =>
+  providerItems.value.filter(
+    (item) => item.provider === 'email' || item.bound || item.enabled || hasBindingDetails(item.provider, item.details)
+  )
+)
+
+const inactiveProviderItems = computed(() =>
+  providerItems.value.filter(
+    (item) => item.provider !== 'email' && !item.bound && !item.enabled && !hasBindingDetails(item.provider, item.details)
+  )
+)
 
 function providerInitial(provider: UserAuthProvider): string {
   if (provider === 'linuxdo') {

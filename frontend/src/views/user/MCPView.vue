@@ -1,6 +1,36 @@
 <template>
-  <AppLayout>
-    <div class="mx-auto max-w-5xl space-y-6">
+  <component :is="embedded ? 'div' : AppLayout">
+    <div :class="embedded ? 'space-y-6' : 'space-y-5'">
+      <!-- Standalone Unboxed Header Row (symmetric with KeysView) -->
+      <div v-if="!embedded" class="flex flex-wrap items-center justify-between gap-3 px-0.5">
+        <div class="min-w-0">
+          <h1 class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+            {{ t('mcp.title') }}
+          </h1>
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {{ t('mcp.connectionDescription') }}
+          </p>
+        </div>
+
+        <div class="inline-flex items-center gap-1 rounded-2xl border border-slate-200/90 bg-slate-100/90 p-1 dark:border-slate-700/70 dark:bg-dark-900">
+          <a
+            href="/keys"
+            class="tab-inactive inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all"
+            @click.prevent="navigateToKeys"
+          >
+            <Icon name="key" size="xs" />
+            <span>{{ t('cyberOs.devHub.tabKeys') }}</span>
+          </a>
+          <span
+            aria-current="page"
+            class="tab-active inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all"
+          >
+            <Icon name="mcp" size="xs" />
+            <span>{{ t('cyberOs.devHub.tabMcp') }}</span>
+          </span>
+        </div>
+      </div>
+
       <section class="card p-5 sm:p-6" aria-labelledby="mcp-connection-title" :aria-busy="connectionLoading">
         <div class="flex items-start gap-3">
           <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400">
@@ -75,12 +105,13 @@
         </div>
       </template>
     </BaseDialog>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+
 import { mcpAPI, type MCPGrant } from '@/api/mcp'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { Icon } from '@/components/icons'
@@ -89,8 +120,20 @@ import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores/app'
 import { formatDate } from '@/utils/format'
 
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+
 const { t } = useI18n()
+const instance = getCurrentInstance()
 const appStore = useAppStore()
+
+function navigateToKeys() {
+  const router = instance?.appContext.config.globalProperties.$router as { push?: (to: string) => void } | undefined
+  if (router?.push) {
+    router.push('/keys')
+  } else {
+    window.location.href = '/keys'
+  }
+}
 const { copyToClipboard } = useClipboard()
 const endpoint = ref('')
 const connectionLoading = ref(false)

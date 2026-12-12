@@ -16,6 +16,14 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   // Session-scoped dedup set — not reactive, used as plain lookup only
   let shownPopupIds = new Set<number>()
   let fetchGeneration = 0
+  let popupDelayTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearPopupDelayTimer() {
+    if (popupDelayTimer !== null) {
+      clearTimeout(popupDelayTimer)
+      popupDelayTimer = null
+    }
+  }
 
   // Getters
   const unreadCount = computed(() =>
@@ -23,7 +31,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   )
 
   // Actions
-  async function fetchAnnouncements(force = false) {
+  async function fetchAnnouncements(force = false, options?: { delayPopupMs?: number }) {
     const now = Date.now()
     if (!force && lastFetchTime.value > 0 && now - lastFetchTime.value < THROTTLE_MS) {
       return
@@ -32,13 +40,23 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     // Set immediately to prevent concurrent duplicate requests
     lastFetchTime.value = now
     const generation = ++fetchGeneration
+    clearPopupDelayTimer()
 
     try {
       loading.value = true
       const all = await announcementsAPI.list(false)
       if (generation !== fetchGeneration) return
       announcements.value = all.slice(0, 20)
-      enqueueNewPopups()
+      const delayMs = options?.delayPopupMs ?? 0
+      if (delayMs > 0) {
+        popupDelayTimer = setTimeout(() => {
+          popupDelayTimer = null
+          if (generation !== fetchGeneration) return
+          enqueueNewPopups()
+        }, delayMs)
+      } else {
+        enqueueNewPopups()
+      }
     } catch (err: any) {
       if (generation !== fetchGeneration) return
       // Revert throttle timestamp on failure so retry is allowed
@@ -125,6 +143,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
 
   function reset() {
     fetchGeneration++
+    clearPopupDelayTimer()
     announcements.value = []
     lastFetchTime.value = 0
     shownPopupIds = new Set()

@@ -103,4 +103,33 @@ describe('announcement fetch ownership', () => {
     await request
     expect(store.loading).toBe(false)
   })
+
+  it('populates announcements immediately while deferring popup display when delayPopupMs is set', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = useAnnouncementStore()
+      list.mockResolvedValueOnce([notice(1)])
+      await store.fetchAnnouncements(true, { delayPopupMs: 3000 })
+      expect(store.announcements.map((a) => a.id)).toEqual([1])
+      expect(store.currentPopup).toBeNull()
+      vi.advanceTimersByTime(3000)
+      expect(store.currentPopup?.id).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels a deferred popup if the store resets before the delay elapses', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = useAnnouncementStore()
+      list.mockResolvedValueOnce([notice(1)])
+      await store.fetchAnnouncements(true, { delayPopupMs: 3000 })
+      store.reset()
+      vi.advanceTimersByTime(3000)
+      expect(store.currentPopup).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -35,6 +35,7 @@ export const SIZE_PRESETS = [
   { value: '1024x1792', label: 'videoStudio.sizeTall' }
 ]
 export const QUANTITIES = [1, 2, 3, 4]
+export const MAX_CONCURRENT_VIDEO_TASKS = 6
 export const FALLBACK_VIDEO_MODELS = ['grok-imagine-video-1.5', 'grok-imagine-video']
 const VIDEO_MODEL_PATTERN = /(video|imagine|seedance|veo|sora|kling)/i
 const POLL_INTERVAL_MS = 5000
@@ -71,6 +72,14 @@ export function validVideoQuantity(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 4
 }
 
+export function formatVideoUsdAmount(amount: number): string {
+  if (!Number.isFinite(amount) || amount < 0) return ''
+  if (amount === 0) return '$0.00'
+  if (amount < 0.01) return `$${amount.toFixed(4)}`
+  if (amount < 0.1) return `$${amount.toFixed(3)}`
+  return `$${amount.toFixed(2)}`
+}
+
 export interface VideoTask {
   taskId: number
   remoteId: string
@@ -81,6 +90,7 @@ export interface VideoTask {
   archived?: boolean
   assetDeleted?: boolean
   billableDuration?: number
+  unitPrice?: number
   actualDuration?: number
   actualWidth?: number
   actualHeight?: number
@@ -115,6 +125,7 @@ export interface VideoTask {
 }
 export interface VideoHistoryItem {
   billableDuration?: number
+  unitPrice?: number
   billingNote?: string
   id: number
   ts: number
@@ -301,6 +312,10 @@ export async function addKlingReferenceFiles(files: File[], kind = 'image', repl
 // ===== 任务与历史 =====
 export const tasks = ref<VideoTask[]>([])
 export const generating = ref(false)
+export const activeVideoTaskCount = computed(() =>
+  tasks.value.filter(tk => !tk.archived && (tk.status === 'pending' || tk.status === 'processing')).length
+)
+let pendingBatchCount = 0
 export const history = ref<VideoHistoryItem[]>([])
 export const historySearch = ref('')
 export const storageUsed = ref(0)
@@ -959,15 +974,20 @@ export function cancelPending() {
   tasks.value = [...tasks.value]
 }
 
-export function submitBatch(conversationId?: string): VideoTask[] {
-  if (initError.value || !prompt.value.trim() || generating.value || preparingFirstFrame.value) return []
+export function submitBatch(conversationId?: string, overrideQuantity?: number): VideoTask[] {
+  if (initError.value || !prompt.value.trim() || preparingFirstFrame.value) return []
   const caps = selectedVideoCapabilities()
   if (!videoDurationAllowed(seconds.value, caps)) {
     appStore().showError(t('videoStudio.invalidModelDuration'))
     return []
   }
-  if (!validVideoQuantity(quantity.value) || usesDreaminaVideo.value && quantity.value !== 1) {
+  const n = overrideQuantity ?? quantity.value
+  if (!validVideoQuantity(n) || (usesDreaminaVideo.value && n !== 1)) {
     appStore().showError(t('videoStudio.outputHint'))
+    return []
+  }
+  if (activeVideoTaskCount.value + n > MAX_CONCURRENT_VIDEO_TASKS) {
+    appStore().showError(t('videoStudio.concurrencyLimit', { max: MAX_CONCURRENT_VIDEO_TASKS }))
     return []
   }
   if (!caps.resolutions.includes(/^kling/i.test(model.value) ? klingSettings.value.resolution : resolution.value)) {
@@ -984,7 +1004,6 @@ export function submitBatch(conversationId?: string): VideoTask[] {
     if (error) { appStore().showError(t(`videoStudio.${error}`)); return [] }
   }
   const promptText = prompt.value.trim()
-  const n = quantity.value
   let submissionKeys: string[]
   try { submissionKeys = Array.from({ length: n }, videoSubmissionKey) }
   catch (error) { appStore().showError(errText(error)); return [] }
@@ -992,12 +1011,18 @@ export function submitBatch(conversationId?: string): VideoTask[] {
   const owner = sessionOwnerKey()
   const batchEpoch = sessionEpoch
   const refImage = mode.value === 'i2v' ? refImages.value[0]?.file : undefined
+  const effResolution = (/^kling/i.test(model.value) ? klingSettings.value.resolution : resolution.value) || caps.default_resolution
+  const isProMode = selectedOption?.platform === 'kling' && caps.modes.includes(klingSettings.value.mode) && klingSettings.value.mode === 'pro'
+  const rawPriceTable = isProMode ? selectedOption?.pro_unit_prices : selectedOption?.unit_prices
+  const rawUnitPrice = rawPriceTable?.[effResolution]
+  const snapshotUnitPrice = typeof rawUnitPrice === 'number' && Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0 ? rawUnitPrice : undefined
   for (let i = 0; i < n; i++) {
     const task = reactive<VideoTask>({
       taskId: Number.parseInt(studioId().replace(/-/g, '').slice(0, 13), 16),
       remoteId: '',
       submissionKey: submissionKeys[i],
       status: 'pending',
+      unitPrice: snapshotUnitPrice,
       prompt: promptText,
       model: model.value,
       provider: selectedOption?.provider,
@@ -1022,12 +1047,14 @@ export function submitBatch(conversationId?: string): VideoTask[] {
     })
     created.push(task)
   }
+  pendingBatchCount++
   generating.value = true
   tasks.value = [...created, ...tasks.value]
-  // 并发提交:每张独立异步跑,引擎单例保证切页继续
+  // 并发提交:每张独立异步跑,允许在已有视频轮询期间继续提交下一镜头（受 MAX_CONCURRENT_VIDEO_TASKS 上限保护）
   void Promise.all(created.map(tk => runTask(tk))).finally(() => {
     if (!isCurrentSession({ owner, sessionEpoch: batchEpoch })) return
-    generating.value = false
+    pendingBatchCount = Math.max(0, pendingBatchCount - 1)
+    generating.value = pendingBatchCount > 0
     const ok = created.filter(tk => tk.status === 'done').length
     if (ok > 0) appStore().showSuccess(t('videoStudio.batchDone', { ok, total: n }))
   })
@@ -1168,6 +1195,7 @@ async function saveHistory(task: VideoTask) {
     refImage: task.refImage,
     references: copyVideoReferences(task.references),
     billableDuration: task.billableDuration,
+    unitPrice: task.unitPrice,
     billingNote: task.billingNote
   }
   const owner = task.owner || sessionOwnerKey()
@@ -1227,6 +1255,23 @@ export async function toggleHistoryStar(item: VideoHistoryItem) {
   await idbPut(item).catch(() => undefined)
 }
 
+export function isVideoTaskStarred(task: VideoTask): boolean {
+  const matched = history.value.find(
+    (item) => (task.historyId != null && item.id === task.historyId) || item.taskId === task.taskId
+  )
+  return Boolean(matched?.starred)
+}
+
+export async function toggleVideoTaskStar(task: VideoTask): Promise<boolean> {
+  if (!history.value.length) await loadHistory().catch(() => undefined)
+  const matched = history.value.find(
+    (item) => (task.historyId != null && item.id === task.historyId) || item.taskId === task.taskId
+  )
+  if (!matched) return false
+  await toggleHistoryStar(matched)
+  return matched.starred
+}
+
 export async function deleteHistory(id: number) {
   const session = currentSession()
   const item = history.value.find(it => it.id === id)
@@ -1280,6 +1325,7 @@ export function resetVideoStudioSession() {
   tasks.value.forEach(task => stoppedTasks.add(task.taskId))
   tasks.value.forEach(task => { if (task.videoUrl) URL.revokeObjectURL(task.videoUrl) })
   tasks.value = []
+  pendingBatchCount = 0
   generating.value = false
   storageUsed.value = 0
   storageQuota.value = 0

@@ -25,13 +25,11 @@
         <source :src="theme.src" type="video/mp4" />
       </video>
     </template>
-    <!-- 渐变蒙层：保证前景文字可读 -->
-    <div class="absolute inset-0 bg-gradient-to-b from-black/40 via-black/20 to-black/70" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { HOME_HERO_FALLBACK_IMAGE, type HomeHeroTheme } from '@/config/homeThemes'
 
 const props = withDefaults(
@@ -57,7 +55,26 @@ const switching = ref(false)
 const reducedMotion =
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-const useFallbackImage = computed(() => reducedMotion || failedIndexes.value.size >= props.themes.length)
+interface NetworkInformationLike {
+  saveData?: boolean
+}
+
+const saveDataPreferred =
+  typeof navigator !== 'undefined' &&
+  ((navigator as Navigator & { connection?: NetworkInformationLike }).connection?.saveData === true)
+
+// 移动端或省流模式首屏不自动拉取多 MB 视频，展示静态封面图；用户主动点击场景标签时再按需加载
+const deferMobileVideo =
+  typeof window !== 'undefined' &&
+  (saveDataPreferred || window.matchMedia('(max-width: 767px)').matches)
+const manualVideoRequested = ref(false)
+
+const useFallbackImage = computed(
+  () =>
+    reducedMotion ||
+    (deferMobileVideo && !manualVideoRequested.value) ||
+    failedIndexes.value.size >= props.themes.length
+)
 
 function setVideoRef(index: number, el: unknown) {
   videoRefs.value[index] = (el as HTMLVideoElement | null) ?? null
@@ -140,8 +157,17 @@ function pauseAndReset(video: HTMLVideoElement | null) {
 }
 
 async function selectTheme(index: number) {
-  if (index === activeIndex.value || switching.value) return
+  if (switching.value) return
   if (failedIndexes.value.has(index)) return
+
+  const activatingDeferredVideo = !reducedMotion && deferMobileVideo && !manualVideoRequested.value
+  if (!activatingDeferredVideo && index === activeIndex.value) return
+
+  if (activatingDeferredVideo) {
+    manualVideoRequested.value = true
+    await nextTick()
+  }
+
   const video = videoRefs.value[index]
   if (!video) return
 
@@ -211,6 +237,7 @@ function markFailed(index: number) {
 }
 
 onMounted(() => {
+  if (useFallbackImage.value) return
   const initial = activeIndex.value
   if (props.themes[initial]) preloads.value[initial] = 'auto'
 })

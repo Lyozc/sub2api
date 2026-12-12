@@ -47,13 +47,3 @@ export const HOME_HERO_THEMES: HomeHeroTheme[] = [
 
 /** 所有主题视频失败或用户偏好减少动效时的静态兜底图 */
 export const HOME_HERO_FALLBACK_IMAGE = '/landing/hero-fallback.webp'
-
-/**
- * 主页数据卡片的展示数值（营销数字，按需修改）。
- * 模型数量优先从模型广场接口实时统计，拉取失败时使用 modelsFallback。
- */
-export const HOME_HERO_STATS = {
-  modelsFallback: '30+',
-  platformsValue: '10+',
-  uptimeValue: '99.9%'
-}

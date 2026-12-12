@@ -119,6 +119,7 @@ export default {
       promptAdded: '{count} added',
       promptPlaceholder: 'Paste a prompt, then add it to the list below',
       customIdPlaceholder: 'Custom ID (optional)',
+      customIdColumn: 'Custom ID',
       outputCountPerPrompt: 'Images per prompt',
       outputCountOption: '{n} image | {n} images',
       referenceImage: 'Reference images',
