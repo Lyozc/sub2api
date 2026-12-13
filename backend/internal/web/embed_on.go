@@ -394,7 +394,7 @@ func shouldBypassEmbeddedFrontend(path string) bool {
 		trimmed == "/videos" ||
 		strings.HasPrefix(trimmed, "/videos/") ||
 		strings.HasPrefix(trimmed, "/kling/")
-	}
+}
 
 func serveIndexHTML(c *gin.Context, fsys fs.FS) {
 	file, err := fsys.Open("index.html")

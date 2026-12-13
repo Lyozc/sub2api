@@ -16,18 +16,18 @@ import (
 )
 
 const (
-	studioShowcaseCacheTTL          = 60 * time.Second
-	studioShowcaseMaxChatItems      = 24
-	studioShowcaseMaxQuickChips     = 12
-	studioShowcaseMaxMediaCards     = 12
-	studioShowcaseMaxTitleRunes     = 80
-	studioShowcaseMaxLabelRunes     = 40
-	studioShowcaseMaxTagRunes       = 32
-	studioShowcaseMaxSubtitleRunes  = 200
-	studioShowcaseMaxPromptRunes    = 4000
-	studioShowcaseMaxURLLength      = 2048
-	studioShowcaseMaxDataURILength  = 450 * 1024 // ~320KB raw image base64
-	studioShowcaseMaxPayloadBytes   = 4 * 1024 * 1024
+	studioShowcaseCacheTTL         = 60 * time.Second
+	studioShowcaseMaxChatItems     = 24
+	studioShowcaseMaxQuickChips    = 12
+	studioShowcaseMaxMediaCards    = 12
+	studioShowcaseMaxTitleRunes    = 80
+	studioShowcaseMaxLabelRunes    = 40
+	studioShowcaseMaxTagRunes      = 32
+	studioShowcaseMaxSubtitleRunes = 200
+	studioShowcaseMaxPromptRunes   = 4000
+	studioShowcaseMaxURLLength     = 2048
+	studioShowcaseMaxDataURILength = 450 * 1024 // ~320KB raw image base64
+	studioShowcaseMaxPayloadBytes  = 4 * 1024 * 1024
 )
 
 // StudioChatShowcaseItem 对话首页角色技能示例卡片

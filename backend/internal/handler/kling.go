@@ -132,7 +132,7 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 				return
 			}
 		}
-		if apiKey.Group != nil && !apiKey.Group.ModelAllowlist.Allows(model) && !(model == "kling-4.0" && apiKey.Group.ModelAllowlist.Allows("kling-v4")) {
+		if apiKey.Group != nil && !apiKey.Group.ModelAllowlist.Allows(model) && (model != "kling-4.0" || !apiKey.Group.ModelAllowlist.Allows("kling-v4")) {
 			h.errorResponse(c, http.StatusNotFound, "model_not_allowed", "Requested Kling model is not available for this group")
 			return
 		}

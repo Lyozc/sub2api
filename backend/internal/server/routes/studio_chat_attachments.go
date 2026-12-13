@@ -59,11 +59,11 @@ func studioChatGatewayMessages(messages []studioChatMessage) ([]studioChatGatewa
 		out := studioChatGatewayMessage{Role: message.Role, Content: message.Content}
 		if len(message.Attachments) == 0 {
 			if strings.TrimSpace(message.Content) == "" {
-				return nil, errors.New("Message is empty")
+				return nil, errors.New("message is empty")
 			}
 		} else {
 			if message.Role != "user" || len(message.Attachments) > studioChatFilesPerMessage {
-				return nil, errors.New("Only user messages may contain up to five attachments")
+				return nil, errors.New("only user messages may contain up to five attachments")
 			}
 			parts := make([]apicompat.ChatContentPart, 0, 1+len(message.Attachments))
 			if strings.TrimSpace(message.Content) != "" {
@@ -88,7 +88,7 @@ func (file studioChatAttachment) part(remaining int) (apicompat.ChatContentPart,
 	var part apicompat.ChatContentPart
 	name := strings.TrimSpace(file.Name)
 	if name == "" || name == "." || name == ".." || len(name) > 255 || strings.ContainsAny(name, `/\`) || strings.IndexFunc(file.Name, unicode.IsControl) >= 0 {
-		return part, 0, errors.New("Invalid attachment filename")
+		return part, 0, errors.New("invalid attachment filename")
 	}
 	limit := studioChatFileBytes
 	switch file.Type {
@@ -96,26 +96,26 @@ func (file studioChatAttachment) part(remaining int) (apicompat.ChatContentPart,
 	case "text/plain":
 		limit = studioChatTextFileBytes
 	default:
-		return part, 0, errors.New("Unsupported attachment type")
+		return part, 0, errors.New("unsupported attachment type")
 	}
 	// Reject large inputs before allocating the decoded copy. Strict decoding
 	// and the exact decoded length check below also cover base64 padding.
 	if len(file.Data) > base64.StdEncoding.EncodedLen(min(limit, remaining)) {
-		return part, 0, errors.New("Attachment or total attachment size exceeds the limit")
+		return part, 0, errors.New("attachment or total attachment size exceeds the limit")
 	}
 	if file.Data == "" || strings.ContainsAny(file.Data, "\r\n") {
-		return part, 0, errors.New("Attachment data must be non-empty base64")
+		return part, 0, errors.New("attachment data must be non-empty base64")
 	}
 	data, err := base64.StdEncoding.Strict().DecodeString(file.Data)
 	if err != nil || len(data) == 0 || len(data) > limit || len(data) > remaining {
-		return part, 0, errors.New("Invalid attachment encoding or size")
+		return part, 0, errors.New("invalid attachment encoding or size")
 	}
 	switch file.Type {
 	case "text/plain":
 		const bom = "\uFEFF"
 		text := bytes.TrimPrefix(data, []byte(bom))
 		if !utf8.Valid(text) || len(bytes.TrimSpace(text)) == 0 || bytes.IndexFunc(text, invalidStudioTextControl) >= 0 {
-			return part, 0, errors.New("Text attachment must contain readable UTF-8 text")
+			return part, 0, errors.New("text attachment must contain readable UTF-8 text")
 		}
 		part = apicompat.ChatContentPart{Type: "text", Text: "\n\n[" + name + "]\n" + string(text)}
 	case "application/pdf":
@@ -126,7 +126,7 @@ func (file studioChatAttachment) part(remaining int) (apicompat.ChatContentPart,
 	default:
 		_, format, err := image.DecodeConfig(bytes.NewReader(data))
 		if err != nil || "image/"+format != file.Type {
-			return part, 0, errors.New("Image attachment does not match the declared image format")
+			return part, 0, errors.New("image attachment does not match the declared image format")
 		}
 		part = apicompat.ChatContentPart{Type: "image_url", ImageURL: &apicompat.ChatImageURL{URL: "data:" + file.Type + ";base64," + file.Data}}
 	}

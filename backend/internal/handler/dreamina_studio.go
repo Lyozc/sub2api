@@ -379,7 +379,7 @@ func (h *OpenAIGatewayHandler) DreaminaStudioTask(c *gin.Context, content bool) 
 		writeDreaminaUpstreamError(c, err)
 		return
 	}
-	defer video.Body.Close()
+	defer func() { _ = video.Body.Close() }()
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.DataFromReader(http.StatusOK, video.ContentLength, "video/mp4", video.Body, nil)
