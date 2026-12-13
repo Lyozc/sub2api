@@ -493,6 +493,9 @@ func (h *GatewayHandler) submitDelegatedOpenAIUsage(c *gin.Context, in delegated
 		CyberBlocked:       service.GetOpsCyberPolicy(c) != nil,
 	}
 	task := func(ctx context.Context) {
+		if h.gatewayService != nil && !input.CyberBlocked && in.Account != nil {
+			h.gatewayService.RecordAccountSuccess(ctx, in.Account.ID, res.FirstTokenMs)
+		}
 		if err := h.openAIGatewayService.RecordUsage(ctx, input); err != nil {
 			logger.L().With(
 				zap.String("component", in.LogComponent),

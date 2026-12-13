@@ -489,3 +489,25 @@ func TestUsageLogApplyResponseModel(t *testing.T) {
 		})
 	}
 }
+
+func TestUsageLogFromServicePreservesUserImageTokenCosts(t *testing.T) {
+	t.Parallel()
+
+	log := &service.UsageLog{
+		Model:             "gpt-image-2.6-flare",
+		InputTokens:       1000,
+		ImageInputTokens:  600,
+		OutputTokens:      2000,
+		ImageOutputTokens: 1500,
+		InputCost:         0.01,
+		ImageInputCost:    0.006,
+		OutputCost:        0.08,
+		ImageOutputCost:   0.06,
+		TotalCost:         0.09,
+		ActualCost:        0.09,
+	}
+	out := UsageLogFromService(log)
+	require.NotNil(t, out)
+	require.InDelta(t, 0.006, out.ImageInputCost, 1e-9)
+	require.InDelta(t, 0.06, out.ImageOutputCost, 1e-9)
+}

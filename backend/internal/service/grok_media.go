@@ -403,11 +403,16 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 	}
 	ctx = s.withOpenAIGroupPrivacyRequirement(WithOpenAIProfitControlSuppressed(ctx), groupID)
 	scheduler := &defaultOpenAIAccountScheduler{service: s}
+	var requiredCap OpenAIEndpointCapability
+	if platform == PlatformGrok || platform == PlatformKling {
+		requiredCap = OpenAIEndpointCapabilityGrokMediaGeneration
+	}
 	selection, _, err := scheduler.selectBySessionHash(ctx, OpenAIAccountScheduleRequest{
 		GroupID: groupID, Platform: platform, SessionHash: sessionHash,
 		StickyAccountID: accountID, PreserveStickyBinding: true, DisableStickyEscape: true,
 		RequestedModel: requestedModel, RequiredTransport: OpenAIUpstreamTransportHTTPSSE,
-		RequirePrivacySet: s.openAIGroupRequiresPrivacySet(ctx, groupID),
+		RequiredCapability: requiredCap,
+		RequirePrivacySet:  s.openAIGroupRequiresPrivacySet(ctx, groupID),
 	})
 	if err != nil {
 		return nil, decision, err

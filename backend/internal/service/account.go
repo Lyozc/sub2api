@@ -2148,7 +2148,7 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 		}
 	}
 	if a.IsKling() {
-		return capability == OpenAIEndpointCapabilityChatCompletions || capability == OpenAIEndpointCapabilityGrokMediaGeneration
+		return capability == OpenAIEndpointCapabilityGrokMediaGeneration
 	}
 	switch capability {
 	case OpenAIEndpointCapabilityChatCompletions:

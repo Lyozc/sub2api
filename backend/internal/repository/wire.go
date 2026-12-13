@@ -143,6 +143,8 @@ var ProviderSet = wire.NewSet(
 	NewTLSFingerprintProfileCache,
 	NewChannelCache,
 	NewContentModerationHashCache,
+	NewAccountHealthStore,
+	wire.Bind(new(service.AccountHealthStore), new(*RedisAccountHealthStore)),
 
 	// Encryptors
 	NewAESEncryptor,

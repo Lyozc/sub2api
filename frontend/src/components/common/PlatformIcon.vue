@@ -77,6 +77,10 @@
     <rect x="65.5996" y="44.8008" width="9.6" height="28.8" rx="4.8" />
     <rect x="36.8008" y="44.8008" width="9.6" height="28.8" rx="4.8" />
   </svg>
+  <!-- Kling AI mark (film frame + play prism) -->
+  <svg v-else-if="platform === 'kling'" :class="sizeClass" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M4 4.5A2.5 2.5 0 0 1 6.5 2h11A2.5 2.5 0 0 1 20 4.5v15a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19.5v-15zm6.25 4.35a.75.75 0 0 0-1.15.64v5.02a.75.75 0 0 0 1.15.64l4.15-2.51a.75.75 0 0 0 0-1.28l-4.15-2.51z" />
+  </svg>
   <!-- Composite group icon -->
   <svg v-else-if="platform === 'composite'" :class="sizeClass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
     <circle cx="6" cy="12" r="3" />

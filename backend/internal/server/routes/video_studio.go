@@ -2,12 +2,14 @@ package routes
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -44,11 +46,22 @@ func RegisterVideoStudioRoutes(
 
 	// 工作台单独按分组平台分发,不改变对外 /v1/videos 的平台约束。
 	videoTarget := func(c *gin.Context) {
-		if getGroupPlatform(c) == service.PlatformKling {
+		platform := getGroupPlatform(c)
+		if platform == service.PlatformKling {
 			h.OpenAIGateway.KlingStudioGeneration(c)
 			return
 		}
-		if platform := getGroupPlatform(c); platform == service.PlatformGrok || platform == service.PlatformComposite {
+		if platform == service.PlatformComposite && c.Request != nil && c.Request.Body != nil {
+			body, err := io.ReadAll(c.Request.Body)
+			if err == nil {
+				c.Request.Body = pkghttputil.NewPrereadBody(body)
+				if service.IsKlingVideoModel(service.KlingRequestModel(body)) {
+					h.OpenAIGateway.KlingStudioGeneration(c)
+					return
+				}
+			}
+		}
+		if platform == service.PlatformGrok || platform == service.PlatformComposite {
 			h.OpenAIGateway.GrokVideoGeneration(c)
 			return
 		}

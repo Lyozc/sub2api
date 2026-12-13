@@ -92,6 +92,9 @@ func genericCompositePoolAccountServable(account *Account) bool {
 		// 自身凭据发往 Anthropic，一律不可服务。
 		return account.Type == AccountTypeAPIKey && strings.TrimSpace(account.GetAnthropicProtocolBaseURL()) != ""
 	}
+	if account.IsKling() {
+		return false
+	}
 	return account.IsOpenAICompatible()
 }
 

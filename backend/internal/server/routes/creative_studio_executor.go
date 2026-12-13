@@ -19,6 +19,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/creativestudio"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -194,6 +195,8 @@ func (e *creativeStudioExecutor) image(ctx context.Context, job creativestudio.J
 	if len(refs) > 8 {
 		return creativestudio.Result{}, errors.New("图片最多使用八张参考图 / Images accept up to eight references")
 	}
+	isGrokImage := params.Platform == service.PlatformGrok ||
+		(params.Platform == service.PlatformComposite && (xai.IsGrokImagineImageModel(params.Model) || strings.HasPrefix(strings.ToLower(strings.TrimSpace(params.Model)), "grok-")))
 	if len(refs) > 0 {
 		path = "/v1/images/edits"
 		form := multipart.NewWriter(&payload)
@@ -201,7 +204,7 @@ func (e *creativeStudioExecutor) image(ctx context.Context, job creativestudio.J
 		if params.Size != "" && params.Size != "auto" {
 			fields["size"] = params.Size
 		}
-		if params.Platform != service.PlatformGrok {
+		if !isGrokImage {
 			if params.Quality != "" && params.Quality != "auto" && !strings.EqualFold(params.Model, "dall-e-2") {
 				fields["quality"] = params.Quality
 			}
@@ -252,7 +255,7 @@ func (e *creativeStudioExecutor) image(ctx context.Context, job creativestudio.J
 		if params.Size != "" && params.Size != "auto" {
 			fields["size"] = params.Size
 		}
-		if params.Platform != service.PlatformGrok {
+		if !isGrokImage {
 			if params.Quality != "" && params.Quality != "auto" && !strings.EqualFold(params.Model, "dall-e-2") {
 				fields["quality"] = params.Quality
 			}

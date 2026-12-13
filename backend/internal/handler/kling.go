@@ -18,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // KlingModels exposes the stable model catalog accepted by kling-multi.
@@ -114,8 +115,23 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 			return
 		}
 	}
+	reqLog := requestLogger(
+		c,
+		"handler.openai_gateway.kling",
+		zap.Int64("user_id", subject.UserID),
+		zap.Int64("api_key_id", apiKey.ID),
+		zap.Any("group_id", apiKey.GroupID),
+		zap.String("endpoint", string(endpoint)),
+		zap.String("model", model),
+	)
 	var usage service.KlingRequestUsage
 	if isCreation {
+		if len(body) > 0 {
+			if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIImages, model, body); decision != nil && !decision.AllowNextStage {
+				h.openAISecurityAuditError(c, decision)
+				return
+			}
+		}
 		if apiKey.Group != nil && !apiKey.Group.ModelAllowlist.Allows(model) && !(model == "kling-4.0" && apiKey.Group.ModelAllowlist.Allows("kling-v4")) {
 			h.errorResponse(c, http.StatusNotFound, "model_not_allowed", "Requested Kling model is not available for this group")
 			return
@@ -167,6 +183,9 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		defer selection.ReleaseFunc()
 	}
 	account := selection.Account
+	if isCreation && rejectSelectedAccountIfModerated(c, account.ID, nil, h.openAISecurityAuditError) {
+		return
+	}
 	if elementRelay != 0 && account.ID != elementRelay {
 		h.errorResponse(c, http.StatusServiceUnavailable, "kling_element_relay_unavailable", "Element library relay is unavailable")
 		return

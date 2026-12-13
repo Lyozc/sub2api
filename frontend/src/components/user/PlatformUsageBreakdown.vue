@@ -36,7 +36,7 @@
         class="flex items-center justify-between gap-3 py-0.5"
         :class="{ 'opacity-70 italic': item.isOther }"
       >
-        <span class="capitalize">
+        <span>
           {{ item.isOther ? t('admin.users.platformOther') : platformLabel(item.platform) }}
         </span>
         <span class="font-mono">
@@ -53,6 +53,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import { platformLabel as sharedPlatformLabel } from '@/utils/platformColors'
 import type { PlatformUsage } from '@/api/admin/dashboard'
 
 const props = defineProps<{
@@ -98,19 +99,7 @@ const sortedBreakdown = computed<BreakdownRow[]>(() => {
 
 const hasBreakdown = computed(() => sortedBreakdown.value.length > 0)
 
-const PLATFORM_LABELS: Record<string, string> = {
-  anthropic: 'Claude',
-  openai: 'OpenAI',
-  gemini: 'Gemini',
-  antigravity: 'Antigravity',
-  grok: 'Grok',
-  kimi: 'Kimi',
-  zhipu: 'Zhipu GLM',
-  deepseek: 'DeepSeek',
-  minimax: 'MiniMax',
-}
-
 function platformLabel(platform: string): string {
-  return PLATFORM_LABELS[platform] ?? platform
+  return platform === 'anthropic' ? 'Claude' : sharedPlatformLabel(platform)
 }
 </script>

@@ -58,7 +58,7 @@ func ApplyTokenMultipliers(raw UsageTokens, multipliers TokenMultipliers) UsageT
 	}
 	if raw.CacheCreationTokens <= 0 {
 		cacheCreation5m, cacheCreation1h := normalizeCacheCreationBreakdown(raw)
-		raw.CacheCreationTokens = cacheCreation5m + cacheCreation1h
+		raw.CacheCreationTokens = cacheCreation5m + cacheCreation1h + max(raw.CacheCreation30mTokens, 0) + max(raw.CacheCreation12hTokens, 0)
 	}
 	billable := UsageTokens{
 		InputTokens:          roundedTokenCount(raw.InputTokens, multipliers.Input),

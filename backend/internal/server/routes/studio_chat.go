@@ -69,7 +69,7 @@ func prepareStudioChat(keys *service.APIKeyService) gin.HandlerFunc {
 			return
 		}
 		model := strings.TrimSpace(req.Model)
-		effort, validEffort := service.ResolveStudioChatReasoningEffort(model, req.ReasoningEffort)
+		effort, validEffort := service.ResolveStudioChatReasoningEffortForGroup(model, req.ReasoningEffort, key.Group)
 		if !validEffort {
 			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"message": "Invalid reasoning effort"})
 			return

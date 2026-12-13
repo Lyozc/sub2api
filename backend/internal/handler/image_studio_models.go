@@ -61,8 +61,12 @@ func resolveImageStudioUnitPrices(
 var imageStudioModelPattern = regexp.MustCompile(`(?i)(image|dall|flux|seedream|banana|diffusion)`)
 
 func isImageStudioModel(id, platform string) bool {
+	lower := strings.ToLower(strings.TrimSpace(id))
+	if strings.HasPrefix(lower, "kling-") || lower == "kolors" || strings.HasPrefix(lower, "kolors-") {
+		return false
+	}
 	return imageStudioModelPattern.MatchString(id) ||
-		(platform == service.PlatformGrok && xai.IsGrokImagineImageModel(id))
+		((platform == service.PlatformGrok || platform == service.PlatformComposite) && xai.IsGrokImagineImageModel(id))
 }
 
 // ImageStudioModels 聚合用户全部生图分组的生图模型,按分组标注返回

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -34,7 +35,8 @@ func RegisterStudioAIRoutes(
 	cfg *config.Config,
 	panelRateLimiter *middleware.PanelRateLimiter,
 ) {
-	bodyLimit := middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize)
+	bodyMemoryBudget := pkghttputil.NewBodyMemoryBudget(cfg.Gateway.RequestBodyMemoryBudgetBytes)
+	bodyLimit := middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize, bodyMemoryBudget)
 	clientRequestID := middleware.ClientRequestID()
 	opsErrorLogger := handler.OpsErrorLoggerMiddleware(opsService)
 	endpointNorm := handler.InboundEndpointMiddleware()
@@ -44,16 +46,9 @@ func RegisterStudioAIRoutes(
 	requireGroup := middleware.RequireGroupAssignment(settingService, middleware.OpenAIErrorWriter)
 	billableUsageResponse := middleware.BillableUsageResponse()
 
-	// 与网关 /v1/chat/completions 相同的平台分发(openai/grok/国产兼容走 OpenAI 网关)
+	// 与网关 /v1/chat/completions 相同的平台分发(含 ollama_cloud/command_code/cline 及跨平台账号池)
 	chatTarget := func(c *gin.Context) {
-		switch getGroupPlatform(c) {
-		case service.PlatformOpenAI, service.PlatformGrok,
-			service.PlatformKimi, service.PlatformZhipu, service.PlatformDeepseek, service.PlatformMiniMax,
-			service.PlatformOpenCodeGo:
-			h.OpenAIGateway.ChatCompletions(c)
-		default:
-			h.Gateway.ChatCompletions(c)
-		}
+		dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
 	}
 
 	ai := r.Group("/api/v1/studio")
@@ -125,7 +120,7 @@ func RegisterStudioAIRoutes(
 		ai.POST("/ai-prompt", bodyLimit, prepare, clientRequestID, opsErrorLogger,
 			endpointNorm, gin.HandlerFunc(apiKeyAuth), billableUsageResponse,
 			groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroup, chatTarget)
-		ai.POST("/chat", middleware.RequestBodyLimit(min(cfg.Gateway.MaxBodySize, studioChatWireBytes)), prepareStudioChat(apiKeyService), clientRequestID, studioChatKeepalive(time.Duration(cfg.Gateway.StreamKeepaliveInterval)*time.Second), opsErrorLogger,
+		ai.POST("/chat", middleware.RequestBodyLimit(min(cfg.Gateway.MaxBodySize, studioChatWireBytes), bodyMemoryBudget), prepareStudioChat(apiKeyService), clientRequestID, studioChatKeepalive(time.Duration(cfg.Gateway.StreamKeepaliveInterval)*time.Second), opsErrorLogger,
 			endpointNorm, gin.HandlerFunc(apiKeyAuth), billableUsageResponse,
 			groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroup, chatTarget)
 	}

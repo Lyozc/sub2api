@@ -132,6 +132,23 @@ func (h *OpenAIGatewayHandler) DreaminaStudioQuotes(c *gin.Context) {
 		dreaminaStudioError(c, 400, "DREAMINA_PLAN_INVALID", "Invalid Seedance prompt or references")
 		return
 	}
+	reqLog := requestLogger(
+		c,
+		"handler.openai_gateway.dreamina_studio",
+		zap.Int64("user_id", subject.UserID),
+		zap.Int64("api_key_id", key.ID),
+		zap.Any("group_id", key.GroupID),
+		zap.String("model", plan.Model),
+	)
+	if decision := h.checkSecurityAudit(c, reqLog, key, subject, service.ContentModerationProtocolOpenAIImages, plan.Model, body); decision != nil && !decision.AllowNextStage {
+		h.openAISecurityAuditError(c, decision)
+		return
+	}
+	if relayAccount, relayErr := h.gatewayService.DreaminaRelayAccount(c.Request.Context(), *key.GroupID); relayErr == nil && relayAccount != nil {
+		if rejectSelectedAccountIfModerated(c, relayAccount.ID, nil, h.openAISecurityAuditError) {
+			return
+		}
+	}
 	clientKey, err := service.NormalizeIdempotencyKey(c.GetHeader("Idempotency-Key"))
 	if err != nil || clientKey == "" {
 		dreaminaStudioError(c, 400, "DREAMINA_IDEMPOTENCY_REQUIRED", "A valid Idempotency-Key is required")

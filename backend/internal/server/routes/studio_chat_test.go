@@ -282,3 +282,40 @@ func TestStudioChatRouteRetainsGatewayMiddleware(t *testing.T) {
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 }
+
+func TestStudioChatAutoReasoningRespectsGroupCeilingAndOffDisablesThinkingByDefaultModels(t *testing.T) {
+	group := &service.Group{
+		ID:                          10,
+		Platform:                    service.PlatformOpenAI,
+		MaxReasoningEffort:          "high",
+		MaxReasoningEffortOverLimit: service.ReasoningEffortOverLimitDeny,
+	}
+	effort, ok := service.ResolveStudioChatReasoningEffortForGroup("gpt-6.3-astra", "auto", group)
+	require.True(t, ok)
+	require.Equal(t, "high", effort)
+
+	// Explicit "max" remains untouched so group deny policy still enforces explicit requests.
+	explicitMax, ok := service.ResolveStudioChatReasoningEffortForGroup("gpt-6.3-astra", "max", group)
+	require.True(t, ok)
+	require.Equal(t, "max", explicitMax)
+
+	// Thinking-on-by-default models receive explicit disable/lowest effort when user chooses "off".
+	for _, tc := range []struct{ model, want string }{
+		{"gpt-6.1-terra", "none"},
+		{"claude-sonnet-5-5", "none"},
+		{"gemini-2.5-pro", "none"},
+		{"gpt-6.2-astra", "low"},
+		{"claude-opus-5-5", "low"},
+		{"gpt-6.3-astra", ""},
+		{"claude-opus-4-6", ""},
+	} {
+		got, valid := service.ResolveStudioChatReasoningEffort(tc.model, "off")
+		require.True(t, valid, tc.model)
+		require.Equal(t, tc.want, got, tc.model)
+	}
+
+	// 3-tier low/high/max models normalize "medium" to "high".
+	gotMed, valid := service.ResolveStudioChatReasoningEffort("deepseek-v4-pro", "medium")
+	require.True(t, valid)
+	require.Equal(t, "high", gotMed)
+}

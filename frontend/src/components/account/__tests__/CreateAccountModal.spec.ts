@@ -267,7 +267,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('form#create-account-form input[type="password"]').setValue('access|secret')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
-    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ platform: 'kling', credentials: expect.objectContaining({ api_key: 'access|secret' }) }))
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ platform: 'kling', credentials: expect.objectContaining({ api_key: 'access|secret', base_url: 'http://127.0.0.1:8020' }) }))
     expect(showErrorMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })

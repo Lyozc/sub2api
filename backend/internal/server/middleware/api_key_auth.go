@@ -181,6 +181,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		// generation consumes the key's remaining balance.
 		skipBilling := c.Request.URL.Path == "/v1/usage" || billingInfoRequest ||
 			isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
+			isPrepaidKlingTaskRead(c, apiKey) ||
 			(c.Request.Method == http.MethodGet && strings.HasPrefix(c.FullPath(), "/api/v1/video-studio/dreamina/tasks/"))
 
 		// ── 4. SimpleMode → early return ─────────────────────────────
@@ -471,5 +472,33 @@ func abortIfAPIKeyLookupClientGone(c *gin.Context, err error) bool {
 		return true
 	}
 	logger.FromContext(ctx).Warn("api key lookup failed", zap.Error(err))
+	return false
+}
+
+// isPrepaidKlingTaskRead exempts read-only task polling and video download of
+// already-billed Kling tasks from balance/quota gating, while preserving
+// billing enforcement on Grok /v1/videos/:request_id (which bills on completion).
+func isPrepaidKlingTaskRead(c *gin.Context, apiKey *service.APIKey) bool {
+	if c == nil || c.Request == nil || c.Request.Method != http.MethodGet {
+		return false
+	}
+	path := c.Request.URL.Path
+	if strings.HasPrefix(path, "/kling/v1/") {
+		return !strings.HasPrefix(path, "/kling/v1/elements")
+	}
+	if strings.HasPrefix(path, "/v1/videos/") || strings.HasPrefix(path, "/videos/") || strings.HasPrefix(c.FullPath(), "/api/v1/video-studio/tasks/") {
+		reqID := strings.TrimSpace(c.Param("request_id"))
+		if reqID == "" {
+			trimmed := strings.TrimPrefix(strings.TrimPrefix(path, "/v1/videos/"), "/videos/")
+			trimmed = strings.TrimSuffix(trimmed, "/content")
+			reqID = strings.TrimSpace(trimmed)
+		}
+		if strings.HasPrefix(reqID, "kling4:") || strings.HasPrefix(reqID, "klingi2v:") {
+			return true
+		}
+		if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformKling {
+			return true
+		}
+	}
 	return false
 }

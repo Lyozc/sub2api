@@ -40,7 +40,7 @@ export const QUANTITIES = [1, 4, 8, 16, 32, 50]
 export const MAX_REFS = 8
 const MAX_PROMPT_BOXES = 8
 export const IMAGE_MODEL_PATTERN = /(image|dall|flux|seedream|banana|diffusion)/i
-export const FALLBACK_MODELS = ['gpt-image-2.5', 'gpt-image-2', 'gpt-image-1', 'dall-e-3']
+export const FALLBACK_MODELS = ['gpt-image-2.6-flare', 'gpt-image-2.5-flare', 'gpt-image-2', 'gpt-image-1']
 const CLARITY_BASE: Record<string, number> = { '1k': 1024, '2k': 2048, '4k': 4096 }
 
 // 模型选项带所属分组:工作台密钥按分组各一把(gpt/grok 生图同台),
@@ -296,7 +296,7 @@ export async function loadModels() {
       throw new Error(body?.message || body?.error?.message || `HTTP ${res.status}`)
     }
     const options = (body?.data || []).filter(o => o && o.id &&
-      (IMAGE_MODEL_PATTERN.test(o.id) || (o.platform === 'grok' && isGrokImageModel(o.id))))
+      (IMAGE_MODEL_PATTERN.test(o.id) || ((o.platform === 'grok' || o.platform === 'composite') && isGrokImageModel(o.id))))
     if (!options.length) {
       initError.value = t('imageStudio.noImageModels')
       return
@@ -634,7 +634,8 @@ async function generateOne(spec: BatchSpec, promptText: string, refList: File[])
   const headers = sessionAuthHeader(spec)
   if (spec.groupId && spec.groupId > 0) headers['X-Image-Studio-Group'] = String(spec.groupId)
   // Grok(xAI) 上游只接受 model/prompt/n,带 size/quality/output_format 会 400
-  const isGrok = spec.platform ? spec.platform === 'grok' : /grok/i.test(spec.model)
+  const isGrok = spec.platform === 'grok' ||
+    ((!spec.platform || spec.platform === 'composite') && (isGrokImageModel(spec.model) || /^grok/i.test(spec.model)))
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 300000)
   try {

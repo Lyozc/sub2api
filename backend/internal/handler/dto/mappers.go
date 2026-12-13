@@ -818,7 +818,10 @@ func UsageLogFromService(l *service.UsageLog) *UsageLog {
 		ImageInputTokens:      l.ImageInputTokens,
 		ImageOutputTokens:     l.ImageOutputTokens,
 	}
-	scaleUserCostsByBillableRatio(&u, rawTokens, l.BillableTokens())
+	billableTokens := l.BillableTokens()
+	billableTokens.ImageInputTokens = u.ImageInputTokens
+	billableTokens.ImageOutputTokens = u.ImageOutputTokens
+	scaleUserCostsByBillableRatio(&u, rawTokens, billableTokens)
 	// 用户侧不暴露税前成本:total_cost 与实扣同口径,避免倍率被反推
 	u.TotalCost = u.ActualCost
 	return &u

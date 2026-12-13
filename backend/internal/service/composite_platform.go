@@ -239,6 +239,8 @@ func DetectModelPlatform(model string) (string, bool) {
 			return PlatformGemini, true
 		case "xai", "x-ai", "grok":
 			return PlatformGrok, true
+		case "kling", "kuaishou":
+			return PlatformKling, true
 		case "kimi", "moonshot":
 			return PlatformKimi, true
 		case "zhipu", "glm", "bigmodel":
@@ -276,6 +278,8 @@ func DetectModelPlatform(model string) (string, bool) {
 		return PlatformGemini, true
 	case normalized == "grok" || strings.HasPrefix(normalized, "grok-"):
 		return PlatformGrok, true
+	case normalized == "kling" || strings.HasPrefix(normalized, "kling-") || normalized == "kolors" || strings.HasPrefix(normalized, "kolors-"):
+		return PlatformKling, true
 	case normalized == "k3",
 		normalized == "k3-256k",
 		isKimiK31Model(normalized),

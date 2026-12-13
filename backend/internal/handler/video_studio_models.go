@@ -20,7 +20,7 @@ var videoStudioModelPattern = regexp.MustCompile(`(?i)(video|imagine|seedance|ve
 
 func isVideoStudioModel(id, platform string) bool {
 	lower := strings.ToLower(id)
-	isGrokImage := platform == service.PlatformGrok && xai.IsGrokImagineImageModel(id)
+	isGrokImage := (platform == service.PlatformGrok || platform == service.PlatformComposite) && xai.IsGrokImagineImageModel(id)
 	return videoStudioModelPattern.MatchString(id) && !strings.Contains(lower, "image") && !isGrokImage
 }
 
@@ -73,7 +73,7 @@ func (h *GatewayHandler) VideoStudioModels(c *gin.Context, apiKeyService *servic
 			}
 			seen[key] = true
 			var proPrices map[string]float64
-			if g.Platform == service.PlatformKling {
+			if g.Platform == service.PlatformKling || service.IsKlingVideoModel(id) {
 				proPrices = service.VideoStudioUnitPrices(id+"-pro", &pricingGroup)
 			}
 			out = append(out, modelItem{ID: id, GroupID: g.ID, GroupName: g.Name, Platform: string(g.Platform), Capabilities: service.VideoStudioCapabilities(id), UnitPrices: service.VideoStudioUnitPrices(id, &pricingGroup), ProUnitPrices: proPrices})

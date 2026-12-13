@@ -445,6 +445,13 @@ export function getPlatformTagClass(platform: string): string {
     case 'kimi': return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-400'
     case 'zhipu': return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
     case 'deepseek': return 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400'
+    case 'minimax': return 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
+    case 'kling': return 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/30 dark:text-cyan-300'
+    case 'opencode_go': return 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+    case 'typesafe': return 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300'
+    case 'command_code': return 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300'
+    case 'cline': return 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400'
+    case 'ollama_cloud': return 'bg-stone-100 text-stone-800 dark:bg-stone-800 dark:text-stone-300'
     default: return 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400'
   }
 }
@@ -460,6 +467,13 @@ export function getPlatformTextClass(platform: string): string {
     case 'kimi': return 'text-pink-700 dark:text-pink-400'
     case 'zhipu': return 'text-indigo-700 dark:text-indigo-400'
     case 'deepseek': return 'text-teal-700 dark:text-teal-400'
+    case 'minimax': return 'text-rose-700 dark:text-rose-400'
+    case 'kling': return 'text-cyan-700 dark:text-cyan-300'
+    case 'opencode_go': return 'text-amber-700 dark:text-amber-300'
+    case 'typesafe': return 'text-sky-700 dark:text-sky-300'
+    case 'command_code': return 'text-neutral-700 dark:text-neutral-300'
+    case 'cline': return 'text-violet-700 dark:text-violet-400'
+    case 'ollama_cloud': return 'text-stone-700 dark:text-stone-300'
     default: return ''
   }
 }

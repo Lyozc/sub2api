@@ -154,6 +154,10 @@ const iconData: Record<string, IconData> = {
   coze: {
     color: '#5436F5',
     paths: ['M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z']
+  },
+  kling: {
+    color: '#06B6D4',
+    paths: ['M4 4.5A2.5 2.5 0 0 1 6.5 2h11A2.5 2.5 0 0 1 20 4.5v15a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19.5v-15zm6.25 4.35a.75.75 0 0 0-1.15.64v5.02a.75.75 0 0 0 1.15.64l4.15-2.51a.75.75 0 0 0 0-1.28l-4.15-2.51z']
   }
 }
 
@@ -254,6 +258,9 @@ const iconKey = computed(() => {
 
   // Coze
   if (modelLower.includes('coze')) return 'coze'
+
+  // Kling / Kolors
+  if (modelLower.includes('kling') || modelLower.includes('kolors')) return 'kling'
 
   return null
 })

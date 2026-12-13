@@ -23,6 +23,7 @@ import { imageFileExtension } from './studioMedia'
 import { i18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
+import { isGrokImageModel } from './studioModels'
 import { activeTab, clearRequestedStudioModel, requestedStudioModel } from './useInfiniteCanvas'
 import {
   MAX_REFS, models, model as studioModel, initError, loadModels,
@@ -1209,10 +1210,12 @@ async function generateOne(turn: ChatTurn, promptText: string, s: Session, outer
 async function generateRaster(turn: ChatTurn, promptText: string, s: Session, outer: AbortSignal, forcedFormat?: 'png' | 'gif'): Promise<GenResult> {
   const headers = authHeaders(s)
   if (turn.groupId && turn.groupId > 0) headers['X-Image-Studio-Group'] = String(turn.groupId)
-  // Grok(xAI) 上游只接受 model/prompt/n,带 size/quality/output_format 会 400
-  const isGrok = turn.platform ? turn.platform === 'grok' : /grok/i.test(turn.model)
-  // 旧记录/兜底模型没有 platform 时,仅识别 OpenAI 图像模型。
-  const isOpenAI = turn.platform ? turn.platform === 'openai' : /^(gpt-image-|dall-e-)/i.test(turn.model)
+  // Grok(xAI) 上游只接受 model/prompt/n,带 size/quality/output_format 会 400(含 composite 分组中的 grok 模型)
+  const isGrok = turn.platform === 'grok' ||
+    ((!turn.platform || turn.platform === 'composite') && (isGrokImageModel(turn.model) || /^grok/i.test(turn.model)))
+  // 旧记录/兜底模型或 composite 分组按模型前缀识别 OpenAI 图像模型
+  const isOpenAI = turn.platform === 'openai' ||
+    ((!turn.platform || turn.platform === 'composite') && /^(gpt-image-|dall-e-)/i.test(turn.model))
   // GIF 由上游模型原生输出;普通模式透传用户选择的非 auto 格式(两者都仅 OpenAI 路径支持)
   const chosenFormat = forcedFormat ?? (turn.format !== 'auto' ? turn.format : undefined)
   const outputFormat = isOpenAI && chosenFormat ? chosenFormat : undefined

@@ -391,7 +391,7 @@ function classifyModelCategory(m: PlazaModel): 'reasoning' | 'video' | 'image' |
   if (mode === BILLING_MODE_IMAGE || /(imagen|flux|midjourney|ideogram|recraft|dall-e|gpt-image|image|draw)/.test(id)) {
     return 'image'
   }
-  if (/(claude-opus|claude-sonnet|o1|o3|o4|gpt-5|deepseek-r1|gemini-2\.5-pro|gemini-3|thinking|reasoner|qwq)/.test(id)) {
+  if (/(claude-(?:opus|sonnet|fable|mythos)|(?:^|\/)o[134](?:$|-)|gpt-[56]|deepseek-(?:r1|v4)|gemini-(?:2\.5-pro|3)|(?:kimi-)?k[23](?:\.|-|$)|glm-5|thinking|reasoner|qwq)/.test(id)) {
     return 'reasoning'
   }
   return 'general'

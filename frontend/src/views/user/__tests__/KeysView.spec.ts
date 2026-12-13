@@ -316,15 +316,21 @@ describe('user KeysView column settings', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
 
     try {
-      const importButton = getButtonByText(wrapper, 'keys.importToCcSwitch')
-      await importButton.trigger('click')
+      await wrapper.get('button[aria-label="cyberOs.devHub.moreActions"]').trigger('click')
+      await getButtonByText(wrapper, 'keys.importToCcSwitch').trigger('click')
       expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
       expect(open).not.toHaveBeenCalled()
 
-      await importButton.trigger('click')
+      await wrapper.get('button[aria-label="cyberOs.devHub.moreActions"]').trigger('click')
+      await getButtonByText(wrapper, 'keys.importToCcSwitch').trigger('click')
       await getButtonByText(wrapper, `keys.ccsClientSelect.${choice}`).trigger('click')
+      if (webSocket !== undefined) {
+        expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+        await getButtonByText(wrapper, 'keys.ccsContextSelect.confirm').trigger('click')
+        await flushPromises()
+      }
       expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
       expect(open).toHaveBeenCalledTimes(1)
       expect(open).toHaveBeenCalledWith(expect.stringMatching(/^ccswitch:\/\/v1\/import\?/), '_self')

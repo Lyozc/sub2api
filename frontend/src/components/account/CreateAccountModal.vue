@@ -4852,6 +4852,7 @@ function selectKlingPlatform() {
   form.type = 'apikey'
   accountCategory.value = 'apikey'
   apiKeyBaseUrl.value = 'http://127.0.0.1:8020'
+  modelRestrictionMode.value = 'whitelist'
 }
 // 切换到 Ollama Cloud：强制 apikey 类型，账号模式回落 legacy，协议回落 adaptive，
 // 端点重置为平台默认（两种额度模式共用端点）。
@@ -5507,14 +5508,20 @@ watch(
             ? 'https://generativelanguage.googleapis.com'
             : newPlatform === 'grok'
               ? 'https://api.x.ai/v1'
-              : newPlatform === 'typesafe'
-                ? 'https://api.typesafe.ai'
-              : 'https://api.anthropic.com'
+              : newPlatform === 'kling'
+                ? 'http://127.0.0.1:8020'
+                : newPlatform === 'typesafe'
+                  ? 'https://api.typesafe.ai'
+                  : 'https://api.anthropic.com'
     }
     // Clear model-related settings
     allowedModels.value = []
     upstreamModelsPreviewed.value = false
     modelMappings.value = []
+    if (newPlatform === 'kling') {
+      accountCategory.value = 'apikey'
+      modelRestrictionMode.value = 'whitelist'
+    }
     if (newPlatform === 'typesafe') {
       accountCategory.value = 'apikey'
       // Grok 等平台会把模式切到映射；TypeSafe 只用白名单写入 jev-latest。

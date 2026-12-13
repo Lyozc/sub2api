@@ -752,7 +752,13 @@ func responseModelBillingAdoptable(baseline, response *CostBreakdown, baselineCh
 	if response.TotalCost > baseline.TotalCost+responseModelBillingCostEpsilon {
 		return false
 	}
+	if response.ActualCost > baseline.ActualCost+responseModelBillingCostEpsilon {
+		return false
+	}
 	if response.TotalCost <= 0 && baseline.TotalCost > 0 {
+		return false
+	}
+	if response.ActualCost <= 0 && baseline.ActualCost > 0 {
 		return false
 	}
 	return !baselineChannelPriced || responseChannelPriced
@@ -1085,19 +1091,47 @@ func isCacheStorageOnlyResult(result *ForwardResult) bool {
 
 // CacheStoragePriced 判断 RecordUsage 对 input.Result 采用的计费模型（含回退候选）是否配置了显式缓存存储单价。
 func (s *GatewayService) CacheStoragePriced(ctx context.Context, input *RecordUsageInput) bool {
+	if input == nil || input.Result == nil {
+		return false
+	}
+	quotaPlatform := input.QuotaPlatform
+	if quotaPlatform == "" {
+		quotaPlatform = PlatformFromAPIKey(input.APIKey)
+		if quotaPlatform == PlatformComposite && input.Account != nil {
+			quotaPlatform = input.Account.Platform
+		}
+	}
+	ctx = usagePricingContext(ctx, input.APIKey, quotaPlatform)
 	billingModel := s.recordUsageBillingModel(ctx, input.APIKey, input.Account, input.Result, input.ChannelUsageFields)
 	return s.cacheStoragePrice(input.Result, billingModel) > 0
 }
 
 // QuoteUsageCost 按与 RecordUsage 相同的倍率、计费模型与定价计算 input.Result 的应付金额（倍率后 USD），不记录也不扣费。
 func (s *GatewayService) QuoteUsageCost(ctx context.Context, input *RecordUsageInput) float64 {
+	if input == nil || input.Result == nil {
+		return 0
+	}
 	user := input.User
-	if user == nil {
+	if user == nil && input.APIKey != nil {
 		user = input.APIKey.User
 	}
+	quotaPlatform := input.QuotaPlatform
+	if quotaPlatform == "" {
+		quotaPlatform = PlatformFromAPIKey(input.APIKey)
+		if quotaPlatform == PlatformComposite && input.Account != nil {
+			quotaPlatform = input.Account.Platform
+		}
+	}
+	ctx = usagePricingContext(ctx, input.APIKey, quotaPlatform)
+	rawTokens := usageTokensFromClaudeUsage(input.Result.Usage)
+	var group *Group
+	if input.APIKey != nil {
+		group = input.APIKey.Group
+	}
+	billableTokens, _ := ResolveBillableUsageTokens(rawTokens, group)
 	multiplier, imageMultiplier, pricingAt := s.recordUsageMultipliers(ctx, input.APIKey, user, input.PricingAt)
 	billingModel := s.recordUsageBillingModel(ctx, input.APIKey, input.Account, input.Result, input.ChannelUsageFields)
-	cost := s.calculateRecordUsageCost(ctx, input.Result, input.APIKey, billingModel, multiplier, imageMultiplier, pricingAt)
+	cost := s.calculateRecordUsageCostWithBillable(ctx, input.Result, input.APIKey, billingModel, multiplier, imageMultiplier, pricingAt, rawTokens, billableTokens)
 	if cost == nil {
 		return 0
 	}
