@@ -10,13 +10,15 @@ colors:
   light-line: "#e2e2e8"
   light-accent: "#6d28d9"
   light-signal: "#0284c7"
-  dark-paper: "#09090b"
-  dark-panel: "#151519"
-  dark-elevated: "#202026"
-  dark-ink: "#f5f5f7"
-  dark-muted: "#a1a1aa"
-  dark-line: "#282830"
-  dark-accent: "#b49bff"
+  dark-paper: "#10111a"
+  dark-rail: "#141622"
+  dark-panel: "#181a28"
+  dark-elevated: "#212437"
+  dark-ink: "#f0f1fa"
+  dark-muted: "#a3a9c8"
+  dark-line: "#292d44"
+  dark-accent: "#9ba8ff"
+  dark-cta: "#575be6"
   dark-signal: "#38bdf8"
 rounded:
   segment: 7px
@@ -43,7 +45,7 @@ spacing:
 
 ## Colors
 
-浅色界面使用 `#f5f5f7` 分组冷灰画布与纯白卡片，深色界面使用 `#09090b` 柔化黑底与 `#151519` 抬升卡片，正文与次级文字均满足 WCAG AA（≥ 6.2:1）。导航与工具栏默认保持单色克制，仅当前激活项和主操作按钮使用强调色；图表以紫罗兰实线表示总 Token，以天青色虚线表示缓存命中。[client-proof.css](frontend/src/styles/client-proof.css)
+浅色界面使用 `#f5f5f7` 分组冷灰画布与纯白卡片，深色界面使用「午夜靛蓝」五级层级（`#10111a` 画布、`#141622` 侧栏与顶栏、`#181a28` 卡片、`#212437` 抬升区、`#2e324d` 激活滑块）配合 `#575be6` 主操作按钮与 `#9ba8ff` 星夜高亮文字，正文与次级文字均满足 WCAG AA（≥ 6.6:1）。导航与工具栏默认保持单色克制，仅当前激活项和主操作按钮使用强调色；图表以紫罗兰/星夜靛蓝实线表示总 Token，以天青色虚线表示缓存命中。[client-proof.css](frontend/src/styles/client-proof.css)
 
 ## Typography
 

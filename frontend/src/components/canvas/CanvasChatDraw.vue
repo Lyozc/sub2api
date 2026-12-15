@@ -41,13 +41,38 @@
         <div class="flex min-w-0 items-center gap-2">
           <div class="min-w-0">
             <div class="max-w-[min(32rem,56vw)] truncate text-sm font-bold text-[var(--st-text)]">{{ activeSession?.title || t('canvasChat.untitled') }}</div>
-            <div class="mt-0.5 flex items-center gap-1.5 text-xs leading-4 text-[var(--st-muted)]">
+            <div class="mt-0.5 flex items-center gap-1.5 text-xs leading-4 text-[var(--st-muted)]" :class="{ 'max-sm:hidden': statusTone === 'ok' }">
               <span v-if="statusTone" class="studio-dot" :class="statusTone ==='ok' ?'studio-dot--ok' :''" aria-hidden="true"></span>{{ subtitle }}
             </div>
           </div>
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
-          <button v-if="turns.length" type="button" class="studio-btn studio-btn--ghost studio-btn--sm" :aria-label="t('canvasChat.clear')" @click="onClear"><Icon name="trash" size="xs" aria-hidden="true" /><span class="hidden sm:inline">{{ t('canvasChat.clear') }}</span></button>
+          <div
+            v-if="turns.length"
+            class="inline-flex items-center rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)] p-0.5"
+            role="group"
+            :aria-label="t('canvasChat.viewMode')"
+          >
+            <button
+              v-for="mode in VIEW_MODES"
+              :key="mode"
+              type="button"
+              :data-testid="`image-view-${mode}`"
+              :aria-pressed="viewMode === mode"
+              class="inline-flex h-[34px] items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors sm:px-3"
+              :class="viewMode === mode ? 'bg-[var(--st-panel)] text-[var(--st-text)] shadow-sm' : 'text-[var(--st-muted)] hover:text-[var(--st-text)]'"
+              @click="setViewMode(mode)"
+            >
+              <Icon :name="mode === 'stream' ? 'menu' : 'grid'" size="xs" aria-hidden="true" />
+              <span>{{ t(mode === 'stream' ? 'canvasChat.viewStream' : 'canvasChat.viewGallery') }}</span>
+            </button>
+          </div>
+          <button v-if="viewMode === 'gallery'" type="button" class="studio-icon-btn" :aria-expanded="!composerCollapsed" :aria-label="toggleLabel" :title="toggleLabel" @click="composerCollapsed = !composerCollapsed">
+            <Icon :name="composerCollapsed ? 'chevronUp' : 'chevronDown'" size="sm" aria-hidden="true" />
+          </button>
+          <StudioActionMenu v-if="turns.length">
+            <button type="button" class="danger" @click="onClear"><Icon name="trash" size="sm" />{{ t('canvasChat.clear') }}</button>
+          </StudioActionMenu>
         </div>
       </header>
       <div v-if="initError" class="shrink-0 border-b border-[var(--st-warn-border)] bg-[var(--st-warn-soft)] px-4 py-1.5 text-[11px] text-[var(--st-warn)]">
@@ -63,130 +88,167 @@
         :subtitle="t('canvas.pollo.imageHeroSubtitle')"
       />
 
-      <!-- 消息流(加载中或已有轮次时显示) -->
+      <!-- 结果区(加载中或已有轮次时显示):生成流 / 画廊 -->
       <div v-if="!isHeroEmpty" ref="scroller" class="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-4 sm:px-6" aria-live="polite" @scroll="onScroll">
-        <div class="mx-auto flex w-full max-w-[52rem] flex-col gap-5">
+        <div ref="results" class="mx-auto flex w-full max-w-[72rem] flex-col gap-4">
           <div v-if="!loaded" class="flex justify-center py-16">
             <span class="inline-block h-6 w-6 animate-spin rounded-full border-2 border-[var(--st-border)] border-t-[var(--st-accent)]" :aria-label="t('canvasChat.loading')"></span>
           </div>
-          <div v-else-if="hasOlder" class="flex justify-center">
-            <button
-              type="button"
-              :disabled="loadingOlder"
-              class="rounded-full border border-[var(--st-border)] bg-[var(--st-panel)] px-3.5 py-1 text-xs font-semibold text-[var(--st-muted)] transition-colors hover:border-[var(--st-border-strong)] hover:text-[var(--st-text)] disabled:opacity-50"
-              @click="onLoadOlder"
-            >{{ t('canvasChat.loadOlder', { shown: turns.length }) }}</button>
-          </div>
 
-          <template v-for="(turn, ti) in turns" :key="turn.id">
-            <!-- 日期分隔 -->
-            <div v-if="ti === 0 || dayKey(turns[ti - 1].ts) !== dayKey(turn.ts)" class="flex items-center gap-3 text-[11px] text-[var(--st-muted)]" role="separator">
-              <span class="h-px flex-1 bg-[var(--st-border)]"></span>
-              <span>{{ dayLabel(t, locale, turn.ts) }}</span>
-              <span class="h-px flex-1 bg-[var(--st-border)]"></span>
+          <!-- 生成流:每一轮一整块,上方提示词与参数,下方横向排列结果 -->
+          <template v-else-if="viewMode === 'stream'">
+            <div v-if="hasOlder" class="flex justify-center">
+              <button
+                type="button"
+                :disabled="loadingOlder"
+                class="rounded-full border border-[var(--st-border)] bg-[var(--st-panel)] px-3.5 py-1 text-xs font-semibold text-[var(--st-muted)] transition-colors hover:border-[var(--st-border-strong)] hover:text-[var(--st-text)] disabled:opacity-50"
+                @click="onLoadOlder"
+              >{{ t('canvasChat.loadOlder', { shown: turns.length }) }}</button>
             </div>
 
-            <!-- 用户消息 -->
-            <div class="group/u flex flex-col items-end">
-              <div class="mb-1 flex min-h-7 flex-row-reverse items-center gap-1.5">
-                <span class="night-user-avatar flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--st-accent)] text-[var(--st-accent-on)]" aria-hidden="true"><Icon name="user" size="xs" /></span>
-                <div :class="msgActions">
-                  <button type="button" :class="msgActBtn" :aria-label="t('canvasChat.copyPrompt')" :title="t('canvasChat.copyPrompt')" @click="copyPrompt(turn)"><Icon name="copy" size="xs" /></button>
-                  <button type="button" :class="msgActBtn" :aria-label="t('canvasChat.fillPrompt')" :title="t('canvasChat.fillPrompt')" @click="composer?.setText(turn.prompt)"><Icon name="edit" size="xs" /></button>
-                  <button type="button" :class="msgActBtn" data-testid="image-save-prompt" :aria-label="t('canvas.saveAsPrompt')" :title="t('canvas.saveAsPrompt')" @click="quickSavePrompt(turn.prompt, t('canvas.kindImage'))"><Icon name="bookmark" size="xs" /></button>
-                </div>
-                <span v-if="turn.origin" class="rounded-full bg-[var(--st-surface)] px-2 py-px text-[10px] text-[var(--st-muted)]">{{ turn.origin ==='redraw' ? t('canvasChat.redrawTag') : t('canvasChat.variantTag') }}</span>
-              </div>
-              <div class="night-user-bubble max-w-[min(100%,38rem)] rounded-[18px] rounded-tr-md bg-[var(--st-accent)] px-3.5 py-2.5 text-sm leading-[1.75] text-white shadow-none">
-                <p class="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ turn.prompt }}</p>
-                <details v-if="turn.polished" class="mt-1.5 text-xs opacity-90">
-                  <summary class="cursor-pointer select-none">✨ {{ t('canvasChat.polishedPrompt') }}</summary>
-                  <div class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ turn.polished }}</div>
-                </details>
-              </div>
-              <div v-if="turn.refs.length" class="ml-auto mt-2 flex max-w-[min(100%,20rem)] flex-wrap justify-end gap-2">
-                <button
-                  v-for="(r, i) in turn.refs"
-                  :key="i"
-                  type="button"
-                  class="h-20 w-20 cursor-zoom-in overflow-hidden rounded-xl border border-[var(--st-border)] bg-[var(--st-panel)] shadow-sm transition hover:-translate-y-px hover:border-[var(--st-border-strong)] sm:h-[5.75rem] sm:w-[5.75rem]"
-                  :aria-label="t('canvasChat.refN', { n: i + 1 })"
-                  @click="previewSingle(blobUrl(r), t('canvasChat.refN', { n: i + 1 }))"
-                ><img :src="blobUrl(r)" class="h-full w-full object-cover" :alt="t('canvasChat.refN', { n: i + 1 })" /></button>
-              </div>
-            </div>
-
-            <!-- AI 回复 -->
-            <div class="group/a flex flex-col items-start">
-              <div class="mb-1 flex min-h-7 items-center gap-1.5">
-                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--st-border)] bg-[var(--st-panel)] text-[var(--st-text-soft)]" aria-hidden="true"><Icon name="sparkles" size="xs" /></span>
-                <span v-if="turn.status ==='running'" class="text-[11px] text-[var(--st-muted)]">{{ t('canvasChat.generatingN', { done: doneCount(turn), total: turn.images.length }) }} · {{ t('imageStudio.elapsed', { n: elapsedOf(turn) }) }}</span>
-                <span v-else-if="turn.status ==='cancelled'" class="text-[11px] text-[var(--st-warn)]">{{ t('canvasChat.stopped') }}</span>
-                <span v-else-if="turn.ms" class="text-[11px] tabular-nums text-[var(--st-muted)]">{{ t('canvasChat.tookSeconds', { n: (turn.ms / 1000).toFixed(1) }) }}</span>
-                <span v-if="turn.status !=='running' && turnBilledCost(turn)" class="rounded-full border border-[var(--st-border)] bg-[var(--st-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--st-text-soft)]">{{ t('canvasChat.billedCost', { cost: turnBilledCost(turn) }) }}</span>
-                <div v-if="turn.status !=='running'" :class="msgActions">
-                  <button
-                    v-if="failedCount(turn) > 1"
-                    type="button"
-                    class="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--st-danger-border)] bg-[var(--st-danger-soft)] px-2.5 text-[11px] font-semibold text-[var(--st-danger)] transition-colors hover:border-[var(--st-danger)] disabled:opacity-40"
-                    data-testid="image-retry-failed-all"
-                    :disabled="busy"
-                    @click="retryFailedTurn(turn)"
-                  ><Icon name="refresh" size="xs" aria-hidden="true" /><span>{{ t('canvasChat.retryAllFailed', { n: failedCount(turn) }) }}</span></button>
-                  <button type="button" :class="msgActBtn" :disabled="busy" :aria-label="t('canvasChat.redraw')" :title="t('canvasChat.redraw')" @click="redrawTurn(turn)"><Icon name="refresh" size="xs" /></button>
-                  <button type="button" :class="msgActBtn" :disabled="busy" :aria-label="t('canvasChat.variant')" :title="t('canvasChat.variant')" @click="variantOf(turn)"><Icon name="plus" size="xs" /></button>
-                  <button type="button" :class="[msgActBtn,'hover:!border-[var(--st-danger-border)] hover:!text-[var(--st-danger)]']" :aria-label="t('canvasChat.deleteTurn')" :title="t('canvasChat.deleteTurn')" @click="deleteTurn(turn.id)"><Icon name="trash" size="xs" /></button>
-                </div>
+            <template v-for="(turn, ti) in turns" :key="turn.id">
+              <!-- 日期分隔 -->
+              <div v-if="ti === 0 || dayKey(turns[ti - 1].ts) !== dayKey(turn.ts)" class="flex items-center gap-3 text-[11px] text-[var(--st-muted)]" role="separator">
+                <span class="h-px flex-1 bg-[var(--st-border)]"></span>
+                <span>{{ dayLabel(t, locale, turn.ts) }}</span>
+                <span class="h-px flex-1 bg-[var(--st-border)]"></span>
               </div>
 
-              <div
-                class="grid gap-2.5"
-                :class="turn.images.length > 1 ?'w-[min(100%,36rem)] grid-cols-1 min-[480px]:grid-cols-2' :''"
-                :style="turn.images.length > 1 ? undefined : { width: singleImageWidth(turn.ratio) }"
-              >
-                <figure v-for="(img, idx) in turn.images" :key="img.id" class="m-0 min-w-0">
-                  <!-- 完成 -->
-                  <div v-if="img.status ==='done' && img.blob" class="group/img relative overflow-hidden rounded-2xl border border-[var(--st-border)] bg-[var(--st-panel-soft)] shadow-[var(--st-shadow)] transition-all duration-200 hover:border-[var(--st-accent-border)]">
-                    <button type="button" class="block w-full cursor-zoom-in overflow-hidden" :aria-label="t('canvasChat.preview')" @click="openGallery(turn, img)">
-                      <img :src="blobUrl(img.blob)" class="block select-none object-contain transition-transform duration-300 group-hover/img:scale-[1.015]" :class="turn.images.length === 1 ? 'mx-auto h-auto max-h-[min(22rem,44vh)] w-full' : 'h-auto w-full'" :alt="turn.prompt.slice(0, 60)" loading="lazy" />
-                    </button>
-                    <span v-if="img.kind ==='variant'" class="absolute left-2.5 top-2.5 rounded-full border border-white/20 bg-indigo-500/80 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">{{ t('canvasChat.variantTag') }}</span>
-                    <span v-if="img.starred" class="pointer-events-none absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-amber-400/90 text-slate-950 shadow" aria-hidden="true"><Icon name="star" size="xs" /></span>
-                    <!-- 悬浮操作 -->
-                    <div class="absolute inset-x-0 bottom-0 flex items-end justify-end gap-1.5 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent p-2.5 transition-opacity sm:pointer-events-none sm:opacity-0 sm:group-hover/img:pointer-events-auto sm:group-hover/img:opacity-100 sm:group-focus-within/img:pointer-events-auto sm:group-focus-within/img:opacity-100">
-                      <button type="button" :class="[overlayBtn, img.starred ? '!bg-amber-400/90 !text-slate-950 !border-amber-200' : '']" :aria-pressed="Boolean(img.starred)" :aria-label="t(img.starred ? 'canvasChat.unstarImage' : 'canvasChat.starImage')" :title="t(img.starred ? 'canvasChat.unstarImage' : 'canvasChat.starImage')" @click="toggleChatImageStar(turn.id, img.id)"><Icon name="star" size="xs" /></button>
-                      <button type="button" :class="overlayBtn" :aria-label="t('canvas.sendToVideoFrame')" :title="t('canvas.sendToVideoFrame')" @click="sendToVideo(turn, img)"><Icon name="play" size="xs" /></button>
-                      <button type="button" :class="overlayBtn" :disabled="draftRefs.length >= MAX_REFS" :aria-label="t('canvasChat.useAsRef')" :title="t('canvasChat.useAsRef')" @click="addImageAsRef(img)"><Icon name="link" size="xs" /></button>
-                      <button type="button" :class="overlayBtn" :disabled="busy" :aria-label="t('canvasChat.redraw')" :title="t('canvasChat.redraw')" @click="redrawTurn(turn)"><Icon name="refresh" size="xs" /></button>
-                      <button type="button" :class="overlayBtn" data-testid="image-copy-btn" :aria-label="t('canvasChat.copyImage')" :title="t('canvasChat.copyImage')" @click="copyImageToClipboard(img.blob)"><Icon name="copy" size="xs" /></button>
-                      <button type="button" :class="overlayBtn" :aria-label="t('imageStudio.download')" :title="t('imageStudio.download')" @click="downloadImage(turn, img)"><Icon name="download" size="xs" /></button>
+              <article class="night-turn rounded-2xl border border-[var(--st-border)] bg-[var(--st-panel)] p-3 sm:p-4" data-testid="image-turn">
+                <div class="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:gap-4">
+                  <div class="min-w-0 flex-1">
+                    <p class="m-0 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-[var(--st-text)] [overflow-wrap:anywhere]" :title="turn.prompt">{{ turn.prompt }}</p>
+                    <details v-if="turn.polished" class="mt-1 text-xs text-[var(--st-text-soft)]">
+                      <summary class="cursor-pointer select-none">✨ {{ t('canvasChat.polishedPrompt') }}</summary>
+                      <div class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ turn.polished }}</div>
+                    </details>
+                    <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11px] text-[var(--st-muted)]">
+                      <span v-if="turn.origin" class="rounded-full bg-[var(--st-surface)] px-2 py-px text-[10px] font-medium text-[var(--st-text-soft)]">{{ turn.origin === 'redraw' ? t('canvasChat.redrawTag') : t('canvasChat.variantTag') }}</span>
+                      <span class="tabular-nums">{{ turnMeta(turn) }}</span>
+                      <span v-if="turn.status === 'running'" class="tabular-nums text-[var(--st-text-soft)]">{{ t('canvasChat.generatingN', { done: doneCount(turn), total: turn.images.length }) }} · {{ t('imageStudio.elapsed', { n: elapsedOf(turn) }) }}</span>
+                      <span v-else-if="turn.status === 'cancelled'" class="text-[var(--st-warn)]">{{ t('canvasChat.stopped') }}</span>
+                      <span v-else-if="turn.ms" class="tabular-nums">{{ t('canvasChat.tookSeconds', { n: (turn.ms / 1000).toFixed(1) }) }}</span>
+                      <span v-if="turn.status !== 'running' && turnBilledCost(turn)" class="rounded-full border border-[var(--st-border)] bg-[var(--st-surface)] px-2 py-0.5 font-medium tabular-nums text-[var(--st-text-soft)]">{{ t('canvasChat.billedCost', { cost: turnBilledCost(turn) }) }}</span>
+                      <span v-if="turn.refs.length" class="inline-flex items-center gap-1">
+                        <span>{{ t('canvasChat.withRefs', { n: turn.refs.length }) }}</span>
+                        <button
+                          v-for="(r, i) in turn.refs"
+                          :key="i"
+                          type="button"
+                          class="h-7 w-7 cursor-zoom-in overflow-hidden rounded-md border border-[var(--st-border)] bg-[var(--st-panel-soft)] transition hover:border-[var(--st-border-strong)]"
+                          :aria-label="t('canvasChat.refN', { n: i + 1 })"
+                          @click="previewSingle(blobUrl(r), t('canvasChat.refN', { n: i + 1 }))"
+                        ><img :src="blobUrl(r)" class="h-full w-full object-cover" :alt="t('canvasChat.refN', { n: i + 1 })" /></button>
+                      </span>
                     </div>
                   </div>
-                  <!-- 失败 -->
-                  <div
-                    v-else-if="img.status ==='failed'"
-                    class="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-[var(--st-danger-border)] bg-[var(--st-danger-soft)] p-3 text-center"
-                    :style="{ aspectRatio: aspectOf(turn.ratio), minHeight:'8rem' }"
-                  >
-                    <Icon name="xCircle" size="md" class="text-[var(--st-danger)]" />
-                    <span class="text-xs font-medium text-[var(--st-danger)]">{{ t('canvasChat.imageFailed') }}</span>
-                    <span class="line-clamp-4 max-w-full select-text break-all text-[11px] text-[var(--st-danger)]/85">{{ img.error || t('imageStudio.generateFailed') }}</span>
-                    <button type="button" :disabled="busy" class="mt-0.5 rounded-full border border-[var(--st-danger-border)] bg-[var(--st-panel)] px-3 py-0.5 text-[11px] text-[var(--st-danger)] hover:border-[var(--st-danger)] disabled:opacity-50" @click="retryImage(turn, img)">{{ t('imageStudio.retry') }}</button>
+                  <div class="flex shrink-0 flex-wrap items-center gap-1">
+                    <button type="button" :class="msgActBtn" :aria-label="t('canvasChat.fillPrompt')" :title="t('canvasChat.fillPrompt')" @click="composer?.setText(turn.prompt)"><Icon name="edit" size="xs" /></button>
+                    <template v-if="turn.status !== 'running'">
+                      <button
+                        v-if="failedCount(turn) > 1"
+                        type="button"
+                        class="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--st-danger-border)] bg-[var(--st-danger-soft)] px-2.5 text-[11px] font-semibold text-[var(--st-danger)] transition-colors hover:border-[var(--st-danger)] disabled:opacity-40"
+                        data-testid="image-retry-failed-all"
+                        :disabled="busy"
+                        @click="retryFailedTurn(turn)"
+                      ><Icon name="refresh" size="xs" aria-hidden="true" /><span>{{ t('canvasChat.retryAllFailed', { n: failedCount(turn) }) }}</span></button>
+                      <button type="button" class="studio-btn studio-btn--ghost min-h-9" :disabled="busy" @click="redrawTurn(turn)"><Icon name="refresh" size="xs" />{{ t('canvasChat.redraw') }}</button>
+                    </template>
+                    <StudioActionMenu>
+                      <button type="button" @click="copyPrompt(turn)"><Icon name="copy" size="sm" />{{ t('canvasChat.copyPrompt') }}</button>
+                      <button type="button" data-testid="image-save-prompt" @click="quickSavePrompt(turn.prompt, t('canvas.kindImage'))"><Icon name="bookmark" size="sm" />{{ t('canvas.saveAsPrompt') }}</button>
+                      <template v-if="turn.status !== 'running'">
+                        <button type="button" :disabled="busy" @click="variantOf(turn)"><Icon name="plus" size="sm" />{{ t('canvasChat.variant') }}</button>
+                        <button type="button" class="danger" @click="confirmDeleteTurn(turn.id)"><Icon name="trash" size="sm" />{{ t('canvasChat.deleteTurn') }}</button>
+                      </template>
+                    </StudioActionMenu>
                   </div>
-                  <!-- 生成中:极光骨架屏 -->
-                  <div
-                    v-else
-                    class="chat-skeleton relative flex flex-col items-center justify-center gap-2.5 overflow-hidden rounded-2xl border border-[var(--st-accent-border)]/45"
-                    :style="{ aspectRatio: aspectOf(turn.ratio), minHeight:'9rem' }"
-                  >
-                    <span class="chat-aurora-orb" aria-hidden="true"></span>
-                    <span class="relative z-[1] text-[13px] font-medium text-[var(--st-text)]">{{ t('imageStudio.generating') }}</span>
-                    <small class="relative z-[1] text-[11px] text-[var(--st-muted)]">{{ turn.images.length > 1 ? t('canvasChat.imageN', { n: idx + 1 }) : t('imageStudio.elapsed', { n: elapsedOf(turn) }) }}</small>
-                  </div>
-                  <!-- 参数小字 -->
-                  <figcaption class="mt-1.5 truncate px-1 text-[11px] text-[var(--st-muted)]" :title="caption(turn, img)">{{ caption(turn, img) }}</figcaption>
-                </figure>
-              </div>
+                </div>
+
+                <div
+                  class="mt-3 grid gap-2.5"
+                  :class="streamGridClass(turn.images.length)"
+                  :style="{ width: turn.images.length > 1 ? streamGridWidth(turn.ratio, turn.images.length) : streamSingleWidth(turn.ratio) }"
+                >
+                  <figure v-for="(img, idx) in turn.images" :key="img.id" class="m-0 min-w-0">
+                    <!-- 完成 -->
+                    <div v-if="img.status === 'done' && img.blob" class="group/img relative overflow-hidden rounded-xl border border-[var(--st-border)] bg-[var(--st-panel-soft)] transition-colors duration-200 hover:border-[var(--st-accent-border)]">
+                      <button type="button" class="image-thumbnail block w-full cursor-zoom-in overflow-hidden" :aria-pressed="touchSelection ? selectedId === img.id : undefined" :aria-label="thumbnailLabel(img, turn)" :title="caption(turn, img)" @click="selectOrPreview(turn, img)">
+                        <img :src="blobUrl(img.blob)" class="block h-auto w-full select-none object-contain transition-transform duration-300 group-hover/img:scale-[1.015]" :class="turn.images.length === 1 ? 'max-h-[min(30rem,60vh)]' : ''" :alt="turn.prompt.slice(0, 60)" loading="lazy" />
+                      </button>
+                      <span v-if="img.kind === 'variant'" class="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-white/20 bg-indigo-500/80 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">{{ t('canvasChat.variantTag') }}</span>
+                      <span v-if="img.starred" class="pointer-events-none absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-amber-400/90 text-slate-950 shadow" aria-hidden="true"><Icon name="star" size="xs" /></span>
+                      <ChatDrawImageActions
+                        v-if="!touchSelection"
+                        :starred="Boolean(img.starred)"
+                        :refs-full="draftRefs.length >= MAX_REFS"
+                        @continue="continueFrom(img)"
+                        @star="toggleChatImageStar(turn.id, img.id)"
+                        @video="sendToVideo(turn, img)"
+                        @copy="copyImageToClipboard(img.blob)"
+                        @download="downloadImage(turn, img)"
+                      />
+                    </div>
+                    <!-- 失败 -->
+                    <div
+                      v-else-if="img.status === 'failed'"
+                      class="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--st-danger-border)] bg-[var(--st-danger-soft)] p-3 text-center"
+                      :style="{ aspectRatio: aspectOf(turn.ratio), minHeight: '8rem' }"
+                    >
+                      <Icon name="xCircle" size="md" class="text-[var(--st-danger)]" />
+                      <span class="text-xs font-medium text-[var(--st-danger)]">{{ t('canvasChat.imageFailed') }}</span>
+                      <span class="line-clamp-4 max-w-full select-text break-all text-[11px] text-[var(--st-danger)]/85">{{ img.error || t('imageStudio.generateFailed') }}</span>
+                      <button type="button" :disabled="busy" class="mt-0.5 rounded-full border border-[var(--st-danger-border)] bg-[var(--st-panel)] px-3 py-0.5 text-[11px] text-[var(--st-danger)] hover:border-[var(--st-danger)] disabled:opacity-50" @click="retryImage(turn, img)">{{ t('imageStudio.retry') }}</button>
+                    </div>
+                    <!-- 生成中:极光骨架屏 -->
+                    <div
+                      v-else
+                      class="chat-skeleton relative flex flex-col items-center justify-center gap-2.5 overflow-hidden rounded-xl border border-[var(--st-accent-border)]/45"
+                      :style="{ aspectRatio: aspectOf(turn.ratio), minHeight: '8rem' }"
+                    >
+                      <span class="chat-aurora-orb" aria-hidden="true"></span>
+                      <span class="relative z-[1] text-[13px] font-medium text-[var(--st-text)]">{{ t('imageStudio.generating') }}</span>
+                      <small class="relative z-[1] text-[11px] text-[var(--st-muted)]">{{ turn.images.length > 1 ? t('canvasChat.imageN', { n: idx + 1 }) : t('imageStudio.elapsed', { n: elapsedOf(turn) }) }}</small>
+                    </div>
+                  </figure>
+                </div>
+              </article>
+            </template>
+          </template>
+
+          <!-- 画廊:平铺当前会话已完成的图片,最新在前 -->
+          <template v-else>
+            <div v-if="!galleryNewestFirst.length" class="py-16 text-center text-sm text-[var(--st-muted)]">{{ t('canvasChat.galleryEmpty') }}</div>
+            <div v-else class="columns-2 gap-3 sm:columns-3 xl:columns-4" data-testid="image-gallery">
+              <figure
+                v-for="g in galleryNewestFirst"
+                :key="`${g.turn.id}:${g.img.id}`"
+                class="group/img relative m-0 mb-3 break-inside-avoid overflow-hidden rounded-xl border border-[var(--st-border)] bg-[var(--st-panel-soft)] transition-colors duration-200 hover:border-[var(--st-accent-border)]"
+              >
+                <button type="button" class="image-thumbnail block w-full cursor-zoom-in overflow-hidden" :aria-pressed="touchSelection ? selectedId === g.img.id : undefined" :aria-label="thumbnailLabel(g.img, g.turn)" :title="`${g.turn.prompt.slice(0, 80)} — ${caption(g.turn, g.img)}`" @click="selectOrPreview(g.turn, g.img)">
+                  <img :src="blobUrl(g.img.blob)" class="block h-auto w-full select-none object-contain transition-transform duration-300 group-hover/img:scale-[1.015]" :alt="g.turn.prompt.slice(0, 60)" loading="lazy" />
+                </button>
+                <span v-if="g.img.starred" class="pointer-events-none absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-amber-400/90 text-slate-950 shadow" aria-hidden="true"><Icon name="star" size="xs" /></span>
+                <ChatDrawImageActions
+                  v-if="!touchSelection"
+                  :starred="Boolean(g.img.starred)"
+                  :refs-full="draftRefs.length >= MAX_REFS"
+                  @continue="continueFrom(g.img)"
+                  @star="toggleChatImageStar(g.turn.id, g.img.id)"
+                  @video="sendToVideo(g.turn, g.img)"
+                  @copy="g.img.blob && copyImageToClipboard(g.img.blob)"
+                  @download="downloadImage(g.turn, g.img)"
+                />
+              </figure>
+            </div>
+            <div v-if="hasOlder" class="flex justify-center">
+              <button
+                type="button"
+                :disabled="loadingOlder"
+                class="rounded-full border border-[var(--st-border)] bg-[var(--st-panel)] px-3.5 py-1 text-xs font-semibold text-[var(--st-muted)] transition-colors hover:border-[var(--st-border-strong)] hover:text-[var(--st-text)] disabled:opacity-50"
+                @click="onLoadOlder"
+              >{{ t('canvasChat.loadOlder', { shown: turns.length }) }}</button>
             </div>
           </template>
 
@@ -199,7 +261,7 @@
 
       <!-- 回到最新 -->
       <button
-        v-if="!atBottom && turns.length"
+        v-if="viewMode === 'stream' && !atBottom && turns.length"
         type="button"
         class="absolute left-1/2 z-30 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--st-border)] bg-[var(--st-panel)]/95 text-[var(--st-text-soft)] shadow-lg backdrop-blur hover:text-[var(--st-text)]"
         :style="{ bottom: `${composerHeight + 12}px` }"
@@ -210,8 +272,17 @@
 
       <!-- 输入区 -->
       <div ref="composerWrap" class="relative z-30 shrink-0 px-3 pb-2 pt-1 sm:px-4">
-        <div v-if="!isHeroEmpty" class="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[var(--st-bg)]/90 to-transparent" aria-hidden="true"></div>
-        <ChatDrawComposer ref="composer" @preview="url => previewSingle(url, t('canvasChat.refPreview'))" />
+        <div v-if="selectedImage" class="image-selection-bar" data-testid="selected-image-actions" @keydown.esc="selectedId = ''">
+          <button type="button" class="studio-icon-btn" :aria-label="t('canvasChat.preview')" @click="openGallery(selectedImage.turn, selectedImage.img)">
+            <img :src="blobUrl(selectedImage.img.blob)" alt="" class="h-full w-full rounded-md object-cover">
+          </button>
+          <button type="button" class="studio-btn studio-btn--accent-soft" :disabled="draftRefs.length >= MAX_REFS" @click="continueFrom(selectedImage.img)"><Icon name="edit" size="sm" />{{ t('canvasChat.continueEdit') }}</button>
+          <button type="button" class="studio-btn studio-btn--quiet" :aria-label="t('canvas.sendToVideoFrame')" @click="sendToVideo(selectedImage.turn, selectedImage.img)"><Icon name="play" size="sm" /><span>{{ t('canvas.sendToVideoFrame') }}</span></button>
+          <button type="button" class="studio-icon-btn" :aria-label="t(selectedImage.img.starred ? 'canvasChat.unstarImage' : 'canvasChat.starImage')" :aria-pressed="Boolean(selectedImage.img.starred)" @click="toggleChatImageStar(selectedImage.turn.id, selectedImage.img.id)"><Icon name="star" size="sm" /></button>
+          <button type="button" class="studio-icon-btn" :aria-label="t('imageStudio.download')" @click="downloadImage(selectedImage.turn, selectedImage.img)"><Icon name="download" size="sm" /></button>
+          <button type="button" class="studio-icon-btn" :aria-label="t('common.close')" @click="selectedId = ''"><Icon name="x" size="sm" /></button>
+        </div>
+        <ChatDrawComposer v-show="!composerCollapsed" ref="composer" @preview="url => previewSingle(url, t('canvasChat.refPreview'))" />
       </div>
 
       <!-- Pollo 快捷胶囊与胶片灵感卡片(无轮次时显示在输入舱下方) -->
@@ -223,7 +294,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
+import { useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import StudioPolloHeroHeader from './StudioPolloHeroHeader.vue'
@@ -231,14 +303,16 @@ import StudioPolloShowcase from './StudioPolloShowcase.vue'
 import ChatDrawHistory from './chatdraw/ChatDrawHistory.vue'
 import ChatDrawComposer from './chatdraw/ChatDrawComposer.vue'
 import ChatDrawLightbox from './chatdraw/ChatDrawLightbox.vue'
-import { aspectOf, dayKey, dayLabel, qualityLabelOf, singleImageWidth, type LightboxItem } from './chatdraw/format'
+import ChatDrawImageActions from './chatdraw/ChatDrawImageActions.vue'
+import StudioActionMenu from './StudioActionMenu.vue'
+import { aspectOf, dayKey, dayLabel, qualityLabelOf, streamGridClass, streamGridWidth, streamSingleWidth, type LightboxItem } from './chatdraw/format'
 import { useAppStore } from '@/stores/app'
 import {
   MAX_REFS,
   turns, draftText, draftRefs, polishEnabled, polishing, loaded, hasOlder, loadingOlder, busy, initError,
   sessions, activeSessionId, activeSession, sessionNotices, runningSessionIds, totalImages,
   initChatDraw, loadOlderTurns, newSession, selectSession, renameSession, deleteSession, clearAllSessions,
-  addImageAsRef, redrawTurn, variantOf, retryImage, retryFailedTurn, deleteTurn, clearConversation, toggleChatImageStar,
+  addDraftRefs, redrawTurn, variantOf, retryImage, retryFailedTurn, deleteTurn, clearConversation, toggleChatImageStar,
   downloadImage, copyImageToClipboard, blobUrl, elapsedOf, formatUsdAmount, listChatAssetTurns, chatAssetRevision,
   type ChatImage, type ChatTurn
 } from '@/composables/useChatDrawEngine'
@@ -254,12 +328,25 @@ const { t, locale } = useI18n()
 const appStore = useAppStore()
 const { sendImageToVideo } = useStudioPromptHandoff()
 
-const msgActions = 'flex items-center gap-1 transition-opacity sm:pointer-events-none sm:opacity-0 sm:group-hover/u:pointer-events-auto sm:group-hover/u:opacity-100 sm:group-hover/a:pointer-events-auto sm:group-hover/a:opacity-100 sm:focus-within:pointer-events-auto sm:focus-within:opacity-100'
-const msgActBtn = 'flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--st-border)] bg-[var(--st-panel)] text-[var(--st-muted)] transition-colors hover:border-[var(--st-border-strong)] hover:text-[var(--st-text)] disabled:cursor-not-allowed disabled:opacity-40'
-const overlayBtn = 'flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-slate-950/65 text-white backdrop-blur-md shadow transition-all hover:bg-slate-900/90 hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50'
+const msgActBtn = 'flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--st-border)] text-[var(--st-muted)] hover:text-[var(--st-text)]'
+const composerCollapsed = ref(false)
+const toggleLabel = computed(() => t(composerCollapsed.value ? 'canvasChat.showComposer' : 'canvasChat.hideComposer'))
+const touchSelection = useMediaQuery('(max-width: 767px), (hover: none)')
+const selectedId = ref('')
+
+// ===== 结果视图:生成流 / 画廊 =====
+const VIEW_MODES = ['stream', 'gallery'] as const
+type ViewMode = typeof VIEW_MODES[number]
+const LS_VIEW_MODE = 'pollo_image_view_mode'
+const viewMode = ref<ViewMode>(localStorage.getItem(LS_VIEW_MODE) === 'gallery' ? 'gallery' : 'stream')
+function setViewMode(mode: ViewMode) {
+  viewMode.value = mode
+  try { localStorage.setItem(LS_VIEW_MODE, mode) } catch { /* Ignore storage failures */ }
+}
 
 const composer = ref<InstanceType<typeof ChatDrawComposer> | null>(null)
 const scroller = ref<HTMLElement | null>(null)
+const results = ref<HTMLElement | null>(null)
 const composerWrap = ref<HTMLElement | null>(null)
 const composerHeight = ref(160)
 const atBottom = ref(true)
@@ -376,9 +463,23 @@ async function onClear() {
   single.value = null
   lightIndex.value = -1
 }
+async function confirmDeleteTurn(id: string) {
+  if (await confirmStudio({ message: t('canvasChat.deleteTurnConfirm'), danger: true })) await deleteTurn(id)
+}
 function sendToVideo(turn: ChatTurn, img: ChatImage) {
   if (!img.blob) return
   void sendImageToVideo(img.blob, turn.polished || turn.prompt)
+}
+/** 基于此图继续改:把图片加入参考图并聚焦输入框,下一轮按参考图修改 */
+async function continueFrom(img: ChatImage) {
+  if (!img.blob || draftRefs.value.length >= MAX_REFS) return
+  const added = await addDraftRefs([toRaw(img.blob)])
+  if (!added) return
+  composerCollapsed.value = false
+  selectedId.value = ''
+  await nextTick()
+  appStore.showSuccess(t('canvasChat.continueEditReady'))
+  composer.value?.focus()
 }
 
 // ===== 消息 =====
@@ -400,6 +501,11 @@ function caption(turn: ChatTurn, img: ChatImage): string {
   const unit = img.status === 'done' && typeof turn.unitPrice === 'number' ? formatUsdAmount(turn.unitPrice) : ''
   return [turn.model, qualityLabelOf(t, turn.quality), size, unit].filter(Boolean).join(' · ')
 }
+/** 每轮参数行:模型 · 清晰度 · 尺寸 · 张数 */
+function turnMeta(turn: ChatTurn): string {
+  const size = turn.size !== 'auto' ? turn.size : turn.ratio
+  return [turn.model, qualityLabelOf(t, turn.quality), size, t('canvasChat.countN', { n: turn.images.length })].filter(Boolean).join(' · ')
+}
 async function copyPrompt(turn: ChatTurn) {
   try {
     await navigator.clipboard.writeText(turn.polished || turn.prompt)
@@ -416,6 +522,23 @@ const single = ref<LightboxItem | null>(null)
 const gallery = computed<GalleryEntry[]>(() =>
   turns.value.flatMap(turn => turn.images.filter(img => img.status === 'done' && img.blob).map(img => ({ turn, img })))
 )
+const galleryNewestFirst = computed(() => [...gallery.value].reverse())
+const selectedImage = computed(() => touchSelection.value && selectedId.value
+  ? gallery.value.find(g => g.img.id === selectedId.value)
+  : undefined)
+function thumbnailLabel(img: ChatImage, turn: ChatTurn) {
+  const action = touchSelection.value && selectedId.value !== img.id ? 'canvasChat.selectImage' : 'canvasChat.preview'
+  return `${t(action)} · ${turn.prompt.slice(0, 40)}`
+}
+function selectOrPreview(turn: ChatTurn, img: ChatImage) {
+  if (touchSelection.value && selectedId.value !== img.id) selectedId.value = img.id
+  else openGallery(turn, img)
+}
+watch([viewMode, activeSessionId, touchSelection, () => turns.value.length], () => {
+  selectedId.value = ''
+  composerCollapsed.value = false
+})
+watch([draftText, () => draftRefs.value.length], () => { composerCollapsed.value = false })
 const lightItems = computed<LightboxItem[]>(() => single.value
   ? [single.value]
   : gallery.value.map(g => ({
@@ -460,13 +583,17 @@ watch(lightIndex, v => { if (v < 0) single.value = null })
 watch(activeSessionId, () => { lightIndex.value = -1 })
 
 // ===== 滚动 =====
-const STICK_PX = 160
+const STICK_PX = 64
 function onScroll() {
   const el = scroller.value
-  if (!el) return
+  if (!el || viewMode.value !== 'stream' || !el.clientHeight) return
   atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX
 }
 async function onLoadOlder() {
+  if (viewMode.value === 'gallery') {
+    await loadOlderTurns()
+    return
+  }
   const el = scroller.value
   const prevHeight = el?.scrollHeight ?? 0
   const prevTop = el?.scrollTop ?? 0
@@ -477,14 +604,37 @@ async function onLoadOlder() {
   }
 }
 function scrollToBottom(force = false) {
+  if (viewMode.value !== 'stream') return
   if (!force && !atBottom.value) return
   void nextTick(() => {
     const el = scroller.value
-    if (!el) return
+    if (!el || !el.clientHeight || (!force && !atBottom.value)) return
     el.scrollTop = el.scrollHeight
     atBottom.value = true
   })
 }
+// KeepAlive restores the tab before lazy images have necessarily settled.
+onActivated(() => scrollToBottom(true))
+useResizeObserver([results, scroller], () => {
+  if (!loadingOlder.value) scrollToBottom()
+})
+
+// 切换视图:生成流回到最新,画廊从最新(顶部)开始
+watch(viewMode, mode => {
+  if (mode === 'stream') {
+    scrollToBottom(true)
+    return
+  }
+  void nextTick(() => { if (scroller.value) scroller.value.scrollTop = 0 })
+})
+// 在画廊里发起新一轮生成时切回生成流,便于查看进度
+watch(
+  () => [activeSessionId.value, turns.value.at(-1)?.id] as const,
+  ([sid, lastId], [prevSid, prevLastId]) => {
+    if (sid !== prevSid || !lastId || lastId === prevLastId) return
+    if (viewMode.value === 'gallery' && turns.value.at(-1)?.status === 'running') setViewMode('stream')
+  }
+)
 // 新轮次/新图完成/润色开始时,若用户停在底部则跟随
 watch(
   () => [turns.value.length, turns.value.at(-1)?.images.map(i => i.status).join(',') ?? '', polishing.value],
@@ -517,15 +667,44 @@ onBeforeUnmount(() => { unregisterTopbar?.(); ro?.disconnect() })
 </script>
 
 <style>
+.image-thumbnail[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--st-accent);
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 1px white;
+  pointer-events: none;
+}
+.image-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  max-width: 540px;
+  margin: 0 auto 6px;
+  padding: 4px;
+  background: var(--st-panel-solid);
+  border-block: 1px solid var(--st-border);
+}
+.image-selection-bar .studio-icon-btn { flex: none; width: 36px; height: 36px; padding: 0; }
+.image-selection-bar [aria-pressed="true"] { color: var(--st-warn); background: var(--st-warn-soft); }
+.image-selection-bar .studio-btn { min-width: 36px; min-height: 36px; padding: 0 7px; font-size: 12px; }
+@media (max-width: 400px) {
+  .image-selection-bar .studio-btn--quiet span { display: none; }
+}
+@media (max-width: 360px) {
+  .image-selection-bar .studio-btn--accent-soft svg { display: none; }
+}
 /* Cyber Neon shimmer skeleton for generating image frames */
 .chat-skeleton {
   background:
     linear-gradient(
       115deg,
       var(--st-panel-soft) 18%,
-      rgba(167, 139, 250, 0.14) 38%,
-      rgba(59, 130, 246, 0.22) 50%,
-      rgba(168, 85, 247, 0.16) 62%,
+      rgba(129, 140, 248, 0.16) 38%,
+      rgba(99, 102, 241, 0.24) 50%,
+      rgba(129, 140, 248, 0.16) 62%,
       var(--st-panel-soft) 82%
     );
   background-size: 240% 100%;
@@ -537,7 +716,7 @@ onBeforeUnmount(() => { unregisterTopbar?.(); ro?.disconnect() })
   width: 38px;
   height: 38px;
   border-radius: 9999px;
-  background: var(--st-pill-gradient, rgba(167, 139, 250, 0.14));
+  background: var(--st-pill-gradient, rgba(99, 102, 241, 0.16));
   box-shadow: none;
 }
 .chat-aurora-orb::before {
@@ -546,9 +725,9 @@ onBeforeUnmount(() => { unregisterTopbar?.(); ro?.disconnect() })
   inset: -2px;
   border-radius: 9999px;
   border: 2px solid transparent;
-  border-top-color: var(--st-accent, #a78bfa);
-  border-right-color: #3b82f6;
-  border-bottom-color: #a855f7;
+  border-top-color: var(--st-accent, #6366f1);
+  border-right-color: #818cf8;
+  border-bottom-color: #38bdf8;
   animation: chat-orb-spin 1.15s linear infinite;
 }
 @keyframes chat-shimmer {

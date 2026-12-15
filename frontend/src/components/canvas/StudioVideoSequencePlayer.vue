@@ -312,16 +312,16 @@ function downloadSelected() {
   --vseq-accent-text: #5b21b6;
 }
 .vseq-backdrop.dark {
-  --vseq-bg: #121722;
-  --vseq-surface: #1a2232;
-  --vseq-border: #2a3548;
-  --vseq-text: #f1f5f9;
-  --vseq-soft: #cbd5e1;
-  --vseq-muted: #94a3b8;
-  --vseq-accent: #a78bfa;
-  --vseq-accent-soft: rgba(167, 139, 250, 0.16);
-  --vseq-accent-border: rgba(167, 139, 250, 0.45);
-  --vseq-accent-text: #ddd6fe;
+  --vseq-bg: #181a28;
+  --vseq-surface: #212437;
+  --vseq-border: #292d44;
+  --vseq-text: #f0f1fa;
+  --vseq-soft: #c6cae3;
+  --vseq-muted: #a3a9c8;
+  --vseq-accent: #6366f1;
+  --vseq-accent-soft: rgba(99, 102, 241, 0.18);
+  --vseq-accent-border: rgba(129, 140, 248, 0.46);
+  --vseq-accent-text: #a5b4fc;
 }
 .vseq-dialog {
   width: min(980px, 100%);

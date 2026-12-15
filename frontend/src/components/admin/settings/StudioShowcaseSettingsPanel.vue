@@ -421,16 +421,45 @@
                 class="rounded-lg border border-gray-200 bg-gray-50/50 p-3 space-y-2.5 dark:border-dark-700 dark:bg-dark-800/50"
               >
                 <div class="flex flex-wrap items-center gap-2">
-                  <select
-                    v-model="chip.icon"
-                    class="input w-32 text-xs"
+                  <Select
+                    :model-value="safeIcon(chip.icon)"
+                    :options="chipIconOptions"
+                    :searchable="false"
                     :aria-label="t('admin.settings.studioShowcase.chipIcon')"
-                    @change="markDirty"
+                    class="w-40 shrink-0"
+                    data-testid="showcase-chip-icon-select"
+                    @update:model-value="(val) => updateChipIcon(chip, val)"
                   >
-                    <option v-for="iconName in STUDIO_CHIP_ICONS" :key="iconName" :value="iconName">
-                      {{ iconName }}
-                    </option>
-                  </select>
+                    <template #selected="{ option }">
+                      <span class="inline-flex min-w-0 items-center gap-2 text-xs font-medium">
+                        <Icon
+                          :name="safeIcon(String(option?.value ?? chip.icon))"
+                          size="sm"
+                          class="shrink-0 text-primary-600 dark:text-primary-400"
+                          aria-hidden="true"
+                        />
+                        <span class="truncate">{{ option?.label ?? chipIconLabel(chip.icon) }}</span>
+                      </span>
+                    </template>
+                    <template #option="{ option, selected }">
+                      <span class="inline-flex min-w-0 flex-1 items-center gap-2 text-xs">
+                        <Icon
+                          :name="safeIcon(String(option.value))"
+                          size="sm"
+                          class="shrink-0 text-primary-600 dark:text-primary-400"
+                          aria-hidden="true"
+                        />
+                        <span class="truncate">{{ option.label }}</span>
+                      </span>
+                      <Icon
+                        v-if="selected"
+                        name="check"
+                        size="sm"
+                        class="shrink-0 text-primary-500"
+                        aria-hidden="true"
+                      />
+                    </template>
+                  </Select>
                   <input
                     v-model="chip.label"
                     type="text"
@@ -756,19 +785,21 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon, { type IconName } from '@/components/icons/Icon.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import Select from '@/components/common/Select.vue'
 import { useAppStore } from '@/stores'
 import {
   getStudioShowcaseConfig,
   updateStudioShowcaseConfig,
   type StudioChatShowcaseItem,
   type StudioMediaShowcaseCard,
+  type StudioQuickChipItem,
   type StudioShowcaseConfig
 } from '@/api/admin/settings'
 import { createDefaultStudioShowcaseConfig } from '@/api/studioShowcase'
 import {
   STUDIO_CHAT_ROLE_ARTS,
   STUDIO_CHIP_ICONS,
-  STUDIO_MEDIA_FALLBACK_COVERS,
+  studioMediaCover,
   applyStudioShowcaseConfig,
   buildBuiltinChatShowcaseItems,
   buildBuiltinImageCards,
@@ -820,6 +851,22 @@ function safeIcon(icon?: string): IconName {
   return isAllowedChipIcon(icon) ? icon : 'sparkles'
 }
 
+function chipIconLabel(icon?: string): string {
+  return t(`admin.settings.studioShowcase.chipIcons.${safeIcon(icon)}`)
+}
+
+const chipIconOptions = computed(() =>
+  STUDIO_CHIP_ICONS.map((iconName) => ({
+    value: iconName,
+    label: chipIconLabel(iconName)
+  }))
+)
+
+function updateChipIcon(chip: StudioQuickChipItem, value: unknown) {
+  chip.icon = safeIcon(typeof value === 'string' ? value : undefined)
+  markDirty()
+}
+
 function resolveChatThumb(item: StudioChatShowcaseItem): string {
   if (item.image_url?.trim()) return item.image_url.trim()
   if (item.role_id === 'storyboard' || item.role_id === 'photographer' || item.role_id === 'scriptwriter') {
@@ -830,7 +877,7 @@ function resolveChatThumb(item: StudioChatShowcaseItem): string {
 
 function resolveMediaCover(card: StudioMediaShowcaseCard, idx: number): string {
   if (card.image_url?.trim()) return card.image_url.trim()
-  return STUDIO_MEDIA_FALLBACK_COVERS[idx % STUDIO_MEDIA_FALLBACK_COVERS.length]
+  return studioMediaCover(activeModule.value === 'video' ? 'video' : 'image', idx)
 }
 
 function moduleStatusLabel(key: ModuleKey): string {

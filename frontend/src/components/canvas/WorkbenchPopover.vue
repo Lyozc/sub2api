@@ -7,6 +7,7 @@ let seq = 0
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, watch } from 'vue'
+import { useStudioSheet } from './useStudioSheet'
 
 const props = withDefaults(
   defineProps<{
@@ -25,24 +26,25 @@ const owner = Symbol('workbench-popover')
 const panelId = `wb-popover-${++seq}`
 const root = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
-const panel = ref<HTMLElement>()
 const style = ref<Record<string, string>>({})
 const isOpen = computed(() => openOwner.value === owner)
+const { mobile, panel } = useStudioSheet(isOpen, () => close(true))
 const GAP = 8
 const MARGIN = 8
 
 function position() {
   const button = trigger.value
-  if (!button) return
+  if (!button || mobile.value) return
   const rect = button.getBoundingClientRect()
   const vw = window.innerWidth
   const vh = window.innerHeight
-  const shellTop = root.value?.closest('.studio-shell')?.getBoundingClientRect().top ?? 0
+  const shell = root.value?.closest('.studio-shell')?.getBoundingClientRect()
+  const shellTop = shell?.top ?? 0
   const topBound = shellTop > 52 ? Math.max(MARGIN, Math.min(shellTop - 4, 68)) : MARGIN
   const width = Math.min(props.width, vw - MARGIN * 2)
   const left = Math.min(Math.max(MARGIN, rect.left), vw - width - MARGIN)
   const spaceAbove = rect.top - GAP - topBound
-  const spaceBelow = vh - rect.bottom - GAP - MARGIN
+  const spaceBelow = Math.min(vh, shell?.bottom || vh) - rect.bottom - GAP - MARGIN
   const naturalH = Math.min(panel.value?.scrollHeight || 360, 480)
   const preferBelow = rect.top < vh * 0.58 && spaceBelow >= Math.min(naturalH, 260) && spaceBelow >= spaceAbove - 40
   const above = props.placement === 'top'
@@ -97,11 +99,13 @@ function bind(on: boolean) {
   }
 }
 
+watch(mobile, () => { if (isOpen.value) close(true) })
 watch(isOpen, (value) => {
   bind(value)
   if (value) {
     position()
     emit('open')
+    if (mobile.value) return
     void nextTick(() => {
       position()
       const focusable = Array.from(panel.value?.querySelectorAll<HTMLElement>(
@@ -142,23 +146,32 @@ defineExpose({ open, close, isOpen })
     >
       <slot name="trigger" />
     </button>
-    <div
+    <component
+      :is="mobile ? 'dialog' : 'div'"
       v-show="isOpen"
       :id="panelId"
       ref="panel"
       class="wb-popover-panel"
       role="dialog"
+      :aria-modal="mobile || undefined"
       :aria-label="label"
       tabindex="-1"
-      :style="style"
+      :class="{ 'studio-sheet': mobile }"
+      :style="mobile ? undefined : style"
+      @cancel.prevent="close(true)"
+      @click.self="mobile && close(true)"
     >
+      <div v-if="mobile" class="studio-sheet-title">
+        <strong>{{ label }}</strong>
+        <button v-if="!$slots.footer" type="button" class="studio-btn studio-btn--ghost" @click="close(true)">{{ $t('common.close') }}</button>
+      </div>
       <div class="wb-popover-body">
         <slot :close="close" />
       </div>
       <div v-if="$slots.footer" class="wb-popover-footer">
         <slot name="footer" :close="close" />
       </div>
-    </div>
+    </component>
   </div>
 </template>
 
@@ -235,6 +248,9 @@ defineExpose({ open, close, isOpen })
   padding: 8px 12px;
   border-top: 1px solid var(--vs-border);
   background: var(--vs-bg);
+}
+.studio-sheet .wb-popover-footer {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
 .wb-popover-panel:focus {
   outline: none;

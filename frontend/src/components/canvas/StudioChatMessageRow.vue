@@ -154,9 +154,6 @@
       <button v-if="!assistant && message.content" type="button" class="studio-btn studio-btn--quiet studio-btn--sm" data-testid="chat-edit-user" :disabled="retryDisabled" @click="startUserEdit">
         <Icon name="edit" size="xs" />{{ t('studioChat.editMessage') }}
       </button>
-      <button v-if="!streaming && message.content" type="button" class="studio-btn studio-btn--quiet studio-btn--sm" data-testid="chat-fork-msg" :disabled="retryDisabled" @click="emit('fork')">
-        <Icon name="branch" size="xs" />{{ t('studioChat.forkHere') }}
-      </button>
       <button v-if="previewable" type="button" class="studio-btn studio-btn--quiet studio-btn--sm" :aria-pressed="previewVisible" @click="emit('togglePreview')">
         <Icon name="eye" size="xs" />{{ previewVisible ? t('studioChat.showHtmlCode') : t('studioChat.previewHtml') }}
       </button>
@@ -166,12 +163,17 @@
       <button v-if="previewVisible && previewable" type="button" class="studio-btn studio-btn--quiet studio-btn--sm" @click="replayPreview">
         <Icon name="refresh" size="xs" />{{ t('studioChat.replayHtml') }}
       </button>
-      <button v-if="!streaming" type="button" class="studio-btn studio-btn--quiet studio-btn--sm" data-testid="chat-delete-msg" :disabled="retryDisabled" :aria-label="t('studioChat.deleteMessage')" :title="t('studioChat.deleteMessage')" @click="emit('deleteMsg')">
-        <Icon name="trash" size="xs" />
-      </button>
-      <button v-if="canRegenerate" type="button" class="studio-btn studio-btn--ghost studio-btn--sm" :title="t('studioChat.retryHint')" :disabled="retryDisabled" @click="emit('retry')">
+      <button v-if="canRegenerate" type="button" class="studio-btn studio-btn--ghost studio-btn--sm" data-testid="chat-regenerate" :title="t('studioChat.retryHint')" :disabled="retryDisabled" @click="emit('retry')">
         <Icon name="refresh" size="xs" />{{ t(retryable ? 'studioChat.retryReply' : 'studioChat.regenerate') }}
       </button>
+      <StudioActionMenu v-if="!streaming">
+        <button v-if="message.content" type="button" data-testid="chat-fork-msg" :disabled="retryDisabled" @click="emit('fork')">
+          <Icon name="branch" size="sm" />{{ t('studioChat.forkHere') }}
+        </button>
+        <button type="button" class="danger" data-testid="chat-delete-msg" :disabled="retryDisabled" @click="emit('deleteMsg')">
+          <Icon name="trash" size="sm" />{{ t('studioChat.deleteMessage') }}
+        </button>
+      </StudioActionMenu>
     </div>
 
     <StudioChatPromptHandoff
@@ -213,6 +215,7 @@ import { useI18n } from 'vue-i18n'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import Icon from '@/components/icons/Icon.vue'
+import StudioActionMenu from './StudioActionMenu.vue'
 import StudioChatAttachments from './StudioChatAttachments.vue'
 import type { StudioChatMessage } from '@/composables/studioChatStorage'
 import { studioChatHTTP2ErrorMessage } from '@/composables/studioChatStream'
@@ -485,7 +488,7 @@ function replayPreview() { previewRun.value++ }
 .chat-message.is-user .chat-avatar { border-color: var(--st-accent-border); background: var(--st-pill-gradient, var(--st-accent-soft)); color: var(--st-accent-text); }
 .chat-user-text { padding: 10px 15px; border: 1px solid var(--st-accent-border); border-radius: 18px 4px 18px 18px; background: var(--st-pill-gradient, var(--st-accent-soft)); color: var(--st-text); box-shadow: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.75; }
 
-.chat-message-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chat-message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chat-message.is-user .chat-message-actions { justify-content: flex-end; }
 .chat-message-note, .chat-message-error { margin-top: 10px; font-size: 12px; overflow-wrap: anywhere; }
 .chat-message-note { color: var(--st-muted); }

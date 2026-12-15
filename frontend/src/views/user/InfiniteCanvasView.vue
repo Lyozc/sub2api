@@ -8,6 +8,7 @@
       class="studio-shell studio-frame studio-night relative flex flex-col overflow-hidden"
       :class="standalone ? 'studio-night--standalone' : 'studio-night--embedded'"
       :data-studio-theme="studioTheme"
+      @mousedown.capture="preservePromptFocus"
     >
       <header class="studio-topbar studio-modebar shrink-0" :class="{ 'has-brand': standalone }">
         <div class="studio-modebar-lead">
@@ -147,6 +148,12 @@ const authStore = useAuthStore()
 const { fillPrompt } = useStudioPromptHandoff()
 
 const standalone = computed(() => route.query.standalone === '1')
+// Restoring the dock between mousedown and click would move the target under the pointer.
+function preservePromptFocus(event: MouseEvent) {
+  if (standalone.value || event.button !== 0 || !window.matchMedia('(max-width: 1023px)').matches) return
+  if (document.activeElement?.matches('.pollo-omni-box textarea') && event.target instanceof Element &&
+    event.target.closest('.pollo-omni-box button')) event.preventDefault()
+}
 const { canUseBatchImage, batchImageAccessLoaded, refreshBatchImageAccess } = useBatchImageAccess()
 const studioIsDark = computed(() => studioTheme.value === 'dark')
 const presetModelId = computed(() => (typeof route.query.model === 'string' ? route.query.model.trim() : ''))

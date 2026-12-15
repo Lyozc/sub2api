@@ -5,6 +5,7 @@
  * ========================================================================= */
 :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
   --client-paper: #f5f5f7;
+  --client-rail: var(--client-paper);
   --client-panel: #ffffff;
   --client-elevated: #efeff4;
   --client-thumb: #ffffff;
@@ -15,6 +16,9 @@
   --client-accent: #6d28d9;
   --client-accent-soft: #f2edff;
   --client-on-accent: #ffffff;
+  --client-cta: var(--client-accent);
+  --client-cta-hover: color-mix(in srgb, var(--client-accent) 88%, var(--client-ink));
+  --client-on-cta: var(--client-on-accent);
   --client-signal: #0284c7;
   --client-hover: #ebebf0;
   --client-focus: #6d28d9;
@@ -30,26 +34,30 @@
 }
 
 .dark :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
-  --client-paper: #09090b;
-  --client-panel: #151519;
-  --client-elevated: #202026;
-  --client-thumb: #2c2c34;
-  --client-ink: #f5f5f7;
-  --client-muted: #a1a1aa;
-  --client-line: #282830;
-  --client-line-strong: #383844;
-  --client-accent: #b49bff;
-  --client-accent-soft: #23183d;
-  --client-on-accent: #130a26;
+  --client-paper: #10111a;
+  --client-rail: #141622;
+  --client-panel: #181a28;
+  --client-elevated: #212437;
+  --client-thumb: #2e324d;
+  --client-ink: #f0f1fa;
+  --client-muted: #a3a9c8;
+  --client-line: #292d44;
+  --client-line-strong: #3b4061;
+  --client-accent: #9ba8ff;
+  --client-accent-soft: #22264a;
+  --client-on-accent: #0f1126;
+  --client-cta: #575be6;
+  --client-cta-hover: #5f63eb;
+  --client-on-cta: #ffffff;
   --client-signal: #38bdf8;
-  --client-hover: #1e1e24;
-  --client-focus: #b49bff;
-  --client-card-shadow: 0 1px 2px rgb(0 0 0 / 32%), inset 0 1px 0 rgb(255 255 255 / 3%);
-  --client-thumb-shadow: 0 1px 3px rgb(0 0 0 / 45%), inset 0 1px 0 rgb(255 255 255 / 8%);
-  --client-chrome-shadow: 0 14px 36px -12px rgb(0 0 0 / 72%), inset 0 1px 0 rgb(255 255 255 / 7%);
-  --client-glass-bg: rgb(12 12 15 / 76%);
-  --client-glass-panel: rgb(24 24 30 / 80%);
-  --client-glass-border: rgb(255 255 255 / 9%);
+  --client-hover: #24283d;
+  --client-focus: #818cf8;
+  --client-card-shadow: 0 4px 18px -8px rgb(5 6 16 / 52%), inset 0 1px 0 rgb(210 218 255 / 6%);
+  --client-thumb-shadow: 0 2px 6px rgb(5 6 16 / 45%), inset 0 1px 0 rgb(224 231 255 / 11%);
+  --client-chrome-shadow: 0 16px 40px -12px rgb(4 5 14 / 76%), inset 0 1px 0 rgb(210 218 255 / 9%);
+  --client-glass-bg: rgb(18 20 31 / 82%);
+  --client-glass-panel: rgb(25 28 43 / 86%);
+  --client-glass-border: rgb(199 210 254 / 12%);
 }
 
 /* Increase Contrast & Reduce Transparency system adaptations (Apple HIG Accessibility & Liquid Glass) */
@@ -60,9 +68,10 @@
     --client-accent: #5b21b6;
   }
   .dark :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
-    --client-muted: #d4d4dc;
-    --client-line: #525260;
-    --client-accent: #c4b5fd;
+    --client-muted: #d2d6ee;
+    --client-line: #4e547a;
+    --client-accent: #c7d2fe;
+    --client-cta: #494dd4;
   }
 }
 
@@ -309,7 +318,7 @@
   align-items: center;
   padding: 12px 0;
   border-inline-end: 1px solid var(--client-line);
-  background: var(--client-paper);
+  background: var(--client-rail);
   color: var(--client-muted);
 }
 .client-shell--proof .client-rail-nav {
@@ -454,6 +463,8 @@
   .client-shell--proof { --client-topbar-h: 54px; --client-dock-space: calc(76px + env(safe-area-inset-bottom)); }
   .client-shell--proof .client-rail { display: none; }
   .client-shell--proof .client-dock { display: flex; }
+  .client-shell--proof.is-studio:has(.pollo-omni-box textarea:focus) { --client-dock-space: 0px; }
+  .client-shell--proof.is-studio:has(.pollo-omni-box textarea:focus) .client-dock { display: none; }
   .client-shell--proof:has(> .client-mobile-ticker) { --client-banner-h: 32px; }
   .client-shell--proof .client-topbar { gap: 8px; padding: 0 12px; }
   .client-shell--proof .client-topbar-ticker + .client-tools,
@@ -517,11 +528,11 @@
 }
 .client-shell--proof .subscription-plan-renew {
   border-radius: var(--client-control-radius);
-  background: var(--client-accent);
-  color: var(--client-on-accent);
+  background: var(--client-cta);
+  color: var(--client-on-cta);
 }
 .client-shell--proof .subscription-plan-renew:hover {
-  background: color-mix(in srgb, var(--client-accent) 90%, var(--client-ink));
+  background: var(--client-cta-hover);
 }
 
 .client-shell--proof .client-profile-menu .dropdown-item:not(.text-red-600) {
@@ -552,14 +563,15 @@
 }
 
 .client-shell--proof .btn-primary {
-  border-color: var(--client-accent);
-  background: var(--client-accent);
-  color: var(--client-on-accent);
+  border-color: var(--client-cta);
+  background: var(--client-cta);
+  color: var(--client-on-cta);
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
 
 .client-shell--proof .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--client-accent) 88%, var(--client-ink));
+  border-color: var(--client-cta-hover);
+  background: var(--client-cta-hover);
   box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
 }
 
@@ -633,13 +645,13 @@
 }
 
 :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) ::selection {
-  background: var(--client-accent);
-  color: var(--client-on-accent);
+  background: var(--client-cta);
+  color: var(--client-on-cta);
 }
 
 /* ⌘K 命令面板：macOS Spotlight 风格浮动玻璃面板 */
 .client-command--proof {
-  background: rgb(0 0 0 / 48%);
+  background: rgb(6 7 18 / 54%);
   color: var(--client-ink);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
@@ -717,8 +729,8 @@
 }
 
 .client-command--proof .client-command-apply {
-  background: var(--client-accent);
-  color: var(--client-on-accent);
+  background: var(--client-cta);
+  color: var(--client-on-cta);
 }
 
 /* Reduce Transparency / Increase Contrast: 回退为不透明实底材质（Apple HIG Liquid Glass Checklist #5） */
@@ -729,7 +741,7 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .client-shell--proof .client-topbar { background: var(--client-paper); }
+  .client-shell--proof .client-topbar { background: var(--client-rail); }
   .client-shell--proof :is(.client-dock, .client-profile-menu, .locale-dropdown-menu, .subscription-dropdown-panel),
   .client-command--proof .client-command-dialog { background: var(--client-panel); }
 }

@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import WorkbenchPopover from '../WorkbenchPopover.vue'
 import WorkbenchLayout from '../WorkbenchLayout.vue'
@@ -7,12 +7,33 @@ import WorkbenchLayout from '../WorkbenchLayout.vue'
 const cleanup: (() => void)[] = []
 afterEach(() => { cleanup.splice(0).reverse().forEach(fn => fn()); document.body.style.overflow = '' })
 function popover(label = 'Output settings') {
-  const wrapper = mount(WorkbenchPopover, {attachTo: document.body, props: {label}, slots: {trigger: label, default: '<input aria-label="Draft" />'}})
+  const wrapper = mount(WorkbenchPopover, {attachTo: document.body, global: { mocks: { $t: (key: string) => key } }, props: {label}, slots: {trigger: label, default: '<input aria-label="Draft" />'}})
   cleanup.push(() => wrapper.unmount())
   return wrapper
 }
 
 describe('workbench popover interactions', () => {
+  it('uses a native modal above mobile navigation and restores focus on close', async () => {
+    const query = window.matchMedia('(min-width: 768px)')
+    const match = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...query, matches: false })
+    cleanup.push(() => match.mockRestore())
+    const wrapper = popover()
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    dialog.showModal = vi.fn(() => { dialog.open = true })
+    dialog.close = vi.fn(() => { dialog.open = false })
+    const trigger = wrapper.get('button')
+    trigger.element.focus()
+    await trigger.trigger('click')
+    await nextTick()
+    expect(dialog.showModal).toHaveBeenCalledOnce()
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(dialog.style.top).toBe('')
+    await wrapper.get('dialog button').trigger('click')
+    await nextTick()
+    expect(dialog.open).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+  })
+
   it('opens only one settings panel and retains drafts when closed', async () => {
     const first = popover('Model'), second = popover('Output')
     expect(first.get('button').attributes('type')).toBe('button')

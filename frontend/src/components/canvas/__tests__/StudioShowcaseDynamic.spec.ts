@@ -27,6 +27,32 @@ describe('Dynamic Studio Showcase rendering', () => {
     resetStudioShowcaseStateForTests()
   })
 
+  it('keeps the built-in image and video covers distinct and previews without picking a prompt', async () => {
+    applyStudioShowcaseConfig(createDefaultStudioShowcaseConfig())
+    const images = mount(StudioPolloShowcase, { props: { kind: 'image' } })
+    const covers = images.findAll('.pollo-card-media img').map(img => img.attributes('src'))
+    expect(new Set(covers).size).toBe(3)
+    const videos = mount(StudioPolloShowcase, { props: { kind: 'video' } })
+    const clips = videos.findAll('video')
+    expect(clips).toHaveLength(3)
+    for (const clip of clips) {
+      expect(covers).not.toContain(clip.attributes('poster'))
+      expect(clip.attributes('preload')).toBe('none')
+      clip.element.play = vi.fn().mockResolvedValue(undefined)
+      clip.element.pause = vi.fn()
+    }
+    const controls = videos.findAll('.pollo-video-badge')
+    await controls[0].trigger('click')
+    expect(clips[0].element.play).toHaveBeenCalledOnce()
+    await controls[1].trigger('click')
+    expect(clips[0].element.pause).toHaveBeenCalledOnce()
+    expect(videos.emitted('pick')).toBeUndefined()
+    await videos.get('.pollo-card-try').trigger('click')
+    expect(videos.emitted('pick')).toHaveLength(1)
+    images.unmount()
+    videos.unmount()
+  })
+
   it('renders custom chat examples and supports hiding the chat showcase', async () => {
     const cfg = createDefaultStudioShowcaseConfig()
     cfg.chat.use_custom = true
@@ -40,6 +66,9 @@ describe('Dynamic Studio Showcase rendering', () => {
     expect(wrapper.findAll('.agent-skill')).toHaveLength(2)
     expect(wrapper.findAll('.agent-skill-art')[0].classes()).toContain('is-custom')
     expect(wrapper.findAll('.agent-skill-art')[0].attributes('src')).toBe('https://cdn.example.com/1.webp')
+    await wrapper.get('.agent-description').trigger('click')
+    expect(wrapper.get('.agent-description').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.emitted('use')).toBeUndefined()
 
     await wrapper.get('[data-testid="agent-skill-c2"]').trigger('click')
     expect(wrapper.emitted('use')).toEqual([[null, 'Write a slogan']])

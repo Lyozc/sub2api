@@ -13,6 +13,9 @@ import { studioChatRoles } from '@/composables/studioChatRoles'
 import dawn from '@/assets/studio/dawn.webp'
 import forest from '@/assets/studio/forest.webp'
 import aurora from '@/assets/studio/aurora.webp'
+import product from '@/assets/studio/perfume.webp'
+import portrait from '@/assets/studio/portrait.webp'
+import poster from '@/assets/studio/poster.webp'
 import storyboardArt from '@/assets/dashboard/video.webp'
 import photographerArt from '@/assets/dashboard/image.webp'
 import scriptwriterArt from '@/assets/dashboard/chat.webp'
@@ -20,6 +23,11 @@ import scriptwriterArt from '@/assets/dashboard/chat.webp'
 const LS_SHOWCASE_SYNC = 'sub2api_studio_showcase_sync'
 
 export const STUDIO_MEDIA_FALLBACK_COVERS = [dawn, forest, aurora] as const
+export const STUDIO_IMAGE_COVERS = [product, portrait, poster] as const
+export function studioMediaCover(kind: 'image' | 'video', index: number) {
+  const covers = kind === 'image' ? STUDIO_IMAGE_COVERS : STUDIO_MEDIA_FALLBACK_COVERS
+  return covers[index % covers.length]
+}
 export const STUDIO_CHAT_ROLE_ARTS = {
   storyboard: storyboardArt,
   photographer: photographerArt,

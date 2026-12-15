@@ -1,6 +1,7 @@
 /*
  * 主色和深色背景的色值。Tailwind 的 primary-* / dark-* 都读这里的变量：
- * 用户端（默认）是中性黑底 + 紫色；管理后台（.admin-shell 内）保留原来的深海军蓝 + 青色。
+ * 浅色模式保持原有紫色；用户端深色（html.dark:not(.admin-shell)）使用午夜靛蓝；
+ * 管理后台（.admin-shell 内）保留原来的深海军蓝 + 青色。
  */
 :root {
   --c-primary-50: 245 243 255;
@@ -25,6 +26,31 @@
   --c-dark-800: 23 23 25;
   --c-dark-900: 13 13 15;
   --c-dark-950: 5 5 6;
+}
+
+html.dark:not(.admin-shell) {
+  --c-primary-50: 238 242 255;
+  --c-primary-100: 224 231 255;
+  --c-primary-200: 199 210 254;
+  --c-primary-300: 165 180 252;
+  --c-primary-400: 147 160 255;
+  --c-primary-500: 109 114 245;
+  --c-primary-600: 87 91 230;
+  --c-primary-700: 73 77 212;
+  --c-primary-800: 55 58 168;
+  --c-primary-900: 36 40 102;
+  --c-primary-950: 24 27 64;
+  --c-dark-50: 240 241 250;
+  --c-dark-100: 224 227 244;
+  --c-dark-200: 198 202 227;
+  --c-dark-300: 163 169 200;
+  --c-dark-400: 132 139 175;
+  --c-dark-500: 94 101 138;
+  --c-dark-600: 59 64 97;
+  --c-dark-700: 41 45 68;
+  --c-dark-800: 24 26 40;
+  --c-dark-900: 20 22 34;
+  --c-dark-950: 16 17 26;
 }
 
 .admin-shell {
@@ -73,6 +99,11 @@
   body {
     @apply bg-[#f6f6f8] text-slate-900 dark:bg-black dark:text-slate-100;
     @apply min-h-screen;
+  }
+
+  html.dark:not(.admin-shell) body {
+    background-color: #10111a;
+    color: #f0f1fa;
   }
 
   /* 自定义滚动条 - 仅针对 Firefox，避免 Chrome 取消 webkit 的全局定制 */

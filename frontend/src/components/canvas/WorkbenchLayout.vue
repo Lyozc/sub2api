@@ -70,7 +70,7 @@ onBeforeUnmount(() => lock(false))
   z-index: 200;
   border-radius: 0;
   border: 0;
-  background: var(--st-bg, #000000);
+  background: var(--st-bg, #10111a);
 }
 .wb-rail-backdrop { display: none; }
 .wb-rail {

@@ -13,7 +13,7 @@
       :aria-expanded="open"
       @click="open = !open"
     >
-      <Icon name="slidersHorizontal" size="xs" aria-hidden="true" />
+      <Icon name="beaker" size="sm" aria-hidden="true" />
       <span class="hidden sm:inline">{{ t('canvasChat.recipeBtn') }}</span>
       <span v-if="modelValue.length" class="recipe-badge">{{ modelValue.length }}</span>
     </button>

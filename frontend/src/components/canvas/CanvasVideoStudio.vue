@@ -311,7 +311,7 @@
           </button>
           <input
             ref="fileInput"
-            class="visually-hidden"
+            hidden
             type="file"
             tabindex="-1"
             accept="image/png,image/jpeg,image/webp"
@@ -336,6 +336,11 @@
               <span>{{ prompt.length }} / {{ capabilities.prompt_max }}</span>
             </div>
           </div>
+          <StudioPromptPicker
+            testid="video-prompt-picker"
+            :disabled="!conversationsReady"
+            @pick="insertPromptFromPicker"
+          />
         </div>
         <p v-if="contextTaskId !== null" class="settings-note reused-note">
           {{ t('videoStudio.parametersLoaded')
@@ -421,12 +426,12 @@
                 t(klingReferences.mode === 'frames' ? (usesDreaminaVideo ? 'videoStudio.dreaminaFrames' : 'videoStudio.referenceFrames') : 'videoStudio.referenceOmni')
               }}</span>
             </template>
-            <VideoReferenceControls @pick="showPicker = true" />
+            <VideoReferenceControls @pick="refPopover?.close(); showPicker = true" />
           </WorkbenchPopover>
 
           <span class="pollo-sep" aria-hidden="true"></span>
 
-          <WorkbenchPopover :label="L.output" :width="380">
+          <WorkbenchPopover class="video-output" :label="L.output" :width="380">
             <template #trigger>
               <span class="chip-text">{{ outputSummary }}</span>
               <Icon name="slidersHorizontal" size="xs" aria-hidden="true" />
@@ -535,6 +540,16 @@
                 }}</span></label
               >
             </template>
+            <ChatDrawToolbarSelect
+              v-if="compact"
+              testid="video-camera-motion"
+              :menu-min-width="160"
+              :model-value="cameraMotionId"
+              :options="cameraMotionOptions"
+              :label="t('videoStudio.cameraMotion')"
+              :disabled="!conversationsReady"
+              @change="setCameraMotion"
+            />
             <div class="polish-content">
               <h3 class="pop-title">{{ t('canvasChat.polishSettings') }}</h3>
               <button
@@ -585,6 +600,8 @@
           </WorkbenchPopover>
 
           <ChatDrawToolbarSelect
+            v-if="!compact"
+            class="video-motion"
             testid="video-camera-motion"
             :menu-min-width="160"
             :model-value="cameraMotionId"
@@ -592,12 +609,6 @@
             :label="t('videoStudio.cameraMotion')"
             :disabled="!conversationsReady"
             @change="setCameraMotion"
-          />
-
-          <StudioPromptPicker
-            testid="video-prompt-picker"
-            :disabled="!conversationsReady"
-            @pick="insertPromptFromPicker"
           />
 
           <button
@@ -633,16 +644,16 @@
               type="submit"
               :disabled="!canSend"
               :title="sendDisabledReason || (estimatedCost ? `${estimatedCost}${estimateBreakdown ? ` (${estimateBreakdown})` : ''}` : t('videoStudio.generateN', { n: quantity }))"
-              :aria-label="t('videoStudio.generateN', { n: quantity })"
+              :aria-label="usesDreaminaVideo ? t('videoStudio.dreaminaGetQuote') : [t('videoStudio.generateN', { n: quantity }), inlineEstimatedCost].filter(Boolean).join(' · ')"
             >
               <template v-if="usesDreaminaVideo">
                 <Icon name="sparkles" size="xs" aria-hidden="true" />
                 <span>{{ t('videoStudio.dreaminaGetQuote') }}</span>
               </template>
               <template v-else>
-                <Icon name="arrowUp" size="sm" aria-hidden="true" />
-                <span class="sm:hidden">{{ polloButtonCost }}</span>
-                <span class="hidden sm:inline">{{ `${t('videoStudio.generateBtn')}${quantity > 1 ? ` ×${quantity}` : ''}` }}</span>
+                <Icon name="arrowUp" class="hidden sm:block" size="sm" aria-hidden="true" />
+                <span>{{ t('videoStudio.generateBtn') }}<template v-if="quantity > 1"> ×{{ quantity }}</template></span>
+                <span v-if="inlineEstimatedCost" class="sm:hidden">· {{ inlineEstimatedCost }}</span>
               </template>
             </button>
           </div>
@@ -664,6 +675,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useMediaQuery } from '@vueuse/core'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import StudioLegacyHistory from './StudioLegacyHistory.vue'
@@ -1261,6 +1273,7 @@ const isHeroEmpty = computed(
 )
 const fileInput = ref<HTMLInputElement>()
 const modelPopover = ref<{ open: () => void; close: () => void }>()
+const compact = useMediaQuery('(max-width: 639px)')
 const refPopover = ref<{ open: () => void; close: () => void }>()
 const previewTask = computed(
   () => canvasTasks.value.find((task) => task.taskId === previewTaskId.value) || canvasTasks.value[0]
@@ -1304,16 +1317,9 @@ function chooseModel(value: string, close: (returnFocus?: boolean) => void) {
 const outputSummary = computed(() => {
   const res = selectedResolution.value
   const ratio = aspectOptions.value.find((option) => option.value === videoSize.value)?.label || ''
-  return [ratio, `${seconds.value}${t('videoStudio.secondsUnit')}`, res ? (res === '4k' ? '4K' : res) : L.value.defaultRes, String(quantity.value)]
+  return [ratio, `${seconds.value}${t('videoStudio.secondsUnit')}`, res === '4k' ? '4K' : res, t('videoStudio.clipCount', { n: quantity.value })]
     .filter(Boolean)
-    .join(' / ')
-})
-const polloButtonCost = computed(() => {
-  if (!durationValid.value || !validVideoQuantity(quantity.value)) return `×${quantity.value}`
-  const price = estimatedUnitPrice.value
-  if (price == null) return `${t('videoStudio.generateBtn')}${quantity.value > 1 ? ` ×${quantity.value}` : ''}`
-  const total = price * seconds.value * quantity.value
-  return formatVideoUsdAmount(total)
+    .join(' · ')
 })
 const inlineEstimatedCost = computed(() => {
   if (usesDreaminaVideo.value || !durationValid.value || !validVideoQuantity(quantity.value)) return ''
@@ -1839,7 +1845,7 @@ select option {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
+  min-height: 36px;
   padding: 2px;
   border: 1px solid var(--vs-border);
   border-radius: 999px;
@@ -1851,7 +1857,7 @@ select option {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 24px;
+  height: 32px;
   padding: 0 9px;
   border-radius: 999px;
   font-size: 12px;
@@ -2069,7 +2075,7 @@ select option {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 .send-group {
@@ -2639,12 +2645,17 @@ textarea::placeholder {
     display: none;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 639px) {
+  .composer-toolbar > .creation-modes + .pollo-sep + .wb-popover { flex: 1 0 74px; }
+  .composer-toolbar > .video-output { max-width: 52%; }
+  .composer-toolbar :deep(.wb-chip) { gap: 3px; padding-inline: 6px; }
+  .composer-toolbar > .creation-modes { white-space: nowrap; }
+  .composer-toolbar > .creation-modes button svg { display: none; }
   .composer-toolbar {
-    gap: 5px;
+    gap: 4px;
   }
   .creation-modes button {
-    padding: 0 7px;
+    padding: 0 6px;
   }
   .prompt-box textarea {
     font-size: 16px;

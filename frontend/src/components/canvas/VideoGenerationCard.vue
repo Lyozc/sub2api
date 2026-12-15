@@ -587,8 +587,8 @@ video {
   position: absolute;
   inset: -2px;
   border: 1.5px solid var(--vs-border);
-  border-top-color: var(--st-accent, #a78bfa);
-  border-right-color: #a855f7;
+  border-top-color: var(--st-accent, #6366f1);
+  border-right-color: #818cf8;
   border-radius: 50%;
   animation: orbit 1.35s linear infinite;
 }

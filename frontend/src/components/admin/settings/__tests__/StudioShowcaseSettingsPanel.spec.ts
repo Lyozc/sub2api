@@ -107,4 +107,32 @@ describe('StudioShowcaseSettingsPanel', () => {
     expect(mocks.updateStudioShowcaseConfig).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('renders localized chip icon options with live icon preview and updates chip icon cleanly', async () => {
+    const wrapper = mount(StudioShowcaseSettingsPanel, {
+      props: { active: true },
+      global: {
+        stubs: { ConfirmDialog: true, Teleport: true }
+      }
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="showcase-subtab-image"]').trigger('click')
+    await wrapper.get('[data-testid="showcase-image-chips-customize"]').trigger('click')
+
+    const firstSelect = wrapper.findAll('[data-testid="showcase-chip-icon-select"]')[0]
+    expect(firstSelect.text()).toContain('admin.settings.studioShowcase.chipIcons.')
+    expect(firstSelect.find('svg').exists()).toBe(true)
+
+    await firstSelect.get('button').trigger('click')
+    const boltOption = wrapper
+      .findAll('[role="option"]')
+      .find((el) => el.text().includes('admin.settings.studioShowcase.chipIcons.bolt'))
+    expect(boltOption).toBeDefined()
+    expect(boltOption!.find('svg').exists()).toBe(true)
+
+    await boltOption!.trigger('click')
+    expect(firstSelect.text()).toContain('admin.settings.studioShowcase.chipIcons.bolt')
+    wrapper.unmount()
+  })
 })

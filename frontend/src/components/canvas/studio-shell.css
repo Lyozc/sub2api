@@ -10,6 +10,9 @@
 .studio-shell {
   color-scheme: light;
   --st-bg: #f5f5f7;
+  --st-topbar-bg: var(--st-bg);
+  --st-sidebar-bg: var(--st-panel);
+  --st-hero-glow: none;
   --st-panel: rgba(255, 255, 255, 0.94);
   --st-panel-solid: #ffffff;
   --st-panel-soft: rgba(239, 239, 244, 0.92);
@@ -60,47 +63,50 @@
 .dark .studio-shell:not([data-studio-theme="light"]),
 .studio-shell[data-studio-theme="dark"] {
   color-scheme: dark;
-  --st-bg: #09090b;
-  --st-panel: rgba(21, 21, 25, 0.94);
-  --st-panel-solid: #151519;
-  --st-panel-soft: rgba(28, 28, 33, 0.92);
-  --st-surface: rgba(32, 32, 38, 0.9);
-  --st-border: rgba(255, 255, 255, 0.09);
-  --st-border-strong: rgba(167, 139, 250, 0.45);
-  --st-text: #f5f5f7;
-  --st-text-soft: #b8b8c0;
-  --st-muted: #a1a1aa;
-  --st-accent: #a78bfa;
-  --st-accent-hover: #c4b5fd;
-  --st-accent-on: #120a24;
-  --st-accent-soft: rgba(167, 139, 250, 0.13);
-  --st-accent-border: rgba(167, 139, 250, 0.40);
-  --st-accent-text: #c4b5fd;
-  --st-focus: #a78bfa;
-  --st-cta-gradient: #a78bfa;
-  --st-cta-gradient-hover: #c4b5fd;
-  --st-cta-shadow: none;
-  --st-pill-gradient: rgba(167, 139, 250, 0.13);
-  --st-dock-bg: #151519;
-  --st-thumb: #33333c;
-  --st-dock-shadow: 0 22px 48px -16px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  --st-omni-bg: #111114;
-  --st-omni-border: rgba(255, 255, 255, 0.11);
-  --st-omni-shadow: none;
-  --st-omni-focus-shadow: 0 0 0 1px rgba(167, 139, 250, 0.45);
+  --st-bg: #10111a;
+  --st-topbar-bg: #141622;
+  --st-sidebar-bg: #141622;
+  --st-hero-glow: radial-gradient(68% 42% at 50% 0%, rgba(99, 102, 241, 0.12), transparent 72%);
+  --st-panel: rgba(24, 26, 40, 0.94);
+  --st-panel-solid: #181a28;
+  --st-panel-soft: rgba(30, 33, 51, 0.92);
+  --st-surface: rgba(34, 38, 57, 0.90);
+  --st-border: rgba(165, 175, 255, 0.12);
+  --st-border-strong: rgba(129, 140, 248, 0.48);
+  --st-text: #f0f1fa;
+  --st-text-soft: #c6cae3;
+  --st-muted: #a3a9c8;
+  --st-accent: #6366f1;
+  --st-accent-hover: #7478f6;
+  --st-accent-on: #ffffff;
+  --st-accent-soft: rgba(99, 102, 241, 0.16);
+  --st-accent-border: rgba(129, 140, 248, 0.44);
+  --st-accent-text: #a5b4fc;
+  --st-focus: #818cf8;
+  --st-cta-gradient: #575be6;
+  --st-cta-gradient-hover: #5f63eb;
+  --st-cta-shadow: 0 6px 18px -8px rgba(87, 91, 230, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --st-pill-gradient: rgba(99, 102, 241, 0.16);
+  --st-dock-bg: #1a1d2e;
+  --st-thumb: #2e324d;
+  --st-dock-shadow: 0 22px 48px -16px rgba(4, 5, 16, 0.88), 0 0 0 1px rgba(165, 175, 255, 0.11), inset 0 1px 0 rgba(210, 218, 255, 0.08);
+  --st-omni-bg: #181b2a;
+  --st-omni-border: rgba(165, 175, 255, 0.16);
+  --st-omni-shadow: 0 14px 34px -18px rgba(4, 5, 16, 0.72), inset 0 1px 0 rgba(210, 218, 255, 0.06);
+  --st-omni-focus-shadow: 0 14px 36px -18px rgba(4, 5, 16, 0.78), 0 0 0 1px rgba(129, 140, 248, 0.50), 0 0 0 4px rgba(99, 102, 241, 0.14);
   --st-orb-1: none;
   --st-orb-2: none;
   --st-dot-color: transparent;
-  --st-code-bg: rgba(18, 18, 21, 0.95);
+  --st-code-bg: rgba(18, 20, 32, 0.96);
   --st-danger: #fca5a5;
-  --st-danger-soft: rgba(185, 28, 28, 0.20);
+  --st-danger-soft: rgba(220, 38, 38, 0.18);
   --st-danger-border: rgba(248, 113, 113, 0.36);
   --st-warn: #fcd34d;
-  --st-warn-soft: rgba(180, 83, 9, 0.20);
+  --st-warn-soft: rgba(217, 119, 6, 0.18);
   --st-warn-border: rgba(252, 211, 77, 0.34);
-  --st-shadow-sm: 0 2px 10px -2px rgba(0, 0, 0, 0.48);
-  --st-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.76);
-  --st-shadow-lg: 0 24px 56px -20px rgba(0, 0, 0, 0.88);
+  --st-shadow-sm: 0 4px 14px -4px rgba(4, 5, 16, 0.46), inset 0 1px 0 rgba(210, 218, 255, 0.05);
+  --st-shadow: 0 14px 36px -14px rgba(4, 5, 16, 0.70), inset 0 1px 0 rgba(210, 218, 255, 0.06);
+  --st-shadow-lg: 0 24px 56px -18px rgba(4, 5, 16, 0.84), inset 0 1px 0 rgba(210, 218, 255, 0.07);
 }
 
 /* ---------------------------------------------------------------- shell ---- */
@@ -254,7 +260,7 @@
 }
 
 .studio-nav-item.is-active {
-  background: var(--st-panel);
+  background: var(--st-thumb, var(--st-panel));
   color: var(--st-text);
   font-weight: 650;
   box-shadow: var(--st-shadow-sm);
@@ -621,7 +627,7 @@
 }
 
 .studio-segment-item.is-active {
-  background: var(--st-panel);
+  background: var(--st-thumb, var(--st-panel));
   color: var(--st-text);
   box-shadow: var(--st-shadow-sm);
 }
@@ -949,6 +955,37 @@
   font-weight: 550;
   color: var(--st-text-soft);
 }
+
+.studio-shell dialog.studio-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: min(82dvh, 44rem);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--st-border);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--st-panel-solid);
+  color: var(--st-text);
+  box-shadow: var(--st-dock-shadow);
+  overscroll-behavior: contain;
+}
+.studio-sheet::backdrop { background: rgb(9 9 11 / 46%); }
+.dark .studio-sheet::backdrop { background: rgb(6 7 18 / 58%); }
+.studio-sheet-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  min-height: 48px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--st-border);
+  font-size: 15px;
+}
+.studio-sheet-title button { min-height: 36px; }
+.studio-sheet > :last-child { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 
 /* Reduced motion: drop decorative transitions. Components keep their own
  * rules for progress animations so loading feedback stays meaningful. */

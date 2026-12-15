@@ -54,16 +54,6 @@ export function useClientNav() {
         active: p.startsWith('/model-plaza')
       })
     }
-    if (!authStore.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.availableChannels)) {
-      links.push({
-        key: 'channels',
-        label: t('nav.availableChannels'),
-        icon: 'server',
-        path: '/available-channels',
-        to: '/available-channels',
-        active: p.startsWith('/available-channels')
-      })
-    }
     if (isFeatureFlagEnabled(FeatureFlags.channelMonitor)) {
       links.push({
         key: 'monitor',
@@ -72,6 +62,16 @@ export function useClientNav() {
         path: '/monitor',
         to: '/monitor',
         active: p.startsWith('/monitor')
+      })
+    }
+    if (!authStore.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.availableChannels)) {
+      links.push({
+        key: 'channels',
+        label: t('nav.availableChannels'),
+        icon: 'server',
+        path: '/available-channels',
+        to: '/available-channels',
+        active: p.startsWith('/available-channels')
       })
     }
     return links

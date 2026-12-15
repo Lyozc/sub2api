@@ -142,9 +142,9 @@ onBeforeUnmount(() => {
 }
 
 .dark .popup-dialog {
-  border-color: var(--client-line, #282830);
-  background: var(--client-panel, #151519);
-  color: var(--client-ink, #f5f5f7);
+  border-color: var(--client-line, #292d44);
+  background: var(--client-panel, #181a28);
+  color: var(--client-ink, #f0f1fa);
 }
 
 .popup-head {
@@ -154,8 +154,8 @@ onBeforeUnmount(() => {
 }
 
 .dark .popup-head {
-  border-color: var(--client-line, #282830);
-  background: var(--client-elevated, #202026);
+  border-color: var(--client-line, #292d44);
+  background: var(--client-elevated, #212437);
 }
 
 .popup-icon-badge {
@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
 }
 
 .dark .popup-meta {
-  color: var(--client-muted, #a1a1aa);
+  color: var(--client-muted, #a3a9c8);
 }
 
 .popup-title {
@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
 }
 
 .dark .popup-title {
-  color: var(--client-ink, #f5f5f7);
+  color: var(--client-ink, #f0f1fa);
 }
 
 .popup-body {
@@ -215,8 +215,8 @@ onBeforeUnmount(() => {
 }
 
 .dark .popup-foot {
-  border-color: var(--client-line, #282830);
-  background: var(--client-elevated, #202026);
+  border-color: var(--client-line, #292d44);
+  background: var(--client-elevated, #212437);
 }
 
 .popup-btn-primary {
@@ -226,17 +226,17 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 6px;
   padding: 0 18px;
-  border: 1px solid var(--client-accent, #6d28d9);
+  border: 1px solid var(--client-cta, var(--client-accent, #6d28d9));
   border-radius: 10px;
-  background: var(--client-accent, #6d28d9);
-  color: var(--client-on-accent, #ffffff);
+  background: var(--client-cta, var(--client-accent, #6d28d9));
+  color: var(--client-on-cta, var(--client-on-accent, #ffffff));
   font-size: 13px;
   font-weight: 650;
   transition: background-color 140ms ease;
 }
 
 .popup-btn-primary:hover {
-  background: color-mix(in srgb, var(--client-accent, #6d28d9) 88%, var(--client-ink, #000));
+  background: var(--client-cta-hover, color-mix(in srgb, var(--client-accent, #6d28d9) 88%, var(--client-ink, #000)));
 }
 
 .popup-fade-enter-active {

@@ -224,8 +224,8 @@
       </aside>
 
       <div class="client-workspace">
-        <!-- 模型广场 / 可用渠道 / 渠道状态切换 -->
-        <nav v-if="showMatrixTabs" :aria-label="t('nav.modelPlaza')" class="client-matrix">
+        <!-- 模型广场 / 渠道状态 / 可用渠道切换 -->
+        <nav v-if="showMatrixTabs" :aria-label="matrixLinks[0]?.label || t('nav.modelPlaza')" class="client-matrix">
           <router-link
             v-for="link in matrixLinks"
             :key="link.key"

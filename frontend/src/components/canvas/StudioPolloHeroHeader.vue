@@ -73,9 +73,9 @@ const logo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative
 
 .pollo-hero-title {
   margin: 0;
-  font-size: clamp(23px, 2.7vw, 34px);
+  font-size: 30px;
   font-weight: 720;
-  letter-spacing: -0.025em;
+  letter-spacing: 0;
   line-height: 1.25;
   color: var(--st-text);
 }
@@ -89,8 +89,10 @@ const logo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative
 }
 
 @media (max-width: 639px) {
+  .pollo-hero-title { font-size: 22px; }
+  .pollo-hero-subtitle { font-size: 13px; text-wrap: balance; }
   .pollo-hero-header {
-    gap: 8px;
+    gap: 6px;
     padding: 14px 12px 10px;
   }
   .pollo-hero-mascot {

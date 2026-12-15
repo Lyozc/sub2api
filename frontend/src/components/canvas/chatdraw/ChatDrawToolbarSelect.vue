@@ -83,7 +83,7 @@ function toggle() {
 function fitDirection() {
   const rect = root.value?.getBoundingClientRect()
   if (!rect) return
-  const bounds = root.value?.closest('.chat-draw-settings, .wb-panel, .studio-dialog')?.getBoundingClientRect()
+  const bounds = root.value?.closest('.chat-draw-settings, .wb-popover-body, .studio-dialog')?.getBoundingClientRect()
   const shellRect = root.value?.closest('.studio-shell')?.getBoundingClientRect()
   const shellTop = shellRect?.top ?? 0
   const shellBottom = shellRect?.bottom ?? window.innerHeight

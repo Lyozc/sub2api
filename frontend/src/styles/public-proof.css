@@ -72,14 +72,15 @@
 }
 
 .public-proof .btn-primary {
-  border-color: var(--client-accent);
-  background: var(--client-accent);
-  color: var(--client-on-accent);
+  border-color: var(--client-cta, var(--client-accent));
+  background: var(--client-cta, var(--client-accent));
+  color: var(--client-on-cta, var(--client-on-accent));
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
 
 .public-proof .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--client-accent) 88%, var(--client-ink));
+  border-color: var(--client-cta-hover, color-mix(in srgb, var(--client-accent) 88%, var(--client-ink)));
+  background: var(--client-cta-hover, color-mix(in srgb, var(--client-accent) 88%, var(--client-ink)));
   box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
 }
 
@@ -603,5 +604,71 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: var(--client-panel);
+  }
+}
+
+/* 午夜靛蓝深色模式下的公开页多媒体舞台与即时体验区（浅色模式保持原样） */
+.dark .public-proof .proof-home-figure,
+.dark .public-proof .proof-scene-tools {
+  background: #141622;
+  color: #f0f1fa;
+}
+.dark .public-proof .proof-home-preview {
+  background: #10111a;
+}
+.dark .public-proof .proof-home-preview::after {
+  background: linear-gradient(to top, rgb(16 17 26 / 88%) 0%, rgb(16 17 26 / 46%) 56%, transparent 100%);
+}
+.dark .public-proof .proof-studio-try {
+  border-top-color: rgb(165 175 255 / 12%);
+  background: #181a28;
+  color: #f0f1fa;
+}
+.dark .public-proof .proof-trial-modes {
+  border-color: rgb(165 175 255 / 14%);
+  background: #141622;
+}
+.dark .public-proof .proof-trial-mode {
+  color: #a3a9c8;
+}
+.dark .public-proof .proof-trial-mode[aria-pressed='true'] {
+  background: #2e324d;
+  color: #f0f1fa;
+}
+.dark .public-proof .proof-trial-input {
+  border-color: rgb(165 175 255 / 16%);
+  background: #1d2033;
+  color: #f0f1fa;
+}
+.dark .public-proof .proof-trial-input::placeholder {
+  color: #a3a9c8;
+}
+.dark .public-proof .proof-trial-input:focus {
+  border-color: #818cf8;
+  background: #22263c;
+}
+.dark .public-proof .proof-trial-submit {
+  background: #575be6;
+  color: #ffffff;
+}
+.dark .public-proof .proof-trial-submit:hover {
+  background: #5f63eb;
+}
+.dark .public-proof .proof-trial-sample {
+  border-color: rgb(165 175 255 / 14%);
+  background: #1d2033;
+  color: #c6cae3;
+}
+.dark .public-proof .proof-trial-sample:hover {
+  border-color: rgb(129 140 248 / 48%);
+  color: #f0f1fa;
+}
+@media (min-width: 900px) {
+  .dark .public-proof .proof-login-brand::after {
+    background: linear-gradient(to top, rgb(16 17 26 / 88%) 0%, rgb(16 17 26 / 44%) 58%, transparent 100%);
+  }
+  .dark .public-proof .proof-brand-logo {
+    border-color: rgb(199 210 254 / 18%);
+    background: rgb(24 26 40 / 76%);
   }
 }

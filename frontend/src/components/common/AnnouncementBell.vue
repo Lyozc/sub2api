@@ -383,9 +383,9 @@ defineExpose({ openDetail, openModal })
 }
 
 .dark .announcement-dialog {
-  border-color: var(--client-line, #282830);
-  background: var(--client-panel, #151519);
-  color: var(--client-ink, #f5f5f7);
+  border-color: var(--client-line, #292d44);
+  background: var(--client-panel, #181a28);
+  color: var(--client-ink, #f0f1fa);
 }
 
 .announcement-head {
@@ -404,8 +404,8 @@ defineExpose({ openDetail, openModal })
 }
 
 .dark .announcement-head {
-  border-color: var(--client-line, #282830);
-  background: var(--client-elevated, #202026);
+  border-color: var(--client-line, #292d44);
+  background: var(--client-elevated, #212437);
 }
 
 .announcement-icon-badge {
@@ -567,8 +567,8 @@ defineExpose({ openDetail, openModal })
 }
 
 .dark .announcement-foot {
-  border-color: var(--client-line, #282830);
-  background: var(--client-elevated, #202026);
+  border-color: var(--client-line, #292d44);
+  background: var(--client-elevated, #212437);
 }
 
 .announcement-btn {
@@ -598,14 +598,14 @@ defineExpose({ openDetail, openModal })
 }
 
 .announcement-btn--primary {
-  border-color: var(--client-accent, #6d28d9);
-  background: var(--client-accent, #6d28d9);
-  color: var(--client-on-accent, #ffffff);
+  border-color: var(--client-cta, var(--client-accent, #6d28d9));
+  background: var(--client-cta, var(--client-accent, #6d28d9));
+  color: var(--client-on-cta, var(--client-on-accent, #ffffff));
 }
 
 .announcement-btn--primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--client-accent, #6d28d9) 88%, var(--client-ink, #000));
-  border-color: var(--client-accent, #6d28d9);
+  background: var(--client-cta-hover, color-mix(in srgb, var(--client-accent, #6d28d9) 88%, var(--client-ink, #000)));
+  border-color: var(--client-cta-hover, var(--client-accent, #6d28d9));
 }
 
 .announcement-btn--ghost {

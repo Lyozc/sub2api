@@ -133,16 +133,16 @@ function onSubmit() {
   --stf-accent-border: rgba(109, 40, 217, 0.36);
 }
 .stf-backdrop.dark {
-  --stf-bg: #131823;
-  --stf-surface: #1b2232;
-  --stf-border: #2a354a;
-  --stf-text: #f1f5f9;
-  --stf-soft: #cbd5e1;
-  --stf-muted: #94a3b8;
-  --stf-accent: #a78bfa;
-  --stf-accent-on: #120a24;
-  --stf-accent-soft: rgba(167, 139, 250, 0.16);
-  --stf-accent-border: rgba(167, 139, 250, 0.44);
+  --stf-bg: #181a28;
+  --stf-surface: #212437;
+  --stf-border: #292d44;
+  --stf-text: #f0f1fa;
+  --stf-soft: #c6cae3;
+  --stf-muted: #a3a9c8;
+  --stf-accent: #575be6;
+  --stf-accent-on: #ffffff;
+  --stf-accent-soft: rgba(99, 102, 241, 0.18);
+  --stf-accent-border: rgba(129, 140, 248, 0.46);
 }
 .stf-dialog {
   width: min(540px, 100%);

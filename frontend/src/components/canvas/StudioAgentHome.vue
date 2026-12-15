@@ -20,17 +20,25 @@
       <ul class="agent-skill-grid">
         <li v-for="skill in visibleItems" :key="skill.key" class="agent-skill">
           <img
+            v-if="skill.art && !broken[skill.art]"
             class="agent-skill-art"
-            :class="skill.customArt ? 'is-custom' : (skill.roleId ? `is-${skill.roleId}` : 'is-scriptwriter')"
+            :class="{ 'is-custom': skill.customArt }"
             :src="skill.art"
+            @error="broken[skill.art] = true"
             alt=""
             width="84"
             height="84"
             loading="lazy"
             decoding="async"
           />
-          <h3>{{ skill.label }}</h3>
-          <p>{{ skill.prompt }}</p>
+          <span v-else class="agent-skill-art agent-skill-icon" :class="skill.roleId" aria-hidden="true">
+            <Icon :name="skill.icon" size="lg" />
+          </span>
+          <h3 :title="skill.label">{{ skill.label }}</h3>
+          <button type="button" class="agent-description" :aria-expanded="expanded === skill.key" :title="skill.prompt" @click="expanded = expanded === skill.key ? '' : skill.key">
+            <span>{{ skill.prompt }}</span>
+            <Icon :name="expanded === skill.key ? 'chevronUp' : 'chevronDown'" size="xs" aria-hidden="true" />
+          </button>
           <button
             type="button"
             class="agent-skill-use"
@@ -46,11 +54,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch } from 'vue'
+import { computed, onMounted, reactive, ref, useId, watch } from 'vue'
+import Icon, { type IconName } from '@/components/icons/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { studioChatRoles, type StudioChatRoleId } from '@/composables/studioChatRoles'
 import {
-  STUDIO_CHAT_ROLE_ARTS,
   ensureStudioShowcaseLoaded,
   studioShowcaseConfig
 } from '@/composables/useStudioShowcase'
@@ -66,6 +74,13 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const headingId = useId()
+const expanded = ref('')
+const broken = reactive<Record<string, boolean>>({})
+const skillIcons: Record<StudioChatRoleId, IconName[]> = {
+  storyboard: ['film', 'camera', 'split'],
+  photographer: ['cube', 'sun', 'search'],
+  scriptwriter: ['chat', 'bolt', 'edit']
+}
 
 const isBuiltinRole = (id?: string): id is StudioChatRoleId =>
   id === 'storyboard' || id === 'photographer' || id === 'scriptwriter'
@@ -87,13 +102,14 @@ interface ResolvedChatSkill {
   prompt: string
   art: string
   customArt: boolean
+  icon: IconName
 }
 
 const allItems = computed<ResolvedChatSkill[]>(() => {
   if (chatShowcase.value.use_custom) {
     return chatShowcase.value.items
       .filter(item => item.title.trim() && item.prompt.trim())
-      .map(item => {
+      .map((item, index) => {
         const roleId = isBuiltinRole(item.role_id) ? item.role_id : null
         const customImg = (item.image_url || '').trim()
         return {
@@ -102,19 +118,21 @@ const allItems = computed<ResolvedChatSkill[]>(() => {
           roleId,
           label: item.title,
           prompt: item.prompt,
-          art: customImg || (roleId ? STUDIO_CHAT_ROLE_ARTS[roleId] : STUDIO_CHAT_ROLE_ARTS.scriptwriter),
+          art: customImg,
+          icon: skillIcons[roleId || 'scriptwriter'][index % 3],
           customArt: Boolean(customImg)
         }
       })
   }
   return studioChatRoles.flatMap(role =>
-    role.skills.map(skill => ({
+    role.skills.map((skill, index) => ({
       key: `${role.id}-${skill.id}`,
       id: skill.id,
       roleId: role.id,
       label: t(skill.labelKey),
       prompt: t(skill.promptKey),
-      art: STUDIO_CHAT_ROLE_ARTS[role.id],
+      art: '',
+      icon: skillIcons[role.id][index % 3],
       customArt: false
     }))
   )
@@ -195,13 +213,13 @@ onMounted(() => {
 }
 .agent-skill {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) auto;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
   grid-template-areas:
     'art title use'
     'art desc desc';
   grid-template-rows: auto 1fr;
   align-items: start;
-  column-gap: 14px;
+  column-gap: 10px;
   row-gap: 6px;
   padding: 12px;
   border: 1px solid var(--st-border);
@@ -212,17 +230,15 @@ onMounted(() => {
 .agent-skill:hover { border-color: color-mix(in srgb, var(--st-accent) 36%, var(--st-border)); }
 .agent-skill-art {
   grid-area: art;
-  width: 84px;
-  height: 84px;
+  width: 48px;
+  height: 48px;
   border-radius: 10px;
   background: #0c0c0e;
   object-fit: cover;
 }
-/* 插图原本偏青蓝，按角色转到紫色系，和页面主色一致；自定义封面不叠加滤镜 */
-.agent-skill-art.is-storyboard { filter: hue-rotate(18deg); }
-.agent-skill-art.is-photographer { filter: hue-rotate(48deg); }
-.agent-skill-art.is-scriptwriter { filter: hue-rotate(80deg); }
-.agent-skill-art.is-custom { filter: none; }
+.agent-skill-icon { display: grid; place-items: center; color: var(--st-accent-text); background: var(--st-accent-soft); }
+.agent-skill-icon.storyboard { color: var(--client-signal, var(--st-text-soft)); background: var(--st-panel-soft); }
+.agent-skill-icon.photographer { color: var(--st-warn); background: var(--st-warn-soft); }
 .agent-skill h3 {
   grid-area: title;
   align-self: center;
@@ -235,20 +251,30 @@ onMounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agent-skill p {
-  display: -webkit-box;
+.agent-description {
   grid-area: desc;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.agent-description svg { flex-shrink: 0; color: var(--st-muted); }
+.agent-description span {
+  display: -webkit-box;
   margin: 0;
   overflow: hidden;
   color: var(--st-text-soft);
   font-size: 12.5px;
   line-height: 1.6;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
 }
+.agent-description[aria-expanded="true"] span { display: block; }
 .agent-skill-use {
   grid-area: use;
-  min-height: 30px;
+  min-height: 34px;
   padding: 0 14px;
   border: 1px solid var(--st-border);
   border-radius: 999px;
@@ -268,8 +294,8 @@ onMounted(() => {
 
 @media (max-width: 639px) {
   .agent-home { gap: 22px; padding: 10px 12px 28px; }
-  .agent-skill { grid-template-columns: 64px minmax(0, 1fr) auto; column-gap: 12px; }
-  .agent-skill-art { width: 64px; height: 64px; }
+  .agent-skill { grid-template-columns: 42px minmax(0, 1fr) auto; }
+  .agent-skill-art { width: 42px; height: 42px; }
   .agent-pills { flex-wrap: nowrap; overflow-x: auto; margin-inline: -12px; padding-inline: 12px; scrollbar-width: none; }
   .agent-pill { flex-shrink: 0; }
   .agent-skill-use { min-height: 34px; }

@@ -423,7 +423,7 @@ function iconStyle(option: RatioOption) {
   appearance: none;
   display: block;
   width: 100%;
-  height: var(--_thumb-h);
+  height: max(32px, var(--_thumb-h));
   margin: 0;
   background: transparent;
   cursor: pointer;

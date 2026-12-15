@@ -876,9 +876,9 @@ onMounted(() => {
   transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
 }
 .dashboard-button.is-primary {
-  border-color: var(--client-accent);
-  background: var(--client-accent);
-  color: var(--client-on-accent);
+  border-color: var(--client-cta, var(--client-accent));
+  background: var(--client-cta, var(--client-accent));
+  color: var(--client-on-cta, var(--client-on-accent));
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
 .dashboard-button.is-icon { width: 38px; padding: 0; }
@@ -887,8 +887,8 @@ onMounted(() => {
   background: var(--client-hover);
 }
 .dashboard-button.is-primary:not([disabled]):hover {
-  border-color: color-mix(in srgb, var(--client-accent) 88%, var(--client-ink));
-  background: color-mix(in srgb, var(--client-accent) 88%, var(--client-ink));
+  border-color: var(--client-cta-hover, color-mix(in srgb, var(--client-accent) 88%, var(--client-ink)));
+  background: var(--client-cta-hover, color-mix(in srgb, var(--client-accent) 88%, var(--client-ink)));
 }
 .dashboard-button:not([disabled]):active {
   transform: scale(0.98);
@@ -1086,6 +1086,25 @@ onMounted(() => {
     linear-gradient(180deg, #1b1a24 0%, #14131b 100%);
   color: var(--client-ink);
   box-shadow: 0 8px 24px -12px rgb(15 12 30 / 35%), inset 0 1px 0 rgb(255 255 255 / 9%);
+}
+:global(.dark) .dashboard-balance {
+  --client-panel: #191c2e;
+  --client-elevated: #232740;
+  --client-hover: #282c48;
+  --client-line: #303554;
+  --client-line-strong: #434972;
+  --client-ink: #f0f1fa;
+  --client-muted: #aeb4d4;
+  --client-accent: #a5b4fc;
+  --client-accent-soft: #252a54;
+  --client-on-accent: #0f1126;
+  --client-cta: #575be6;
+  --client-cta-hover: #5f63eb;
+  --client-on-cta: #ffffff;
+  background:
+    radial-gradient(125% 95% at 0% 0%, rgb(99 102 241 / 24%), transparent 60%),
+    linear-gradient(180deg, #1d2138 0%, #151829 100%);
+  box-shadow: 0 12px 30px -14px rgb(4 5 16 / 68%), inset 0 1px 0 rgb(210 218 255 / 10%);
 }
 .dashboard-balance .dashboard-button:not(.is-primary) {
   background: rgb(255 255 255 / 6%);

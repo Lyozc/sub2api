@@ -6,7 +6,7 @@
 }
 .dark .studio-page:not([data-studio-theme="light"]),
 .studio-page[data-studio-theme="dark"] {
-  background: #09090b;
+  background: #10111a;
 }
 
 .studio-shell.studio-night.studio-frame {
@@ -37,7 +37,7 @@
   gap: 12px;
   padding: 6px 16px;
   border-bottom: 1px solid var(--st-border);
-  background: var(--st-bg);
+  background: var(--st-topbar-bg, var(--st-bg));
 }
 .studio-modebar-lead {
   display: flex;
@@ -150,7 +150,11 @@
   color: var(--st-accent-text);
 }
 
-.studio-shell.studio-night .studio-body { padding: 0; overflow: hidden; }
+.studio-shell.studio-night .studio-body {
+  padding: 0;
+  overflow: hidden;
+  background-image: var(--st-hero-glow, none);
+}
 .studio-shell.studio-night .studio-body > .studio-panel {
   height: 100%;
   border: 0;
@@ -201,7 +205,7 @@
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  max-width: 780px;
+  max-width: 860px;
   margin-inline: auto;
   padding: 14px 16px 11px;
   border-radius: 20px;
@@ -209,12 +213,6 @@
   background: var(--st-omni-bg);
   box-shadow: var(--st-omni-shadow);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-.studio-shell .is-pollo-hero .chat-input-box.pollo-omni-box {
-  max-width: 860px;
-}
-.studio-shell .video-studio .composer.pollo-omni-box {
-  max-width: 896px;
 }
 .studio-shell .pollo-omni-box:focus-within {
   border-color: var(--st-accent-border);
@@ -366,7 +364,7 @@
   border: 0;
   border-right: 1px solid var(--st-border);
   border-radius: 0;
-  background: var(--st-panel);
+  background: var(--st-sidebar-bg, var(--st-panel));
   box-shadow: none;
 }
 
@@ -445,7 +443,14 @@
 .studio-shell.studio-night .text-chat-composer::before {
   background: linear-gradient(to top, var(--st-bg) 10%, transparent);
 }
-.studio-shell.studio-night .chat-composer-content { max-width: 780px; }
+.studio-shell.studio-night .chat-composer-content { max-width: 860px; }
+.studio-shell .pollo-omni-bar > .relative.inline-flex,
+.studio-shell .text-chat-options > .relative.inline-flex { min-width: 0; flex-shrink: 1; }
+.studio-shell .pollo-omni-bar .relative.inline-flex > button { max-width: min(100%, 14rem); }
+.studio-shell .image-tools { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+.studio-shell .image-inspiration { display: flex; align-items: center; gap: 2px; }
+.studio-shell .image-output > button { max-width: 100%; }
+.studio-shell .pollo-omni-bar .pollo-send-pill { min-height: 36px; border-radius: 10px; }
 
 /* Image Studio Stage & Composer */
 .studio-shell.studio-night .night-image-main > div[aria-live] { padding: 22px 28px 24px; }
@@ -469,7 +474,7 @@
 
 /* Video Studio Stage & Composer */
 .studio-shell.studio-night .workbench { border: 0; border-radius: 0; box-shadow: none; }
-.studio-shell.studio-night .wb-rail { background: var(--st-panel); }
+.studio-shell.studio-night .wb-rail { background: var(--st-sidebar-bg, var(--st-panel)); }
 .studio-shell.studio-night .video-studio .results-scroll { padding: 22px 24px; }
 .studio-shell.studio-night .video-studio.is-hero-mode .results-scroll { padding: 0; overflow: visible; }
 .studio-shell.studio-night .video-studio .preview-stage { max-width: 1080px; margin-inline: auto; }
@@ -526,11 +531,11 @@
   .studio-page { padding: 0; }
   .studio-shell.studio-night.studio-frame { border: 0; border-radius: 0; }
   .studio-night--standalone { height: 100dvh; }
-  .studio-night--embedded { min-height: 420px; }
+  .studio-night--embedded { min-height: 0; }
   .studio-shell.studio-night .studio-topbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
     min-height: 52px;
-    padding: 8px 10px;
+    padding: 4px 10px;
     gap: 6px;
   }
   .studio-modebar-lead { gap: 4px; }
@@ -542,8 +547,26 @@
   .studio-topbar-right { flex-shrink: 0; gap: 4px; }
   .studio-shell.studio-night .studio-brand { display: none; }
   .studio-shell.studio-night .studio-theme-toggle { width: 32px; height: 32px; }
-  .studio-shell .pollo-omni-box { padding: 11px 12px 10px; border-radius: 16px; }
-  .studio-shell .pollo-ref-slot { width: 38px; height: 42px; }
+  .studio-shell.studio-night .pollo-omni-box { padding: 10px; border-radius: 14px; gap: 6px; }
+  .studio-shell .pollo-omni-top { gap: 8px; }
+  .studio-shell .pollo-omni-bar { padding-top: 0; gap: 4px; }
+  .studio-shell .pollo-omni-bar :is(.pollo-inline-btn, .wb-chip, .pollo-mode-pill, .chat-refresh) {
+    min-height: 36px;
+    min-width: 36px;
+    justify-content: center;
+    padding-inline: 7px;
+  }
+  .studio-shell .pollo-ref-slot { width: 38px; height: 38px; }
+  .studio-shell .image-composer-actions .image-mode { display: none; }
+  .studio-shell .pollo-omni-top .pollo-inline-btn { justify-content: center; min-width: 36px; min-height: 36px; padding-inline: 6px; }
+  .studio-shell .image-tools { gap: 4px; max-width: 100%; }
+  .studio-shell .night-image-composer .pollo-omni-box > div > button { min-height: 32px; }
+  .studio-shell .image-composer-actions .image-model { flex: 1 0 76px; }
+  .studio-shell .image-composer-actions .image-output { max-width: 48%; }
+  .studio-shell .image-composer-actions .image-output > button { padding-inline: 4px; }
+  .studio-shell .pollo-omni-bar .pollo-send-pill { padding-inline: 10px; font-size: 12px; }
+  .studio-shell .text-chat-options .relative.inline-flex { max-width: 100%; }
+  .studio-shell .chat-message-actions .studio-btn { min-height: 36px; }
   .studio-shell .pollo-sep { display: none; }
   .studio-shell.studio-night .text-chat-head,
   .studio-shell.studio-night .night-image-main > header,

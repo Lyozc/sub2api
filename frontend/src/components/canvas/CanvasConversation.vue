@@ -202,7 +202,7 @@
                 <button type="button" class="pollo-inline-btn chat-refresh" :disabled="chatOptionsLoading" :aria-label="t('studioChat.refresh')" :title="t('studioChat.refresh')" @click="refreshChatOptions"><Icon name="refresh" size="xs" /></button>
               </div>
               <button v-if="chatActiveBusy" type="button" class="chat-submit is-stop" data-testid="chat-stop" :aria-label="t('studioChat.stop')" :title="t('studioChat.stop')" @click="stopChat()"><span class="chat-stop-icon" aria-hidden="true"></span></button>
-              <button v-else type="submit" class="chat-submit pollo-send-pill" :class="{ 'is-labeled': isHeroEmpty }" data-testid="chat-send" :aria-label="t('studioChat.send')" :title="sendDisabledReason || t('studioChat.send')" :disabled="!canSend"><Icon name="arrowUp" size="sm" /><span v-if="isHeroEmpty">{{ t('studioChat.send') }}</span></button>
+              <button v-else type="submit" class="chat-submit pollo-send-pill is-labeled" data-testid="chat-send" :aria-label="t('studioChat.send')" :title="sendDisabledReason || t('studioChat.send')" :disabled="!canSend"><Icon name="arrowUp" size="sm" /><span>{{ t('studioChat.send') }}</span></button>
             </div>
           </form>
           <div v-if="!isHeroEmpty" class="chat-composer-footer">
@@ -588,7 +588,12 @@ onUnmounted(() => { unregisterTopbar?.(); messageResize?.disconnect(); window.cl
 }
 @media (max-width: 639px) {
   .text-chat-head { padding: 8px 10px; }
-  .chat-composer-bottom { align-items: flex-end; }
+  .chat-composer-bottom { align-items: center; }
+  .text-chat-options { display: contents; }
+  .chat-submit { margin-left: auto; }
+  .text-chat-options :deep(.role-trigger) { max-width: 124px; }
+  .text-chat-options :deep([data-testid="chat-model"]) { max-width: 155px; }
+  .is-pollo-hero .chat-input-box textarea { min-height: 52px; }
   .chat-refresh { width: 34px; height: 34px; }
   .text-chat-options :deep(.role-trigger) { min-height: 34px; }
   .text-chat-head :is(.pollo-mode-pill, .chat-new-button) { min-height: 34px; }

@@ -61,11 +61,11 @@ html:not(.dark) .client-shell .opacity-80:not(:hover):not(.group:hover *) {
 
 /* ---------- 深色主题 ---------- */
 .dark .client-shell :is(.dark\:text-gray-500, .dark\:text-slate-500, .dark\:text-dark-500, .dark\:text-gray-600, .dark\:text-dark-600):not(:hover):not(.group:hover *) {
-  color: #a1a1aa;
+  color: #a3a9c8;
 }
 
 .dark .client-shell :is(.text-gray-500, .text-slate-500, .text-gray-400, .text-slate-400):not([class*='dark:text-']):not(:hover):not(.group:hover *) {
-  color: #a1a1aa;
+  color: #a3a9c8;
 }
 
 /* ---------- 改版里大量使用但从未定义的「未选中标签」样式 ---------- */

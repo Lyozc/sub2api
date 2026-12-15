@@ -43,11 +43,23 @@ describe('useClientNav', () => {
     state.menu = []
   })
 
-  it('keeps available channels reachable when the model plaza is also enabled', () => {
+  it('keeps available channels reachable after channel status when the model plaza is also enabled', () => {
     state.flags = { model_plaza_enabled: true, available_channels_enabled: true, channel_monitor_enabled: true }
     const { hubs, matrixLinks } = run()
-    expect(matrixLinks.value.map((l) => l.path)).toEqual(['/model-plaza', '/available-channels', '/monitor'])
+    expect(matrixLinks.value.map((l) => l.path)).toEqual(['/model-plaza', '/monitor', '/available-channels'])
     expect(hubs.value.find((h) => h.key === 'plaza')?.path).toBe('/model-plaza')
+  })
+
+  it('defaults the rail entry and first tab to channel status before available channels when model plaza is off', () => {
+    state.flags = { model_plaza_enabled: false, available_channels_enabled: true, channel_monitor_enabled: true }
+    state.path = '/monitor'
+    const { hubs, matrixLinks } = run()
+    expect(matrixLinks.value.map((l) => l.path)).toEqual(['/monitor', '/available-channels'])
+    const hub = hubs.value.find((h) => h.key === 'plaza')
+    expect(hub?.shortLabel).toBe('nav.channelStatus')
+    expect(hub?.label).toBe('nav.channelStatus')
+    expect(hub?.path).toBe('/monitor')
+    expect(hub?.active).toBe(true)
   })
 
   it('marks the matrix hub active on any of its pages', () => {

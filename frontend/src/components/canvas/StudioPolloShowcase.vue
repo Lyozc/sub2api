@@ -17,16 +17,13 @@
     <!-- 灵感风格示例卡片 -->
     <section v-if="cards.length" class="pollo-showcase-section" :aria-label="t('canvas.studioTitle')">
       <div class="pollo-cards-grid">
-        <button
+        <article
           v-for="card in cards"
           :key="card.id"
-          type="button"
           class="pollo-feature-card"
           @click="emit('pick', card.prompt)"
-          @mouseenter="playPreviewVideo(card.id)"
-          @mouseleave="pausePreviewVideo(card.id)"
-          @focusin="playPreviewVideo(card.id)"
-          @focusout="pausePreviewVideo(card.id)"
+          @pointerenter="onHover($event, card.id)"
+          @pointerleave="onLeave($event, card.id)"
         >
           <div class="pollo-card-media">
             <video
@@ -38,35 +35,47 @@
               muted
               loop
               playsinline
-              preload="metadata"
+              preload="none"
               aria-hidden="true"
               @error="onVideoError(card.id)"
             />
             <img v-else :src="card.image" width="480" height="270" loading="lazy" alt="" />
-            <span v-if="card.videoUrl && !failedVideoIds[card.id]" class="pollo-video-badge" aria-hidden="true">
-              <Icon name="play" size="xs" />
-            </span>
+            <button
+              v-if="card.videoUrl && !failedVideoIds[card.id]"
+              type="button"
+              class="pollo-video-badge"
+              :aria-label="t(playing === card.id ? 'canvas.pollo.stopPreview' : 'canvas.pollo.playPreview', { title: card.title })"
+              :title="t(playing === card.id ? 'canvas.pollo.stopPreview' : 'canvas.pollo.playPreview', { title: card.title })"
+              @click.stop="togglePreview(card.id)"
+            >
+              <Icon :name="playing === card.id ? 'x' : 'play'" size="sm" />
+            </button>
           </div>
           <div class="pollo-card-footer">
             <div class="pollo-card-meta">
               <span v-if="card.tag" class="pollo-card-tag">{{ card.tag }}</span>
-              <span class="pollo-card-try">{{ t('canvas.pollo.tryStyle') }} →</span>
+              <button type="button" class="pollo-card-try" :aria-label="`${t('canvas.pollo.tryStyle')} · ${card.title}`" @click.stop="emit('pick', card.prompt)">
+                {{ t('canvas.pollo.tryStyle') }} <Icon name="arrowRight" size="xs" />
+              </button>
             </div>
             <strong>{{ card.title }}</strong>
             <p v-if="card.subtitle">{{ card.subtitle }}</p>
           </div>
-        </button>
+        </article>
       </div>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive } from 'vue'
+import { computed, onDeactivated, onMounted, reactive, ref } from 'vue'
+import dawnPreview from '@/assets/studio/dawn.webm'
+import forestPreview from '@/assets/studio/forest.webm'
+import auroraPreview from '@/assets/studio/aurora.webm'
 import { useI18n } from 'vue-i18n'
 import Icon, { type IconName } from '@/components/icons/Icon.vue'
 import {
-  STUDIO_MEDIA_FALLBACK_COVERS,
+  studioMediaCover,
   buildBuiltinImageCards,
   buildBuiltinImageChips,
   buildBuiltinVideoCards,
@@ -115,6 +124,7 @@ const promptChips = computed<ResolvedChip[]>(() => {
     }))
 })
 
+const previewClips = [dawnPreview, forestPreview, auroraPreview]
 const cards = computed<ResolvedCard[]>(() => {
   const source = mediaShowcase.value.use_custom_cards
     ? mediaShowcase.value.cards
@@ -127,12 +137,15 @@ const cards = computed<ResolvedCard[]>(() => {
       title: card.title,
       subtitle: card.subtitle.trim(),
       prompt: card.prompt,
-      image: (card.image_url || '').trim() || STUDIO_MEDIA_FALLBACK_COVERS[idx % STUDIO_MEDIA_FALLBACK_COVERS.length],
-      videoUrl: props.kind === 'video' ? (card.video_url || '').trim() : ''
+      image: (card.image_url || '').trim() || studioMediaCover(props.kind, idx),
+      videoUrl: props.kind === 'video'
+        ? (mediaShowcase.value.use_custom_cards ? (card.video_url || '').trim() : previewClips[idx])
+        : ''
     }))
 })
 
 const videoRefs = new Map<string, HTMLVideoElement>()
+const playing = ref('')
 const failedVideoIds = reactive<Record<string, boolean>>({})
 
 function bindVideoRef(id: string, el: HTMLVideoElement | null) {
@@ -144,14 +157,27 @@ function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 }
 
+function onHover(event: PointerEvent, id: string) {
+  if (event.pointerType === 'mouse' && !prefersReducedMotion()) playPreviewVideo(id)
+}
+function onLeave(event: PointerEvent, id: string) {
+  if (event.pointerType === 'mouse') pausePreviewVideo(id)
+}
+function togglePreview(id: string) {
+  if (playing.value === id) pausePreviewVideo(id)
+  else playPreviewVideo(id)
+}
 function playPreviewVideo(id: string) {
-  if (prefersReducedMotion()) return
   const video = videoRefs.get(id)
   if (!video) return
-  void video.play().catch(() => { /* Autoplay blocked or not ready */ })
+  if (playing.value && playing.value !== id) pausePreviewVideo(playing.value)
+  playing.value = id
+  video.muted = true
+  void video.play().catch(() => { if (playing.value === id) playing.value = '' })
 }
 
 function pausePreviewVideo(id: string) {
+  if (playing.value === id) playing.value = ''
   const video = videoRefs.get(id)
   if (!video) return
   video.pause()
@@ -159,8 +185,10 @@ function pausePreviewVideo(id: string) {
 }
 
 function onVideoError(id: string) {
+  if (playing.value === id) playing.value = ''
   failedVideoIds[id] = true
 }
+onDeactivated(() => { if (playing.value) pausePreviewVideo(playing.value) })
 
 onMounted(() => {
   void ensureStudioShowcaseLoaded()
@@ -266,7 +294,7 @@ onMounted(() => {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.35s ease;
+  transition: transform 0.18s ease;
 }
 
 .pollo-feature-card:hover .pollo-card-media img,
@@ -281,13 +309,13 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 38px;
+  height: 38px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.72);
   color: #ffffff;
   backdrop-filter: blur(4px);
-  pointer-events: none;
+  cursor: pointer;
 }
 
 .pollo-card-footer {
@@ -321,7 +349,11 @@ onMounted(() => {
 }
 
 .pollo-card-try {
-  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  font-size: 12px;
   font-weight: 650;
   color: var(--st-accent-text);
   white-space: nowrap;
@@ -337,6 +369,9 @@ onMounted(() => {
   font-weight: 700;
   line-height: 1.35;
   color: var(--st-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pollo-feature-card:hover, .pollo-feature-card:hover :is(img,video,.pollo-card-try) { transform: none; }
 }
 
 .pollo-card-footer p {

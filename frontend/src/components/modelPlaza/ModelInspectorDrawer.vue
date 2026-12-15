@@ -174,7 +174,7 @@
                 </select>
               </div>
 
-              <pre class="overflow-x-auto rounded-xl border border-slate-200 bg-slate-900 p-3 font-mono text-[11.5px] leading-relaxed text-violet-200 dark:border-dark-700 dark:bg-black"><code>{{ displaySnippet }}</code></pre>
+              <pre class="overflow-x-auto rounded-xl border border-slate-200 bg-slate-900 p-3 font-mono text-[11.5px] leading-relaxed text-indigo-200 dark:border-dark-700 dark:bg-dark-950"><code>{{ displaySnippet }}</code></pre>
             </section>
           </div>
 
@@ -526,8 +526,8 @@ const rawSnippet = computed(() =>
 .plaza-inspector-group[aria-pressed='true'] { background: var(--client-accent-soft); border-color: var(--client-accent); }
 .plaza-inspector input[type='range'] { min-height: 32px; accent-color: var(--client-accent); }
 .plaza-inspector :is(a, button, select, input):focus-visible { outline: 2px solid var(--client-accent); outline-offset: 2px; }
-.plaza-inspector .btn-primary { background: var(--client-accent); color: var(--client-on-accent); box-shadow: none; }
-.plaza-inspector .btn-primary:hover { background: color-mix(in srgb, var(--client-accent) 90%, var(--client-ink)); }
+.plaza-inspector .btn-primary { background: var(--client-cta, var(--client-accent)); color: var(--client-on-cta, var(--client-on-accent)); box-shadow: none; }
+.plaza-inspector .btn-primary:hover { background: var(--client-cta-hover, color-mix(in srgb, var(--client-accent) 90%, var(--client-ink))); }
 .plaza-inspector .btn-secondary { border-color: var(--client-line); background: var(--client-panel); color: var(--client-ink); }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .plaza-inspector {

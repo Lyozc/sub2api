@@ -3,7 +3,7 @@ import { nextTick, onMounted, onUnmounted, watch, type Ref } from 'vue'
 export function useStudioDialog(element: Ref<HTMLElement | undefined>, close: () => void, open?: Ref<boolean>) {
   let previous: HTMLElement | null = null
   function focusable() {
-    return Array.from(element.value?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), [tabindex="0"]') || []).filter(item => item.getClientRects().length)
+    return Array.from(element.value?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') || []).filter(item => item.getClientRects().length)
   }
   async function focus() {
     previous = document.activeElement as HTMLElement | null

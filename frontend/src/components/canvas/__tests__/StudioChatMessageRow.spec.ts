@@ -196,7 +196,7 @@ describe('studio chat rendering', () => {
     expect(links[1].attributes('target')).toBeUndefined()
     expect(wrapper.find('.chat-markdown pre button[data-copy-code]').exists()).toBe(true)
     expect(wrapper.get('.chat-markdown pre code').text()).toBe('console.log(1)')
-    const regen = wrapper.findAll('.chat-message-actions button').at(-1)!
+    const regen = wrapper.get('[data-testid="chat-regenerate"]')
     expect(regen.text()).toContain('studioChat.regenerate')
     await regen.trigger('click')
     expect(wrapper.emitted('retry')).toHaveLength(1)

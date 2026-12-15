@@ -1,6 +1,6 @@
 <template>
   <div
-    class="night-image-composer relative mx-auto w-full max-w-[780px]"
+    class="night-image-composer relative mx-auto w-full max-w-[860px]"
     @dragenter.prevent="onOuterDragEnter"
     @dragover.prevent="onOuterDragOver"
     @dragleave="onDragLeave"
@@ -26,7 +26,7 @@
           v-for="(r, i) in draftRefs"
           :key="r.url"
           draggable="true"
-          class="group relative h-14 w-14 shrink-0 cursor-grab overflow-hidden rounded-xl border bg-[var(--st-panel-soft)] shadow-sm active:cursor-grabbing"
+          class="group relative h-[68px] w-[76px] shrink-0 cursor-grab overflow-hidden rounded-xl border bg-[var(--st-panel-soft)] shadow-sm active:cursor-grabbing"
           :class="dragOverRefIdx === i && dragRefIdx !== i ? 'border-[var(--st-accent)] ring-2 ring-[var(--st-accent-soft)]' : 'border-[var(--st-border)]'"
           @dragstart="onRefDragStart(i, $event)"
           @dragover.prevent.stop="onRefDragOver(i)"
@@ -40,14 +40,14 @@
           </button>
           <button
             type="button"
-            class="absolute bottom-1 left-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/75 text-white shadow transition-opacity hover:bg-violet-600 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+            class="absolute bottom-0.5 left-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/75 text-white shadow transition-opacity hover:bg-violet-600 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
             :aria-label="t('canvasChat.editRef')"
             :title="t('canvasChat.editRef')"
             @click.stop="openRefEditor(i, r.url)"
           ><Icon name="edit" size="xs" /></button>
           <button
             type="button"
-            class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/75 text-white shadow transition-opacity hover:bg-red-600 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+            class="absolute right-0.5 top-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/75 text-white shadow transition-opacity hover:bg-red-600 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
             :aria-label="t('canvasChat.removeRef')"
             :title="t('canvasChat.removeRef')"
             @click="removeDraftRef(i)"
@@ -128,13 +128,17 @@
           @paste="onPaste"
           @input="autoGrow"
         ></textarea>
+        <div class="image-inspiration" @click.stop>
+          <StudioStyleRecipePicker v-model="recipeIds" :disabled="busy" />
+          <StudioPromptPicker testid="image-prompt-picker" :disabled="busy" @pick="insertPromptFromPicker" />
+        </div>
       </div>
 
       <!-- Pollo 底部单行内联工具栏 -->
       <div class="image-composer-actions pollo-omni-bar" @click.stop>
         <button
           type="button"
-          class="pollo-mode-pill"
+          class="pollo-mode-pill image-mode"
           :class="{ 'is-active': draftRefs.length > 0 }"
           :title="t('canvasChat.addRef')"
           @click="pickFiles"
@@ -146,6 +150,8 @@
         <span class="pollo-sep" aria-hidden="true"></span>
 
         <ChatDrawToolbarSelect
+          class="image-model"
+          hide-label-on-mobile
           :model-value="selectedModel"
           :options="modelOptions"
           :label="t('imageStudio.model')"
@@ -156,7 +162,7 @@
         <span class="pollo-sep" aria-hidden="true"></span>
 
         <!-- 参数折叠摘要胶囊 (1:1 / 1K / 高清 / 1 ⇌) -->
-        <div ref="settingsAnchor" class="relative min-w-0" @keydown.esc="onSettingsEscape">
+        <div ref="settingsAnchor" class="image-output relative min-w-0" @keydown.esc="onSettingsEscape">
           <button
             ref="settingsButton"
             type="button"
@@ -171,16 +177,25 @@
             <Icon name="slidersHorizontal" size="xs" class="shrink-0" aria-hidden="true" />
           </button>
 
-          <div
+          <component
+            :is="mobile ? 'dialog' : 'div'"
             v-if="settingsOpen"
-            role="group"
-            :style="{ maxHeight: `${settingsMaxHeight}px` }"
+            ref="panel"
+            :role="mobile ? 'dialog' : 'group'"
+            :aria-modal="mobile || undefined"
+            :style="mobile ? undefined : { maxHeight: `${settingsMaxHeight}px` }"
             :aria-label="t('canvasChat.settings')"
-            class="chat-draw-settings absolute left-0 z-50 w-[min(25rem,calc(100vw-2.5rem))] overflow-y-auto space-y-3 rounded-2xl border border-[var(--st-border)] bg-[var(--st-dock-bg)] p-3 shadow-[var(--st-dock-shadow)] backdrop-blur-2xl"
-            :class="settingsOpenUp ? 'bottom-[calc(100%+0.6rem)]' : 'top-[calc(100%+0.6rem)]'"
+            class="chat-draw-settings overflow-y-auto space-y-3"
+            :class="mobile ? 'studio-sheet' : ['absolute left-0 z-50 w-[min(25rem,calc(100vw-2.5rem))] rounded-2xl border border-[var(--st-border)] bg-[var(--st-dock-bg)] p-3 shadow-[var(--st-dock-shadow)]', settingsOpenUp ? 'bottom-[calc(100%+0.6rem)]' : 'top-[calc(100%+0.6rem)]']"
+            @cancel.prevent="settingsOpen = false"
+            @click.self="mobile && (settingsOpen = false)"
           >
-            <section>
-              <h3 class="mb-2 text-xs font-bold text-[var(--st-muted)]">{{ t('canvasChat.imageSettings') }}</h3>
+            <div v-if="mobile" class="studio-sheet-title sticky top-0 z-10 bg-[var(--st-panel-solid)]">
+              <strong>{{ t('canvasChat.imageSettings') }}</strong>
+              <button type="button" class="studio-btn studio-btn--ghost" @click="settingsOpen = false">{{ t('common.close') }}</button>
+            </div>
+            <section :class="{ 'px-4': mobile }">
+              <h3 v-if="!mobile" class="mb-2 text-xs font-bold text-[var(--st-muted)]">{{ t('canvasChat.imageSettings') }}</h3>
               <div class="flex flex-wrap items-center gap-2">
                 <ChatDrawToolbarSelect :model-value="ratio" :options="ratioOptions" :label="t('canvas.aspectRatio')" @change="setRatio" />
               </div>
@@ -316,7 +331,7 @@
                 </div>
               </div>
             </section>
-            <section class="border-t border-[var(--st-border)] pt-3">
+            <section class="border-t border-[var(--st-border)] pt-3" :class="{ 'px-4': mobile }">
               <h3 class="mb-2 text-xs font-bold text-[var(--st-muted)]">{{ t('canvasChat.polishSettings') }}</h3>
               <div class="flex flex-wrap items-center gap-2">
                 <button
@@ -347,16 +362,10 @@
                 </template>
               </div>
             </section>
-          </div>
+          </component>
         </div>
 
-        <div class="ml-auto flex shrink-0 items-center gap-1.5">
-          <StudioStyleRecipePicker v-model="recipeIds" :disabled="busy" />
-          <StudioPromptPicker
-            testid="image-prompt-picker"
-            :disabled="busy"
-            @pick="insertPromptFromPicker"
-          />
+        <div class="image-tools ml-auto flex items-center gap-1.5">
           <button
             v-if="polishEnabled && !running"
             type="button"
@@ -392,12 +401,12 @@
             type="submit"
             class="night-image-send pollo-send-pill tabular-nums"
             :disabled="!canSend"
-            :aria-label="t('canvasChat.send')"
+            :aria-label="[t('canvasChat.send'), estimatedImageLabel].filter(Boolean).join(' · ')"
             :title="sendDisabledReason || imageCostBreakdown || estimatedImageLabel || t('canvasChat.send')"
           >
-            <Icon name="arrowUp" size="sm" aria-hidden="true" />
-            <span class="sm:hidden">{{ estimatedImageCost || `${t('canvasChat.generateBtn')}${plannedCount > 1 ? ` ×${plannedCount}` : ''}` }}</span>
-            <span class="hidden sm:inline">{{ `${t('canvasChat.generateBtn')}${plannedCount > 1 ? ` ×${plannedCount}` : ''}` }}</span>
+            <Icon name="arrowUp" size="sm" class="hidden sm:block" aria-hidden="true" />
+            <span>{{ t('canvasChat.generateBtn') }}<template v-if="plannedCount > 1"> ×{{ plannedCount }}</template></span>
+            <span v-if="estimatedImageLabel" class="sm:hidden">· {{ estimatedImageLabel }}</span>
           </button>
         </div>
       </div>
@@ -422,6 +431,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import StudioPromptPicker from '../StudioPromptPicker.vue'
+import { useStudioSheet } from '../useStudioSheet'
 import StudioSlashMenu, { type SlashActionName } from '../StudioSlashMenu.vue'
 import ChatDrawToolbarSelect from './ChatDrawToolbarSelect.vue'
 import StudioRefImageEditor from './StudioRefImageEditor.vue'
@@ -453,6 +463,7 @@ const dragOver = ref(false)
 const dragRefIdx = ref(-1)
 const dragOverRefIdx = ref(-1)
 const settingsOpen = ref(false)
+const { mobile, panel } = useStudioSheet(settingsOpen, () => { settingsOpen.value = false })
 const settingsAnchor = ref<HTMLElement | null>(null)
 const settingsButton = ref<HTMLButtonElement | null>(null)
 const recipeIds = ref<string[]>([])
@@ -573,26 +584,26 @@ const settingsSummary = computed(() => {
     model: model.value || t('imageStudio.noImageModels'),
     ratio: ratio.value,
     resolution: resolutionOptions.value.find(option => option.value === resolution.value)?.label,
-    quality: quality.value,
-    count: t('canvasChat.countN', { n: count.value })
+    quality: qualityLabelOf(t, quality.value),
+    count: t('canvasChat.countN', { n: plannedCount.value })
   })
   const selectedFormat = formatOptions.value.find(option => option.value === format.value)
   return format.value === 'auto' ? summary : `${summary} · ${selectedFormat?.label}`
 })
 const polloCompactSummary = computed(() => {
-  const resLabel = resolutionOptions.value.find(o => o.value === resolution.value)?.label || resolution.value
-  const qLabel = qualityLabelOf(t, quality.value)
-  const n = singleOutput.value ? 1 : count.value
-  const parts = [ratio.value === 'auto' ? t('canvasChat.ratioAuto') : ratio.value, resLabel, qLabel, String(n)]
+  const parts = [ratio.value === 'auto' ? t('canvasChat.ratioAuto') : ratio.value]
+  if (resolution.value !== 'auto') parts.push(resolution.value.toUpperCase())
+  if (quality.value !== 'auto') parts.push(qualityLabelOf(t, quality.value))
   if (format.value !== 'auto') parts.push(format.value.toUpperCase())
-  return parts.filter(Boolean).join(' / ')
+  parts.push(t('canvasChat.countN', { n: plannedCount.value }))
+  return parts.join(' · ')
 })
 
 const settingsOpenUp = ref(true)
 const settingsMaxHeight = ref(520)
 function fitSettings() {
   const anchor = settingsAnchor.value
-  if (!anchor) return
+  if (!anchor || mobile.value) return
   const rect = anchor.getBoundingClientRect()
   const shellRect = anchor.closest('.studio-shell')?.getBoundingClientRect()
   const shellTop = shellRect?.top ?? 12

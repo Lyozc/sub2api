@@ -1,17 +1,17 @@
 <template>
   <div class="studio-panel flex h-full min-h-0 flex-col overflow-hidden">
-    <div class="studio-panel-head">
+    <div class="studio-panel-head work-heading">
       <div class="studio-panel-title">
         <span class="studio-title-mark" aria-hidden="true"><Icon name="grid" size="sm" /></span>
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h2 class="studio-heading">{{ t('canvas.tabAssets') }}</h2>
+            <h1 class="studio-heading">{{ t('canvas.tabAssets') }}</h1>
             <span class="studio-count">{{ items.length }}</span>
           </div>
           <p class="studio-subheading">{{ t('canvas.assetsHint') }}</p>
         </div>
       </div>
-      <div class="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+      <div v-if="items.length || filtersActive" class="asset-tools ml-auto flex min-w-0 flex-wrap items-center gap-2">
         <div class="studio-segment" role="group" :aria-label="t('canvas.assetsFilterLabel')">
           <button
             v-for="option in KIND_FILTERS"
@@ -48,7 +48,7 @@
           />
         </label>
         <button
-          v-if="visibleItems.length"
+          v-if="visibleItems.length || bulkMode"
           type="button"
           class="studio-btn studio-btn--ghost studio-btn--sm"
           data-testid="assets-bulk-toggle"
@@ -135,32 +135,26 @@
                 <Icon v-if="isSelected(item)" name="check" size="xs" aria-hidden="true" />
               </button>
               <button
-                v-if="item.kind === 'image'"
                 type="button"
                 class="asset-open"
-                :aria-label="t('canvasChat.preview')"
-                :title="t('canvasChat.preview')"
-                @click="bulkMode ? toggleSelect(item) : (viewer = item.url)"
+                :aria-label="bulkMode ? item.download : t('canvas.previewWork', { name: item.prompt || item.download })"
+                :aria-pressed="bulkMode ? isSelected(item) : undefined"
+                @click="bulkMode ? toggleSelect(item) : openViewer(item)"
               >
-                <img
-                  :src="item.url"
-                  loading="lazy"
-                  decoding="async"
-                  class="max-h-[22rem] min-h-[10rem] w-full select-none object-cover transition-transform duration-300 group-hover/asset:scale-[1.025]"
-                  draggable="false"
-                  alt=""
-                />
+                <img v-if="item.kind === 'image'" :src="item.url" loading="lazy" decoding="async" draggable="false" alt="" />
+                <template v-else>
+                  <video
+                    :src="item.url"
+                    muted
+                    playsinline
+                    preload="metadata"
+                    aria-hidden="true"
+                    @mouseenter="onAssetVideoEnter"
+                    @mouseleave="onAssetVideoLeave"
+                  ></video>
+                  <span class="asset-play"><Icon name="play" size="sm" aria-hidden="true" /></span>
+                </template>
               </button>
-              <video
-                v-else
-                :src="item.url"
-                controls
-                playsinline
-                preload="metadata"
-                class="aspect-video w-full bg-black object-contain"
-                @mouseenter="onAssetVideoEnter($event)"
-                @mouseleave="onAssetVideoLeave($event)"
-              ></video>
             </div>
             <figcaption class="asset-caption">
               <span class="asset-caption-prompt" :title="item.prompt || t('canvas.assetsNoPrompt')">{{ item.prompt || t('canvas.assetsNoPrompt') }}</span>
@@ -169,56 +163,30 @@
                 <span v-if="item.model" class="asset-caption-model" :title="item.model">{{ item.model }}</span>
                 <time :datetime="new Date(item.ts).toISOString()">{{ formatTime(item.ts) }}</time>
               </span>
-              <div class="asset-actions">
-                <button
-                  v-if="item.prompt?.trim()"
-                  type="button"
-                  class="studio-btn studio-btn--accent-soft studio-btn--sm"
-                  @click="fillPrompt(item.kind, item.prompt)"
-                ><Icon name="edit" size="xs" aria-hidden="true" />{{ t('canvas.reusePrompt') }}</button>
-                <button
-                  v-if="item.prompt?.trim()"
-                  type="button"
-                  class="studio-icon-btn"
-                  :title="t('canvas.saveAsPrompt')"
-                  :aria-label="t('canvas.saveAsPrompt')"
-                  @click="quickSavePrompt(item.prompt, t(item.kind === 'image' ? 'canvas.kindImage' : 'canvas.kindVideo'))"
-                ><Icon name="bookmark" size="xs" aria-hidden="true" /></button>
+              <div v-if="!bulkMode" class="asset-actions">
                 <button
                   type="button"
                   class="studio-icon-btn"
-                  :class="item.starred ? 'is-starred' : ''"
+                  :class="{ 'is-starred': item.starred }"
                   :aria-pressed="item.starred"
                   :title="t(item.starred ? 'canvas.assetsUnstar' : 'canvas.assetsStar')"
                   :aria-label="t(item.starred ? 'canvas.assetsUnstar' : 'canvas.assetsStar')"
                   @click="item.toggleStar()"
-                ><Icon name="star" size="xs" aria-hidden="true" /></button>
-                <button
-                  v-if="item.kind === 'image' && item.blob"
-                  type="button"
-                  class="studio-icon-btn"
-                  :title="t('canvas.sendToVideoFrame')"
-                  :aria-label="t('canvas.sendToVideoFrame')"
-                  @click="sendImageToVideo(item.blob, item.prompt)"
-                ><Icon name="play" size="xs" aria-hidden="true" /></button>
-                <button
-                  v-if="item.kind === 'image' && item.blob"
-                  type="button"
-                  class="studio-icon-btn"
-                  :title="t('canvas.sendToImageRef')"
-                  :aria-label="t('canvas.sendToImageRef')"
-                  @click="sendImageAsDrawRef(item.blob, item.prompt)"
-                ><Icon name="link" size="xs" aria-hidden="true" /></button>
-                <a :href="item.url" :download="item.download" class="studio-icon-btn ml-auto" :title="t('imageStudio.download')" :aria-label="t('imageStudio.download')">
-                  <Icon name="download" size="xs" aria-hidden="true" />
+                ><Icon name="star" size="sm" aria-hidden="true" /></button>
+                <a :href="item.url" :download="item.download" class="studio-icon-btn" :title="t('imageStudio.download')" :aria-label="t('imageStudio.download')">
+                  <Icon name="download" size="sm" aria-hidden="true" />
                 </a>
-                <button
-                  type="button"
-                  class="studio-icon-btn asset-delete"
-                  :title="t('common.delete')"
-                  :aria-label="t('common.delete')"
-                  @click="confirmRemove(item)"
-                ><Icon name="trash" size="xs" aria-hidden="true" /></button>
+                <StudioActionMenu>
+                  <template v-if="item.kind === 'image' && item.blob">
+                    <button type="button" @click="sendImageAsDrawRef(item.blob, item.prompt)"><Icon name="edit" size="sm" />{{ t('canvasChat.continueEdit') }}</button>
+                    <button type="button" @click="sendImageToVideo(item.blob, item.prompt)"><Icon name="play" size="sm" />{{ t('canvas.sendToVideoFrame') }}</button>
+                  </template>
+                  <template v-if="item.prompt?.trim()">
+                    <button type="button" @click="fillPrompt(item.kind, item.prompt)"><Icon name="copy" size="sm" />{{ t('canvas.reusePrompt') }}</button>
+                    <button type="button" @click="quickSavePrompt(item.prompt, t(item.kind === 'image' ? 'canvas.kindImage' : 'canvas.kindVideo'))"><Icon name="bookmark" size="sm" />{{ t('canvas.saveAsPrompt') }}</button>
+                  </template>
+                  <button type="button" class="danger" @click="confirmRemove(item)"><Icon name="trash" size="sm" />{{ t('common.delete') }}</button>
+                </StudioActionMenu>
               </div>
             </figcaption>
           </figure>
@@ -240,48 +208,72 @@
           </button>
           <template v-else>
             <button type="button" class="studio-btn studio-btn--primary" @click="goTab('chat')">
-              <Icon name="chat" size="xs" aria-hidden="true" />{{ t('canvas.tabChat') }}
+              <Icon name="sparkles" size="xs" aria-hidden="true" />{{ t('canvas.pollo.modeImage') }}
             </button>
             <button type="button" class="studio-btn studio-btn--ghost" @click="goTab('video')">
-              <Icon name="play" size="xs" aria-hidden="true" />{{ t('canvas.tabVideo') }}
+              <Icon name="play" size="xs" aria-hidden="true" />{{ t('canvas.pollo.modeVideo') }}
             </button>
           </template>
         </div>
       </div>
     </div>
 
-    <div
-      v-if="viewer"
-      ref="dialog"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="t('canvas.kindImage')"
-      tabindex="-1"
-      class="fixed inset-0 z-[220] flex items-center justify-center bg-black/85 p-6"
-      @click="viewer = null"
-    >
-      <button
-        type="button"
-        :aria-label="t('common.close')"
-        :title="t('common.close')"
-        class="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
-        @click="viewer = null"
-      ><Icon name="x" size="sm" /></button>
-      <img :src="viewer" class="max-h-[90vh] max-w-[92vw] rounded-xl object-contain" alt="" @click.stop />
-    </div>
+    <Teleport to="body">
+      <Transition name="work-preview">
+        <div
+          v-if="viewer"
+          ref="dialog"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('canvas.tabAssets')"
+          tabindex="-1"
+          class="studio-shell work-viewer"
+          :data-studio-theme="studioTheme"
+          @click.self="closeViewer"
+          @keydown.left="navigateViewer($event, -1)"
+          @keydown.right="navigateViewer($event, 1)"
+        >
+          <header>
+            <span class="tabular-nums">{{ viewerIndex + 1 }} / {{ visibleItems.length }}</span>
+            <button type="button" :aria-label="t('common.close')" :title="t('common.close')" @click="closeViewer"><Icon name="x" size="md" /></button>
+          </header>
+          <div class="work-stage" @click.self="closeViewer">
+            <img v-if="viewer.kind === 'image'" :src="viewer.url" :alt="viewer.prompt" />
+            <video v-else :key="viewer.url" :src="viewer.url" controls playsinline preload="metadata" />
+            <template v-if="visibleItems.length > 1">
+              <button type="button" :aria-label="t('canvas.previousWork')" :title="t('canvas.previousWork')" @click="moveViewer(-1)"><Icon name="chevronLeft" size="md" /></button>
+              <button type="button" :aria-label="t('canvas.nextWork')" :title="t('canvas.nextWork')" @click="moveViewer(1)"><Icon name="chevronRight" size="md" /></button>
+            </template>
+          </div>
+          <footer>
+            <p v-if="viewer.prompt">{{ viewer.prompt }}</p>
+            <div>
+              <template v-if="viewer.kind === 'image' && viewer.blob">
+                <button type="button" class="work-primary" @click="reuseWork(viewer, 'image')"><Icon name="edit" size="sm" />{{ t('canvasChat.continueEdit') }}</button>
+                <button type="button" @click="reuseWork(viewer, 'video')"><Icon name="play" size="sm" />{{ t('canvas.sendToVideoFrame') }}</button>
+              </template>
+              <button v-else-if="viewer.prompt" type="button" class="work-primary" @click="reuseWork(viewer, 'prompt')">{{ t('canvas.reusePrompt') }}</button>
+              <button type="button" :aria-label="t(viewer.starred ? 'canvas.assetsUnstar' : 'canvas.assetsStar')" :aria-pressed="viewer.starred" @click="viewer.toggleStar()"><Icon name="star" size="sm" /></button>
+              <a :href="viewer.url" :download="viewer.download" :aria-label="t('imageStudio.download')" :title="t('imageStudio.download')"><Icon name="download" size="sm" /></a>
+            </div>
+          </footer>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useStudioDialog } from '@/composables/useStudioDialog'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useStudioImageAssets } from '@/composables/useStudioImageAssets'
 import { imageFileExtension } from '@/composables/studioMedia'
 import StudioLegacyHistory from './StudioLegacyHistory.vue'
+import StudioActionMenu from './StudioActionMenu.vue'
 import { loadHistory as loadImageHistory } from '@/composables/useImageStudioEngine'
-import { activeTab, quickSavePrompt } from '@/composables/useInfiniteCanvas'
+import { activeTab, quickSavePrompt, studioTheme } from '@/composables/useInfiniteCanvas'
 import { buildZipBlob, type ZipEntryInput } from '@/composables/studioZipExport'
 import { confirmStudio } from '@/composables/useStudioConfirm'
 import { useStudioPromptHandoff } from '@/composables/useStudioPromptHandoff'
@@ -308,9 +300,29 @@ const bulkMode = ref(false)
 const selectedKeys = ref<string[]>([])
 const packingZip = ref(false)
 const visibleLimit = ref(PAGE_SIZE)
-const viewer = ref<string | null>(null)
+const viewerKey = ref('')
 const dialog = ref<HTMLElement>()
-useStudioDialog(dialog, () => { viewer.value = null }, computed(() => Boolean(viewer.value)))
+const viewerIndex = computed(() => visibleItems.value.findIndex(item => itemKey(item) === viewerKey.value))
+const viewer = computed(() => viewerKey.value ? visibleItems.value[viewerIndex.value] : undefined)
+function closeViewer() { viewerKey.value = '' }
+function openViewer(item: AssetItem) {
+  viewerKey.value = itemKey(item)
+}
+function moveViewer(step: number) {
+  const list = visibleItems.value
+  if (list.length) openViewer(list[(viewerIndex.value + step + list.length) % list.length])
+}
+function navigateViewer(event: KeyboardEvent, step: number) {
+  if (event.target instanceof HTMLVideoElement) return
+  event.preventDefault()
+  moveViewer(step)
+}
+function reuseWork(item: AssetItem, target: 'image' | 'video' | 'prompt') {
+  closeViewer()
+  if (target === 'prompt') void fillPrompt(item.kind, item.prompt)
+  else if (item.blob && target === 'video') void sendImageToVideo(item.blob, item.prompt)
+  else if (item.blob) void sendImageAsDrawRef(item.blob, item.prompt)
+}
 
 watch([search, kind, starredOnly], () => { visibleLimit.value = PAGE_SIZE })
 
@@ -387,6 +399,9 @@ const visibleItems = computed<AssetItem[]>(() =>
   })
 )
 const remainingCount = computed(() => Math.max(0, items.value.length - visibleLimit.value))
+useStudioDialog(dialog, closeViewer, computed(() => Boolean(viewer.value)))
+onDeactivated(closeViewer)
+watch(viewer, value => { if (!value) closeViewer() })
 const filtersActive = computed(() => Boolean(search.value.trim()) || kind.value !== 'all' || starredOnly.value)
 const emptyState = computed(() => {
   if (search.value.trim() || starredOnly.value) return { title: 'canvas.assetsNoMatch', text: 'canvas.assetsNoMatchHint' }
@@ -544,6 +559,7 @@ onActivated(refreshAssets)
 </script>
 
 <style scoped>
+.asset-tools .studio-field input { min-height: 32px; }
 .asset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
@@ -566,7 +582,6 @@ onActivated(refreshAssets)
 }
 .asset-card:hover,
 .asset-card:focus-within {
-  transform: translateY(-2px);
   border-color: var(--st-accent-border);
   box-shadow: var(--st-shadow);
 }
@@ -632,7 +647,7 @@ onActivated(refreshAssets)
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: #f8fafc;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 .asset-open {
@@ -653,10 +668,6 @@ onActivated(refreshAssets)
   align-items: center;
   gap: 6px;
   padding-top: 6px;
-}
-.asset-actions .asset-delete:hover {
-  border-color: var(--st-danger-border);
-  color: var(--st-danger);
 }
 .asset-actions .is-starred {
   border-color: rgba(245, 158, 11, 0.45);
@@ -689,7 +700,7 @@ onActivated(refreshAssets)
   gap: 6px;
   min-width: 0;
   color: var(--st-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 .asset-kind {
   flex-shrink: 0;
@@ -709,11 +720,62 @@ onActivated(refreshAssets)
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
-@media (pointer: coarse) {
-  .asset-actions :is(a, button) {
-    min-height: 44px;
-    min-width: 44px;
-  }
+.asset-open { aspect-ratio: 16 / 10; }
+.asset-open :is(img,video) { width: 100%; height: 100%; object-fit: cover; }
+.asset-play { position: absolute; inset: 0; display: grid; place-items: center; color: white; pointer-events: none; }
+.asset-play svg { box-sizing: content-box; background: rgb(0 0 0 / .56); padding: 10px; border-radius: 50%; }
+.asset-actions .studio-icon-btn { min-height: 36px; min-width: 36px; }
+.asset-actions > :last-child { margin-left: auto; }
+.work-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 280;
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  background: rgb(9 9 11 / .96);
+  color: white;
+  padding: max(10px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom));
+}
+.work-viewer header, .work-viewer footer > div { display: flex; align-items: center; gap: 8px; }
+.work-viewer header { justify-content: space-between; padding-inline: 4px; font-size: 13px; }
+.work-viewer :is(a,button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 10px;
+  gap: 6px;
+  background: rgb(255 255 255 / .11);
+  border-radius: 9px;
+  font-size: 13px;
+}
+.work-viewer .work-primary { color: var(--st-accent-on); background: var(--st-accent); }
+.work-viewer :is(a,button):hover { background: rgb(255 255 255 / .25); color: white; }
+.work-viewer button[aria-pressed="true"] { color: #ffcb62; }
+.work-stage { position: relative; display: grid; place-items: center; min-height: 0; min-width: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.work-stage :is(img,video) { max-width: 100%; max-height: 100%; object-fit: contain; }
+.work-stage button { position: absolute; left: 0; background: rgb(0 0 0 / .54); }
+.work-stage button:last-child { left: auto; right: 0; }
+.work-viewer footer { padding-top: 12px; min-width: 0; }
+.work-viewer footer > div { justify-content: center; flex-wrap: wrap; }
+.work-viewer p { max-width: 700px; max-height: 12dvh; overflow: auto; margin: 0 auto 12px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .work-preview-enter-active, .work-preview-leave-active { transition: opacity 150ms ease; }
+  .work-preview-enter-from, .work-preview-leave-to { opacity: 0; }
+}
+@media (max-width: 639px) {
+  .work-heading { max-height: 42dvh; overflow: auto; }
+  .asset-tools :is(.studio-chip,.studio-segment-item) { min-height: 34px; }
+  .asset-tools .studio-field { padding-block: 0; }
+  .asset-grid { grid-template-columns: repeat(2,minmax(0, 1fr)); gap: 10px; }
+  .asset-caption { padding: 8px; }
+  .asset-caption-prompt { -webkit-line-clamp: 1; font-size: 12px; }
+  .asset-kind, .asset-caption-meta time { display: none; }
+  .asset-actions { padding-top: 2px; gap: 2px; }
+  .asset-open { aspect-ratio: 4 / 3; }
+  .asset-select-box { width: 36px; height: 36px; }
+  .asset-tools .studio-btn { min-height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .asset-card {
