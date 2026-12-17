@@ -26,13 +26,24 @@ export function applyCameraMotionToPrompt(basePrompt: string, motionText: string
   return base.slice(0, maxLength)
 }
 
-function waitForEvent(target: HTMLVideoElement, eventName: string, timeoutMs = 4500): Promise<void> {
+export function waitForVideoEvent(
+  target: HTMLVideoElement,
+  eventName: string,
+  timeoutMs: number,
+  options: { signal?: AbortSignal; allowTimeout?: boolean } = {}
+): Promise<void> {
+  const { signal } = options
   return new Promise((resolve, reject) => {
-    let settled = false
+    signal?.throwIfAborted()
     const timer = window.setTimeout(() => {
       cleanup()
-      resolve()
+      if (options.allowTimeout) resolve()
+      else reject(new Error('video-load-timeout'))
     }, timeoutMs)
+    const onAbort = () => {
+      cleanup()
+      reject(signal?.reason)
+    }
     const onDone = () => {
       cleanup()
       resolve()
@@ -42,12 +53,12 @@ function waitForEvent(target: HTMLVideoElement, eventName: string, timeoutMs = 4
       reject(new Error('video-load-error'))
     }
     const cleanup = () => {
-      if (settled) return
-      settled = true
+      signal?.removeEventListener('abort', onAbort)
       window.clearTimeout(timer)
       target.removeEventListener(eventName, onDone)
       target.removeEventListener('error', onErr)
     }
+    signal?.addEventListener('abort', onAbort, { once: true })
     target.addEventListener(eventName, onDone, { once: true })
     target.addEventListener('error', onErr, { once: true })
   })
@@ -62,7 +73,7 @@ export async function captureVideoElementFrame(
   mode: 'current' | 'last'
 ): Promise<Blob> {
   if (video.readyState < 2) {
-    const waiting = waitForEvent(video, 'loadeddata', 5000)
+    const waiting = waitForVideoEvent(video, 'loadeddata', 5000, { allowTimeout: true })
     try {
       video.load()
     } catch {
@@ -87,7 +98,7 @@ export async function captureVideoElementFrame(
     if (mode === 'last' && Number.isFinite(video.duration) && video.duration > 0.15) {
       const target = Math.max(0, video.duration - 0.12)
       if (Math.abs(video.currentTime - target) > 0.05) {
-        const seeked = waitForEvent(video, 'seeked', 4000)
+        const seeked = waitForVideoEvent(video, 'seeked', 4000, { allowTimeout: true })
         video.currentTime = target
         didSeek = true
         await seeked

@@ -2,7 +2,7 @@
   <WorkbenchLayout
     v-model:fullscreen="fullscreen"
     class="video-studio"
-    :class="{ 'is-hero-mode': isHeroEmpty }"
+    :class="{ 'is-hero-mode': isHeroEmpty, 'is-reversing': reverseOpen }"
     :label="t('videoStudio.title')"
     v-model:rail-collapsed="railCollapsed"
     :rail-close-label="L.collapseRail"
@@ -79,7 +79,17 @@
     </template>
 
     <template #header>
-      <div v-if="!isHeroEmpty" class="results-header">
+      <div v-if="reverseOpen" class="reverse-header">
+        <div class="creation-modes" role="group" :aria-label="L.mode">
+          <button type="button" aria-pressed="false" @click="setCreationMode('t2v')">{{ t('videoStudio.modeText2Video') }}</button>
+          <button type="button" aria-pressed="false" @click="setCreationMode('i2v')">{{ t('videoStudio.modeImage2Video') }}</button>
+          <button type="button" class="selected" aria-pressed="true">{{ t('videoStudio.reverse.title') }}</button>
+        </div>
+        <button v-if="fullscreen" type="button" class="icon-button" :aria-label="L.exitFullscreen" @click="fullscreen = false">
+          <Icon name="minimize" size="sm" />
+        </button>
+      </div>
+      <div v-else-if="!isHeroEmpty" class="results-header">
         <h1 class="visually-hidden">{{ t('videoStudio.myCreations') }}</h1>
         <span v-if="activeCount" class="active-tasks-pill" role="status">
           <span class="active-tasks-dot" aria-hidden="true"></span>
@@ -122,19 +132,22 @@
       </div>
     </template>
 
-    <div v-if="initError" class="studio-notice error" role="alert">
+    <KeepAlive :key="reverseSession">
+      <VideoReverseStudio v-if="reverseOpen" @apply-video="applyReverseVideo" />
+    </KeepAlive>
+    <div v-if="!reverseOpen && initError" class="studio-notice error" role="alert">
       <span>{{ initError }}</span
       ><button type="button" @click="retryInit">
         {{ t('imageStudio.retryInit') }}
       </button>
     </div>
-    <div v-if="conversationStorageError && !conversationInitError" class="studio-notice error" role="alert">
+    <div v-if="!reverseOpen && conversationStorageError && !conversationInitError" class="studio-notice error" role="alert">
       <span>{{ t('videoStudio.conversationSaveFailed') }}</span
       ><button type="button" @click="persistConversations">
         {{ t('imageStudio.retry') }}
       </button>
     </div>
-    <div ref="resultList" class="results-scroll">
+    <div v-if="!reverseOpen" ref="resultList" class="results-scroll">
       <div v-if="conversationInitError" class="empty-results" role="alert">
         <p>{{ conversationInitError }}</p>
         <button type="button" class="action primary" @click="initVideoConversations">{{ t('common.retry') }}</button>
@@ -200,7 +213,7 @@
       </div>
     </div>
 
-    <template #composer>
+    <template v-if="!reverseOpen" #composer>
       <section v-if="videoStoryboardQueue.length" class="storyboard-queue" data-testid="video-storyboard-queue" :aria-label="t('videoStudio.queueTitle', { n: videoStoryboardQueue.length })">
         <header class="sbq-head">
           <strong class="sbq-title">
@@ -361,6 +374,9 @@
               <Icon :name="value === 't2v' ? 'edit' : 'inbox'" size="xs" aria-hidden="true" />{{
                 t(value === 't2v' ? 'videoStudio.modeText2Video' : 'videoStudio.modeImage2Video')
               }}
+            </button>
+            <button type="button" data-testid="video-reverse" aria-pressed="false" @click="reverseOpen = true">
+              <Icon name="film" size="xs" aria-hidden="true" />{{ t('videoStudio.reverse.title') }}
             </button>
           </div>
 
@@ -685,6 +701,7 @@ import StudioPromptPicker from './StudioPromptPicker.vue'
 import StudioSlashMenu, { type SlashActionName } from './StudioSlashMenu.vue'
 import ChatDrawToolbarSelect from './chatdraw/ChatDrawToolbarSelect.vue'
 import VideoGenerationCard from './VideoGenerationCard.vue'
+import VideoReverseStudio from './VideoReverseStudio.vue'
 import VideoParameterControls from './VideoParameterControls.vue'
 import VideoReferenceControls from './VideoReferenceControls.vue'
 import StudioVideoSequencePlayer from './StudioVideoSequencePlayer.vue'
@@ -788,6 +805,12 @@ import './studio-shell.css'
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const reverseOpen = ref(false)
+const reverseSession = ref(0)
+// A prompt or reference sent from another workspace must land in the composer.
+watch(activeTab, tab => {
+  if (tab !== 'video') reverseOpen.value = false
+})
 const search = ref('')
 const resultFilter = ref<'all' | 'active' | 'done'>('all')
 const resultFilters = ['all', 'active', 'done'] as const
@@ -1087,6 +1110,7 @@ watch(
         ? models.value.find((o) => o.id.toLowerCase() === target && o.group_id === req.groupId)
         : models.value.find((o) => o.id.toLowerCase() === target)
     if (matched) {
+      reverseOpen.value = false
       selectedModel.value = modelKey(matched)
       clearRequestedStudioModel()
     } else if (req.groupId != null) {
@@ -1166,6 +1190,7 @@ watch(
   { flush: 'sync' }
 )
 function startNew() {
+  reverseOpen.value = false
   newVideoConversation()
   while (refImages.value.length) removeRefImage(0)
   clearKlingReferences()
@@ -1175,8 +1200,16 @@ function startNew() {
   void nextTick(() => promptInput.value?.focus())
 }
 function setCreationMode(value: 't2v' | 'i2v') {
+  reverseOpen.value = false
   // 保留已上传的首帧参考图，避免手滑切到文生视频再切回时丢失参考图（文生视频提交时会自动忽略参考图）。
   mode.value = value
+}
+function applyReverseVideo(option: VideoModelOption) {
+  selectedModel.value = modelKey(option)
+  setCreationMode('t2v')
+  contextTaskId.value = null
+  cameraMotionId.value = ''
+  void nextTick(() => promptInput.value?.focus())
 }
 function clearFirstFrame() {
   removeRefImage(0)
@@ -1265,6 +1298,7 @@ function onCompactViewport(event: MediaQueryListEvent) { if (event.matches) rail
 const fullscreen = ref(false)
 const isHeroEmpty = computed(
   () =>
+    !reverseOpen.value &&
     conversationsReady.value &&
     !conversationInitError.value &&
     !canvasTasks.value.length &&
@@ -1286,6 +1320,7 @@ function selectPreview(task: VideoTask) {
   viewMode.value = 'preview'
 }
 function openRailPreview(task: VideoTask) {
+  reverseOpen.value = false
   selectPreview(task)
   if (compactViewport.matches) {
     railCollapsed.value = true
@@ -1358,7 +1393,7 @@ function autoGrowPrompt() {
   el.style.height = `${Math.min(el.scrollHeight, max)}px`
   el.style.overflowY = el.scrollHeight > max + 1 ? 'auto' : 'hidden'
 }
-watch(prompt, () => { void nextTick(autoGrowPrompt) }, { flush: 'post' })
+watch([prompt, reverseOpen], () => { void nextTick(autoGrowPrompt) }, { flush: 'post' })
 
 function onSlashPrompt(text: string) {
   prompt.value = text.slice(0, capabilities.value.prompt_max)
@@ -1578,6 +1613,8 @@ function invalidatePolish() {
   aiLoading.value = false
 }
 function onSessionEnded() {
+  reverseOpen.value = false
+  reverseSession.value++
   invalidatePolish()
   settingsLoaded = false
   polishEnabled.value = false
@@ -1840,6 +1877,13 @@ h1 {
 select option {
   background: var(--vs-panel);
   color: var(--vs-text);
+}
+.is-reversing :deep(.wb-composer) { display: none; }
+.reverse-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
 }
 .creation-modes {
   display: inline-flex;
@@ -2649,7 +2693,10 @@ textarea::placeholder {
   .composer-toolbar > .creation-modes + .pollo-sep + .wb-popover { flex: 1 0 74px; }
   .composer-toolbar > .video-output { max-width: 52%; }
   .composer-toolbar :deep(.wb-chip) { gap: 3px; padding-inline: 6px; }
-  .composer-toolbar > .creation-modes { white-space: nowrap; }
+  .reverse-header { padding: 8px; }
+  .creation-modes { max-width: 100%; flex-wrap: wrap; border-radius: 14px; }
+  .composer-toolbar > .creation-modes { flex: 1 0 100%; justify-content: center; }
+  .composer-toolbar > .creation-modes + .pollo-sep { display: none; }
   .composer-toolbar > .creation-modes button svg { display: none; }
   .composer-toolbar {
     gap: 4px;
