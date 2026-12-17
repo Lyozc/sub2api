@@ -47,6 +47,32 @@ func ResolveBillableUsageTokens(raw UsageTokens, group *Group) (UsageTokens, Tok
 	return ApplyTokenMultipliers(raw, multipliers), multipliers
 }
 
+// Round cumulative counts, then price only the new tokens at this turn's tier.
+// Rounding each turn separately could charge two half-tokens as two whole ones
+// while the request-level usage snapshot reports only one.
+type turnTokenAccumulator struct {
+	input, output, creation, read int
+}
+
+func (a *turnTokenAccumulator) next(raw UsageTokens, m TokenMultipliers) UsageTokens {
+	delta := func(total *int, count int, multiplier float64) int {
+		before := roundedTokenCount(*total, multiplier)
+		*total = satAddInt(*total, max(0, count))
+		return roundedTokenCount(*total, multiplier) - before
+	}
+	b := ApplyTokenMultipliers(raw, m)
+	b.InputTokens = delta(&a.input, raw.InputTokens, m.Input)
+	b.OutputTokens = delta(&a.output, raw.OutputTokens, m.Output)
+	b.CacheReadTokens = delta(&a.read, raw.CacheReadTokens, m.CacheRead)
+	b.CacheCreationTokens = delta(&a.creation, raw.CacheCreationTokens, m.CacheCreation)
+	b.ImageInputTokens = min(b.InputTokens, b.ImageInputTokens)
+	b.ImageOutputTokens = min(b.OutputTokens, b.ImageOutputTokens)
+	b.ImageCacheReadTokens = min(b.CacheReadTokens, b.ImageCacheReadTokens)
+	b.CacheCreation5mTokens, b.CacheCreation1hTokens = scaleCacheCreationBreakdown(raw, b.CacheCreationTokens, m.CacheCreation)
+	b.CacheCreation30mTokens, b.CacheCreation12hTokens = scaleOpenAICacheCreationTTLBreakdown(raw, b.CacheCreationTokens)
+	return b
+}
+
 // ApplyTokenMultipliers is the shared pure transformation for callers that
 // already hold a persisted multiplier snapshot instead of a live Group.
 func ApplyTokenMultipliers(raw UsageTokens, multipliers TokenMultipliers) UsageTokens {

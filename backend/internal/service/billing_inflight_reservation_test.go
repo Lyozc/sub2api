@@ -70,6 +70,24 @@ func TestEstimateInflightReservationAppliesGroupTokenMultipliers(t *testing.T) {
 	require.InDelta(t, 30*pricing.OutputPricePerToken*2, cost, 1e-12)
 }
 
+func TestInflightMultiTurnTokenMultipliers(t *testing.T) {
+	billing := NewBillingService(&config.Config{}, nil)
+	pricing, err := billing.GetModelPricing("claude-sonnet-4-5")
+	require.NoError(t, err)
+	deps := inflightEstimateDeps{billing: billing}
+	group := &Group{ID: 1, RateMultiplier: 1, TokenMultipliersConfigured: true, InputTokenMultiplier: 0.5, OutputTokenMultiplier: 2}
+	key := &APIKey{User: &User{ID: 7}, GroupID: &group.ID, Group: group}
+	req := InflightEstimateRequest{Model: "claude-sonnet-4-5", BodyBytes: 404, MaxTokens: 10, Turns: 2}
+	cost, priced := deps.estimate(context.Background(), key, req)
+	require.True(t, priced)
+	// 101 + 111 input tokens with replay, 10 + 10 output tokens.
+	require.InDelta(t, 106*pricing.InputPricePerToken+40*pricing.OutputPricePerToken, cost, 1e-12)
+	group.InputTokenMultiplier, group.OutputTokenMultiplier = 0, 0
+	cost, priced = deps.estimate(context.Background(), key, req)
+	require.True(t, priced)
+	require.Zero(t, cost)
+}
+
 func TestInflightEstimate_ZeroTokenMultipliersPreserveOtherCharges(t *testing.T) {
 	svc := newInflightEstimateGateway(t, nil)
 	group := &Group{ID: 1, RateMultiplier: 1, TokenMultipliersConfigured: true}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -65,6 +66,9 @@ type billableUsageWriter struct {
 	// response without retaining unbounded memory.
 	ssePassthrough bool
 }
+
+// Let http.ResponseController reach the underlying writer for upload deadlines.
+func (w *billableUsageWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *billableUsageWriter) responseGroup() *service.Group {
 	if w.context != nil {
