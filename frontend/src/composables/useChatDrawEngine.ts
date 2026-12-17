@@ -1216,6 +1216,11 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
   // 旧记录/兜底模型或 composite 分组按模型前缀识别 OpenAI 图像模型
   const isOpenAI = turn.platform === 'openai' ||
     ((!turn.platform || turn.platform === 'composite') && /^(gpt-image-|dall-e-)/i.test(turn.model))
+  const isGeminiFlow = /^(nano-banana|gemini-)/i.test(turn.model)
+  // Gemini/Flow 模型在分辨率选 auto 时仍按用户选定的非 auto 画幅对齐到 1K 基准尺寸,避免画幅选择被静默忽略
+  const effectiveSize = turn.size === 'auto' && isGeminiFlow && turn.ratio !== 'auto'
+    ? sizeForRatio(turn.ratio, '1k')
+    : turn.size
   // GIF 由上游模型原生输出;普通模式透传用户选择的非 auto 格式(两者都仅 OpenAI 路径支持)
   const chosenFormat = forcedFormat ?? (turn.format !== 'auto' ? turn.format : undefined)
   const outputFormat = isOpenAI && chosenFormat ? chosenFormat : undefined
@@ -1223,7 +1228,11 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
   const onAbort = () => controller.abort()
   outer.addEventListener('abort', onAbort)
   let timedOut = false
-  const timer = window.setTimeout(() => { timedOut = true; controller.abort() }, REQUEST_TIMEOUT_MS)
+  let timer = window.setTimeout(() => { timedOut = true; controller.abort() }, REQUEST_TIMEOUT_MS)
+  const resetTimeout = () => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => { timedOut = true; controller.abort() }, REQUEST_TIMEOUT_MS)
+  }
   try {
     let res: Response
     if (turn.refs.length) {
@@ -1231,7 +1240,7 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
       form.append('model', turn.model)
       form.append('prompt', promptText)
       if (!isGrok) {
-        if (turn.size !== 'auto') form.append('size', turn.size)
+        if (effectiveSize !== 'auto') form.append('size', effectiveSize)
         if (turn.quality !== 'auto') form.append('quality', turn.quality)
         if (outputFormat) form.append('output_format', outputFormat)
       }
@@ -1248,7 +1257,7 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
         : {
             model: turn.model,
             prompt: promptText,
-            size: turn.size === 'auto' ? undefined : turn.size,
+            size: effectiveSize === 'auto' ? undefined : effectiveSize,
             quality: turn.quality === 'auto' ? undefined : turn.quality,
             ...(outputFormat ? { output_format: outputFormat } : {}),
             n: 1
@@ -1260,8 +1269,12 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
         signal: controller.signal
       })
     }
-    // 非 JSON 错误体(网关 502 页等)也要把真实文本显示出来
-    const text = await res.text().catch(() => '')
+    if (!controller.signal.aborted) resetTimeout()
+    // 非 JSON 错误体(网关 502 页等)也要把真实文本显示出来;但超时/手动停止触发的读取中断必须外抛
+    const text = await res.text().catch(err => {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err
+      return ''
+    })
     let body: { error?: { message?: string } | string; message?: string; data?: Array<{ b64_json?: string; url?: string }> } | null = null
     try { body = text ? JSON.parse(text) : null } catch { body = null }
     const errMsg = (typeof body?.error === 'string' ? body.error : body?.error?.message) || body?.message
@@ -1274,7 +1287,7 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
     return blob ? { blob } : { error: t('imageStudio.generateFailed') }
   } catch (err) {
     if (err instanceof StudioSessionChangedError) throw err
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
       return { error: timedOut ? t('imageStudio.timeout') : t('canvasChat.stopped') }
     }
     return { error: err instanceof Error ? err.message : t('imageStudio.generateFailed') }

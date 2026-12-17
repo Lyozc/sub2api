@@ -637,7 +637,11 @@ async function generateOne(spec: BatchSpec, promptText: string, refList: File[])
   const isGrok = spec.platform === 'grok' ||
     ((!spec.platform || spec.platform === 'composite') && (isGrokImageModel(spec.model) || /^grok/i.test(spec.model)))
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 300000)
+  let timer = window.setTimeout(() => controller.abort(), 300000)
+  const resetTimeout = () => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => controller.abort(), 300000)
+  }
   try {
     let res: Response
     if (spec.mode === 'i2i' && refList.length) {
@@ -677,7 +681,11 @@ async function generateOne(spec: BatchSpec, promptText: string, refList: File[])
         signal: controller.signal
       })
     }
-    const body = await res.json().catch(() => null) as { error?: { message?: string }; message?: string; data?: Array<{ b64_json?: string; url?: string }> } | null
+    if (!controller.signal.aborted) resetTimeout()
+    const body = await res.json().catch(err => {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err
+      return null
+    }) as { error?: { message?: string }; message?: string; data?: Array<{ b64_json?: string; url?: string }> } | null
     if (!isCurrentSession(spec)) return { blob: null }
     if (!res.ok) {
       const msg = body?.error?.message || body?.message || `HTTP ${res.status}`
@@ -692,7 +700,7 @@ async function generateOne(spec: BatchSpec, promptText: string, refList: File[])
     if (!blob) return { blob: null, error: t('imageStudio.generateFailed') }
     return { blob }
   } catch (err: unknown) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
       return { blob: null, error: t('imageStudio.timeout') }
     }
     return { blob: null, error: err instanceof Error ? err.message : t('imageStudio.generateFailed') }

@@ -811,4 +811,47 @@ describe('chat draw real-world workflow upgrades', () => {
     await settle()
     expect(turn.images.filter(i => i.status === 'done')).toHaveLength(2)
   })
+
+  it('forwards explicit aspect ratio as 1k pixel size for nano-banana/gemini models even when resolution is auto', async () => {
+    const studio = await import('../useImageStudioEngine')
+    studio.models.value = [
+      { id: 'gpt-image-2', group_id: 1, group_name: 'g' },
+      { id: 'nano-banana-3', group_id: 2, group_name: 'gpt' }
+    ]
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    const fetchMock = okFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    e.model.value = 'nano-banana-3'
+    e.modelGroupId.value = 2
+    e.resolution.value = 'auto'
+    e.ratio.value = '16:9'
+    e.draftText.value = 'editorial portrait'
+    await e.sendDraft()
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).size).toBe('1024x576')
+    e.ratio.value = 'auto'
+    e.draftText.value = 'auto ratio portrait'
+    await e.sendDraft()
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).not.toHaveProperty('size')
+    studio.models.value = [{ id: 'gpt-image-2', group_id: 1, group_name: 'g' }]
+  })
+
+  it('reports stopped/timeout instead of generic generateFailed when body download is aborted after 200 headers', async () => {
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    vi.stubGlobal('fetch', vi.fn((_u: string, init: RequestInit) => Promise.resolve({
+      ok: true,
+      status: 200,
+      text: () => new Promise<string>((_res, rej) => {
+        init.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))
+      })
+    } as unknown as Response)))
+    e.draftText.value = 'slow body'
+    const sending = e.sendDraft()
+    await settle()
+    e.stopAll()
+    await sending
+    await settle()
+    expect(e.turns.value[0].images[0].error).toBe('canvasChat.stopped')
+  })
 })

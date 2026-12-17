@@ -55,12 +55,14 @@ func FinalizeStudioAssetInline(c *gin.Context, buf *StudioAssetBuffer) {
 		buf.Header().Del("Content-Length")
 	}
 
-	header := buf.Header()
-	if header.Get("Content-Type") == "" {
-		header.Set("Content-Type", "application/json")
+	if !buf.ResponseWriter.Written() {
+		header := buf.Header()
+		if header.Get("Content-Type") == "" {
+			header.Set("Content-Type", "application/json")
+		}
+		header.Del("Content-Length")
+		buf.ResponseWriter.WriteHeader(status)
 	}
-	header.Del("Content-Length")
-	buf.ResponseWriter.WriteHeader(status)
 	_, _ = buf.ResponseWriter.Write(body)
 }
 
@@ -82,11 +84,37 @@ func (b *StudioAssetBuffer) Written() bool {
 	return b.ResponseWriter.Written()
 }
 
-// Flush 图片响应为一次性 JSON,无需推进;保留空实现避免 SSE flush 直写底层。
-func (b *StudioAssetBuffer) Flush() {}
+// Flush 在尚未缓冲 JSON 正文时透传前置空白心跳,防止 Nginx/Cloudflare 60s 读超时;
+// 一旦进入 JSON 缓冲期则保持空实现,避免半截正文提前落入底层 writer。
+func (b *StudioAssetBuffer) Flush() {
+	if b.passthrough || (b.ResponseWriter.Written() && b.buf.Len() == 0) {
+		b.ResponseWriter.Flush()
+	}
+}
 
 func (b *StudioAssetBuffer) Write(data []byte) (int, error) {
 	if b.passthrough {
+		return b.ResponseWriter.Write(data)
+	}
+	if len(data) == 0 {
+		return 0, nil
+	}
+	// 非流式生图的 JSON keepalive 会在正文前定期写入空白符(" \n"):
+	// 此时正文尚未开始,直接提交响应头并透传空白心跳到底层连接,既能刷新反向代理超时,
+	// 又不影响后续 JSON 正文在 buf 中完整缓冲与内联取图改写。
+	if b.buf.Len() == 0 && len(bytes.TrimSpace(data)) == 0 {
+		if !b.ResponseWriter.Written() {
+			header := b.Header()
+			if header.Get("Content-Type") == "" {
+				header.Set("Content-Type", "application/json; charset=utf-8")
+			}
+			header.Del("Content-Length")
+			status := b.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+			b.ResponseWriter.WriteHeader(status)
+		}
 		return b.ResponseWriter.Write(data)
 	}
 	if b.buf.Len()+len(data) > studioAssetBufferLimit {
