@@ -61,8 +61,11 @@ const KlingEndpointImagesGenerations = KlingEndpointImagesGeneration
 // selectors when kling-multi does not provide a models endpoint.
 func DefaultKlingModelIDs() []string {
 	// Matches what kling-multi actually accepts: legacy 1.x-2.1 versions were
-	// dropped by the web upstream and kling-v2-5 was never a valid model_name.
-	return []string{"kling-v4", "kling-v4-flash", "kling-v3-omni", "kling-v3", "kling-v2-6", "kolors", "kling-image-v4_0"}
+	// dropped by the web upstream. CLI-only models use their relay IDs.
+	return []string{
+		"kling-v4", "kling-v4-flash", "kling-v4-5-preview", "kling-v3-omni", "kling-v3", "kling-v3-turbo", "kling-v2-6", "kling-v2-5-turbo",
+		"kolors", "kling-image-v4_0", "kling-image-v3_0", "gemini-3.1-flash-image", "gemini-3-pro-image", "gpt-image-2", "gpt-image-2.5",
+	}
 }
 
 // NormalizeKlingStatus keeps the upstream distinction between traditional

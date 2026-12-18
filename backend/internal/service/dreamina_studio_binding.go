@@ -11,6 +11,7 @@ import (
 // DreaminaStudioDraft keeps the request and relay account used to obtain the
 // quote. An approval uses this snapshot, never a replacement request body.
 type DreaminaStudioDraft struct {
+	Media     string          `json:"media,omitempty"`
 	AccountID int64           `json:"account_id"`
 	Key       string          `json:"key"`
 	Plan      json.RawMessage `json:"plan"`

@@ -3,6 +3,8 @@ package service
 import "strings"
 
 const (
+	VideoBillingResolution360P  = "360p"
+	VideoBillingResolution2K    = "2k"
 	VideoBillingResolution480P  = "480p"
 	VideoBillingResolution720P  = "720p"
 	VideoBillingResolution1080P = "1080p"
@@ -33,6 +35,10 @@ func NormalizeVideoBillingDurationSecondsOrDefault(durationSeconds int) int {
 // "1080i"）静默折算成 480p，会让管理员配的高分辨率单价被挂到低分辨率档上。
 func LookupVideoBillingResolution(resolution string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(resolution)) {
+	case "360", "360p":
+		return VideoBillingResolution360P, true
+	case "2k", "1440", "1440p":
+		return VideoBillingResolution2K, true
 	case "480", "480p", "sd":
 		return VideoBillingResolution480P, true
 	case "720", "720p", "hd":

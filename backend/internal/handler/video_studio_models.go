@@ -91,13 +91,13 @@ func (h *GatewayHandler) VideoStudioModels(c *gin.Context, apiKeyService *servic
 				account, err := gateway.DreaminaRelayAccount(ctx, g.ID)
 				var models []service.DreaminaModel
 				if err == nil {
-					models, _ = gateway.DreaminaModels(ctx, account)
+					models, _ = gateway.DreaminaModels(ctx, account, "video")
 				}
 				cancel()
 				pricingGroup := *g
 				pricingGroup.RateMultiplier = h.gatewayService.ResolveUserGroupRateMultiplier(c.Request.Context(), subject.UserID, g.ID, g.RateMultiplier)
 				for _, model := range models {
-					if !service.IsDreaminaModel(model.ID) || !g.ModelAllowlist.Allows(model.ID) {
+					if model.ID == "" || !g.ModelAllowlist.Allows(model.ID) {
 						continue
 					}
 					capabilities := model.VideoStudioCapabilities()

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -58,6 +59,7 @@ type DreaminaVideoPlan struct {
 	Resolution string             `json:"resolution"`
 	Duration   int                `json:"duration"`
 	Ratio      string             `json:"ratio,omitempty"`
+	Quality    string             `json:"quality,omitempty"`
 }
 
 func (mode DreaminaModelMode) flag(name string) DreaminaModeFlag {
@@ -71,6 +73,17 @@ func (mode DreaminaModelMode) flag(name string) DreaminaModeFlag {
 
 func (mode DreaminaModelMode) durations() []int {
 	duration := mode.flag("--duration")
+	if len(duration.Values) > 0 {
+		values := make([]int, 0, len(duration.Values))
+		for _, value := range duration.Values {
+			if seconds, err := strconv.Atoi(value); err == nil && seconds > 0 && seconds <= 300 &&
+				(duration.Min == 0 || seconds >= duration.Min) && (duration.Max == 0 || seconds <= duration.Max) {
+				values = append(values, seconds)
+			}
+		}
+		slices.Sort(values)
+		return slices.Compact(values)
+	}
 	if duration.Min < 1 || duration.Max < duration.Min || duration.Max > 300 {
 		return nil
 	}
@@ -179,8 +192,29 @@ func (m DreaminaModel) VideoStudioCapabilities() map[string]VideoCapabilities {
 	return capabilities
 }
 
+func (m DreaminaModel) ValidateImage(plan DreaminaVideoPlan) error {
+	if plan.Duration != 0 || plan.Mode != "" || len(plan.References) > 0 ||
+		len(plan.Content) != 1 || plan.Content[0].Type != "text" ||
+		strings.TrimSpace(plan.Content[0].Text) == "" || strings.ContainsRune(plan.Content[0].Text, 0) {
+		return errors.New("invalid Dreamina text-to-image request")
+	}
+	length := utf8.RuneCountInString(plan.Content[0].Text)
+	for _, mode := range m.Modes {
+		if mode.Name != "t2i" || !slices.ContainsFunc(mode.flag("--resolution").Values, func(value string) bool { return strings.EqualFold(value, plan.Resolution) }) ||
+			!slices.Contains(mode.flag("--ratio").Values, plan.Ratio) ||
+			(plan.Quality != "" && !slices.Contains(mode.flag("--quality").Values, plan.Quality)) {
+			continue
+		}
+		prompt := mode.flag("--prompt")
+		if length >= prompt.MinLength && length <= 12000 && (prompt.MaxLength == 0 || length <= prompt.MaxLength) {
+			return nil
+		}
+	}
+	return errors.New("unsupported resolution, aspect ratio, quality or prompt for Dreamina text-to-image")
+}
+
 func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
-	if plan.Model != m.ID {
+	if plan.Model != m.ID || plan.Quality != "" {
 		return errors.New("unsupported Dreamina model")
 	}
 	mode := plan.Mode
@@ -253,18 +287,66 @@ func (rules DreaminaReferences) allows(total int, counts map[string]int) bool {
 	return len(rules.RequireAnyOfTypes) == 0 || slices.ContainsFunc(rules.RequireAnyOfTypes, func(media string) bool { return counts[media] > 0 })
 }
 
+func dreaminaVideoUnitPrice(model, resolution string, group *Group) *float64 {
+	price := LookupVideoModelPrice(group.VideoModelPrices, model, resolution)
+	switch resolution {
+	case VideoBillingResolution480P, VideoBillingResolution720P, VideoBillingResolution1080P:
+		if price == nil && !strings.HasPrefix(model, "seedance_") {
+			price = group.GetVideoPrice(resolution)
+		}
+	}
+	return price
+}
+
 func DreaminaVideoStudioUnitPrices(model string, group *Group) map[string]float64 {
 	if group == nil {
 		return nil
 	}
 	multiplier := math.Max(0, resolveVideoRateMultiplier(&APIKey{Group: group}, group.RateMultiplier))
 	prices := map[string]float64{}
-	for _, resolution := range []string{"480p", "720p", "1080p", "4k"} {
-		if price := LookupVideoModelPrice(group.VideoModelPrices, model, resolution); price != nil {
+	for _, resolution := range []string{"360p", "480p", "720p", "1080p", "2k", "4k"} {
+		if price := dreaminaVideoUnitPrice(model, resolution, group); price != nil {
 			prices[resolution] = *price * multiplier
 		}
 	}
 	return prices
+}
+
+func DreaminaImageBillingTier(resolution string) string {
+	switch strings.ToLower(resolution) {
+	case "1.5k":
+		return ImageBillingSize2K
+	case "8k":
+		return ImageBillingSize4K
+	default:
+		tier, _ := ClassifyImageBillingTier(resolution)
+		return tier
+	}
+}
+
+func DreaminaRetailQuote(plan DreaminaVideoPlan, media string, group *Group) (*float64, *float64) {
+	key := &APIKey{Group: group}
+	var unit *float64
+	var total float64
+	if media == "images" {
+		if tier := DreaminaImageBillingTier(plan.Resolution); tier != "" {
+			unit = group.GetImagePrice(tier)
+		}
+		if unit != nil {
+			total = *unit * math.Max(0, resolveImageRateMultiplier(key, group.RateMultiplier))
+		}
+	} else {
+		if resolution, ok := LookupVideoBillingResolution(plan.Resolution); ok {
+			unit = dreaminaVideoUnitPrice(plan.Model, resolution, group)
+		}
+		if unit != nil {
+			total = *unit * float64(plan.Duration) * math.Max(0, resolveVideoRateMultiplier(key, group.RateMultiplier))
+		}
+	}
+	if unit == nil || total < 0 || math.IsNaN(total) || math.IsInf(total, 0) {
+		return nil, nil
+	}
+	return unit, &total
 }
 
 func (s *OpenAIGatewayService) DreaminaRelayAccount(ctx context.Context, groupID int64) (*Account, error) {

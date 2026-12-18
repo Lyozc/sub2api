@@ -92,6 +92,14 @@ func PrepareKlingUsage(ctx context.Context, endpoint KlingEndpoint, model string
 		usage.VideoCount = int(n.Int())
 	}
 	usage.VideoResolution = KlingRequestResolution(body)
+	if usage.VideoResolution == "" {
+		switch VideoCapabilityModelID(model) {
+		case "kling-video-v4-5-preview":
+			usage.VideoResolution = VideoBillingResolution480P
+		case "kling-video-v3-0-turbo":
+			usage.VideoResolution = VideoBillingResolution720P
+		}
+	}
 	if endpoint == KlingEndpointMotion {
 		orientation := gjson.GetBytes(body, "character_orientation").String()
 		if orientation != "image" && orientation != "video" {

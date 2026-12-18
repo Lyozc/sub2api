@@ -559,3 +559,13 @@ KLING_TASK_KIND=image2video python3 poll_kling.py '替换成图生视频的task_
 - 4.0 专用入口使用 `/tasks` 查询和 `data[].outputs`；普通 `/videos/...` 接口使用对应的分类查询及 `data.task_result`。两种接口都能提交各自格式的全能参考任务。
 
 请求中的示例素材 URL 请换为业务方自己的公开素材。
+
+## Dreamina 模型目录与生成
+
+使用启用了媒体生成的 Kling 分组 API Key。查询 `GET /dreamina/v1/models?type=image` 或 `?type=video` 获取当前账号的模型 ID 和模式。Kling 4.5 Preview 和 3.0 Turbo 使用 `/kling/v1/videos/text2video` 或 `/kling/v1/videos/image2video`，`model_name` 分别为 `kling-v4-5-preview` 和 `kling-v3-turbo`。
+
+Dreamina 生成先发起报价，再确认积分上限：
+
+1. `POST /dreamina/v1/images` 或 `/dreamina/v1/videos`，带唯一 `Idempotency-Key`。图片传 `model`、`content: [{"type":"text","text":"…"}]`、`ratio`、`resolution`，可选 `quality`。视频另传 `duration`，按模型目录提供 `mode` 和 `references`。
+2. `POST /dreamina/v1/{images|videos}/{id}/approve`，正文为 `{"approved_credit_ceiling": 报价积分上限}`。确认扣费需要分组已设置相应价格。
+3. `GET /dreamina/v1/{images|videos}/{id}` 查询状态，成功后在同一路径追加 `/content` 下载。视频参考素材通过 `POST /dreamina/v1/assets` 上传。

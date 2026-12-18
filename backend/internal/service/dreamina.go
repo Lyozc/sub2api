@@ -73,29 +73,25 @@ func IsDreaminaTaskID(id string) bool {
 	return dreaminaUUID.MatchString(id)
 }
 
-func IsDreaminaModel(model string) bool {
-	return strings.HasPrefix(model, "seedance_")
-}
-
-func (s *OpenAIGatewayService) DreaminaModels(ctx context.Context, account *Account) ([]DreaminaModel, error) {
+func (s *OpenAIGatewayService) DreaminaModels(ctx context.Context, account *Account, kind string) ([]DreaminaModel, error) {
 	var catalog struct {
 		Data []DreaminaModel `json:"data"`
 	}
-	_, err := s.dreaminaJSON(ctx, account, http.MethodGet, "/models?type=video", "", "", nil, 0, &catalog)
+	_, err := s.dreaminaJSON(ctx, account, http.MethodGet, "/models?type="+kind, "", "", nil, 0, &catalog)
 	return catalog.Data, err
 }
 
-func (s *OpenAIGatewayService) DreaminaVideoQuote(ctx context.Context, account *Account, body []byte, idempotencyKey string) (*DreaminaVideoTask, error) {
+func (s *OpenAIGatewayService) DreaminaQuote(ctx context.Context, account *Account, media string, body []byte, idempotencyKey string) (*DreaminaVideoTask, error) {
 	if !dreaminaRequestKey.MatchString(idempotencyKey) {
 		return nil, errors.New("invalid Dreamina idempotency key")
 	}
 	if gjson.GetBytes(body, "quote_id").Exists() || gjson.GetBytes(body, "approved_credit_ceiling").Exists() {
 		return nil, errors.New("credit approval is forbidden on a Dreamina quote")
 	}
-	return s.dreaminaVideoSubmit(ctx, account, body, idempotencyKey)
+	return s.dreaminaSubmit(ctx, account, media, body, idempotencyKey)
 }
 
-func (s *OpenAIGatewayService) DreaminaVideoApprove(ctx context.Context, account *Account, body []byte, idempotencyKey, quoteID string, approvedCreditCeiling int) (*DreaminaVideoTask, error) {
+func (s *OpenAIGatewayService) DreaminaApprove(ctx context.Context, account *Account, media string, body []byte, idempotencyKey, quoteID string, approvedCreditCeiling int) (*DreaminaVideoTask, error) {
 	if !IsDreaminaTaskID(quoteID) || !dreaminaRequestKey.MatchString(idempotencyKey) || approvedCreditCeiling < 0 || approvedCreditCeiling > math.MaxInt32 {
 		return nil, errors.New("invalid Dreamina quote confirmation")
 	}
@@ -110,19 +106,19 @@ func (s *OpenAIGatewayService) DreaminaVideoApprove(ctx context.Context, account
 	if err != nil {
 		return nil, err
 	}
-	task, err := s.dreaminaVideoSubmit(ctx, account, confirmed, idempotencyKey)
+	task, err := s.dreaminaSubmit(ctx, account, media, confirmed, idempotencyKey)
 	if err == nil && task.ID != quoteID {
 		return nil, errors.New("unexpected task ID in Dreamina confirmation")
 	}
 	return task, err
 }
 
-func (s *OpenAIGatewayService) DreaminaVideoStatus(ctx context.Context, account *Account, taskID string) (*DreaminaVideoTask, error) {
+func (s *OpenAIGatewayService) DreaminaStatus(ctx context.Context, account *Account, media string, taskID string) (*DreaminaVideoTask, error) {
 	if !IsDreaminaTaskID(taskID) {
 		return nil, errors.New("invalid Dreamina task ID")
 	}
 	var task DreaminaVideoTask
-	raw, err := s.dreaminaJSON(ctx, account, http.MethodGet, "/videos/"+taskID, "", "", nil, 0, &task)
+	raw, err := s.dreaminaJSON(ctx, account, http.MethodGet, "/"+media+"/"+taskID, "", "", nil, 0, &task)
 	if err != nil {
 		return nil, err
 	}
@@ -164,11 +160,15 @@ func (s *OpenAIGatewayService) DreaminaUploadAsset(ctx context.Context, account 
 }
 
 // The caller owns resp.Body and streams it after authorizing access to taskID.
-func (s *OpenAIGatewayService) DreaminaVideoContent(ctx context.Context, account *Account, taskID string) (*http.Response, error) {
+func (s *OpenAIGatewayService) DreaminaContent(ctx context.Context, account *Account, media string, taskID string) (*http.Response, error) {
 	if !IsDreaminaTaskID(taskID) {
 		return nil, errors.New("invalid Dreamina task ID")
 	}
-	resp, err := s.dreaminaRequest(ctx, account, http.MethodGet, "/videos/"+taskID+"/content", "", "", nil, 0, "video/mp4")
+	accept := "video/mp4"
+	if media == "images" {
+		accept = "image/png, image/jpeg, image/webp"
+	}
+	resp, err := s.dreaminaRequest(ctx, account, http.MethodGet, "/"+media+"/"+taskID+"/content", "", "", nil, 0, accept)
 	if err != nil {
 		return nil, err
 	}
@@ -177,24 +177,28 @@ func (s *OpenAIGatewayService) DreaminaVideoContent(ctx context.Context, account
 		return nil, readDreaminaError(resp)
 	}
 	contentType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if err != nil || contentType != "video/mp4" || resp.ContentLength < 1 || resp.ContentLength > DreaminaMaxVideoBytes {
+	validType, maxBytes := contentType == "video/mp4", int64(DreaminaMaxVideoBytes)
+	if media == "images" {
+		validType, maxBytes = DreaminaAssetMediaType(contentType) == "image", DreaminaMaxAssetBytes
+	}
+	if err != nil || !validType || resp.ContentLength < 1 || resp.ContentLength > maxBytes {
 		_ = resp.Body.Close()
-		return nil, errors.New("invalid video content from Dreamina")
+		return nil, errors.New("invalid media content from Dreamina")
 	}
 	return resp, nil
 }
 
-func (s *OpenAIGatewayService) dreaminaVideoSubmit(ctx context.Context, account *Account, body []byte, idempotencyKey string) (*DreaminaVideoTask, error) {
+func (s *OpenAIGatewayService) dreaminaSubmit(ctx context.Context, account *Account, media string, body []byte, idempotencyKey string) (*DreaminaVideoTask, error) {
 	if len(body) == 0 || len(body) > DreaminaMaxRequestBytes || !json.Valid(body) || !gjson.ParseBytes(body).IsObject() {
-		return nil, errors.New("invalid Dreamina video request")
+		return nil, errors.New("invalid Dreamina generation request")
 	}
 	var task DreaminaVideoTask
-	raw, err := s.dreaminaJSON(ctx, account, http.MethodPost, "/videos", idempotencyKey, "application/json", bytes.NewReader(body), int64(len(body)), &task)
+	raw, err := s.dreaminaJSON(ctx, account, http.MethodPost, "/"+media, idempotencyKey, "application/json", bytes.NewReader(body), int64(len(body)), &task)
 	if err != nil {
 		return nil, err
 	}
 	if !IsDreaminaTaskID(task.ID) || task.Status == "" {
-		return nil, errors.New("invalid video task from Dreamina")
+		return nil, errors.New("invalid task from Dreamina")
 	}
 	task.Raw = raw
 	return &task, nil

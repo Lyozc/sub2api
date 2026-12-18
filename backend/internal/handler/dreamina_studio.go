@@ -23,7 +23,7 @@ import (
 )
 
 const dreaminaStudioEndpoint = "/api/v1/video-studio/dreamina"
-const dreaminaUpstreamEndpoint = "/dreamina/v1/videos"
+const dreaminaAPIEndpoint = "/dreamina/v1"
 
 type dreaminaStudioTaskResponse struct {
 	*service.DreaminaVideoTask
@@ -62,7 +62,7 @@ func (h *OpenAIGatewayHandler) dreaminaStudioAuth(c *gin.Context) (*service.APIK
 		return nil, subject, false
 	}
 	if key.GroupID == nil || key.Group == nil || key.Group.Platform != service.PlatformKling || !service.GroupAllowsImageGeneration(key.Group) {
-		dreaminaStudioError(c, 403, "DREAMINA_GROUP_REQUIRED", "Seedance requires a Kling video group")
+		dreaminaStudioError(c, 403, "DREAMINA_GROUP_REQUIRED", "Dreamina requires a Kling group with media generation enabled")
 		return nil, subject, false
 	}
 	return key, subject, true
@@ -102,7 +102,41 @@ func (h *OpenAIGatewayHandler) DreaminaStudioAssets(c *gin.Context) {
 	c.JSON(http.StatusOK, asset)
 }
 
+func (h *OpenAIGatewayHandler) DreaminaModels(c *gin.Context) {
+	key, _, ok := h.dreaminaStudioAuth(c)
+	if !ok {
+		return
+	}
+	kind := c.DefaultQuery("type", "video")
+	if kind != "image" && kind != "video" {
+		dreaminaStudioError(c, 400, "DREAMINA_MODEL_TYPE", "Model type must be image or video")
+		return
+	}
+	ctx := c.Request.Context()
+	account, err := h.gatewayService.DreaminaRelayAccount(ctx, *key.GroupID)
+	if err != nil {
+		dreaminaStudioError(c, 503, "DREAMINA_NO_ACCOUNT", "No eligible Dreamina relay")
+		return
+	}
+	models, err := h.gatewayService.DreaminaModels(ctx, account, kind)
+	if err != nil {
+		writeDreaminaUpstreamError(c, err)
+		return
+	}
+	allowed := make([]service.DreaminaModel, 0, len(models))
+	for _, model := range models {
+		if key.Group.ModelAllowlist.Allows(model.ID) {
+			allowed = append(allowed, model)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"data": allowed})
+}
+
 func (h *OpenAIGatewayHandler) DreaminaStudioQuotes(c *gin.Context) {
+	h.DreaminaQuote(c, "videos")
+}
+
+func (h *OpenAIGatewayHandler) DreaminaQuote(c *gin.Context, media string) {
 	key, subject, ok := h.dreaminaStudioAuth(c)
 	if !ok {
 		return
@@ -113,23 +147,23 @@ func (h *OpenAIGatewayHandler) DreaminaStudioQuotes(c *gin.Context) {
 		if errors.As(err, &tooLarge) {
 			dreaminaStudioError(c, 413, "DREAMINA_REQUEST_SIZE", "Dreamina quote request is too large")
 		} else {
-			dreaminaStudioError(c, 400, "DREAMINA_PLAN_INVALID", "Unable to read the video request")
+			dreaminaStudioError(c, 400, "DREAMINA_PLAN_INVALID", "Unable to read the generation request")
 		}
 		return
 	}
 	var plan service.DreaminaVideoPlan
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&plan) != nil || !json.Valid(body) || !service.IsDreaminaModel(plan.Model) {
-		dreaminaStudioError(c, 400, "DREAMINA_PLAN_INVALID", "Invalid Seedance request")
+	if decoder.Decode(&plan) != nil || !json.Valid(body) || strings.TrimSpace(plan.Model) == "" {
+		dreaminaStudioError(c, 400, "DREAMINA_PLAN_INVALID", "Invalid Dreamina request")
 		return
 	}
 	if !key.Group.ModelAllowlist.Allows(plan.Model) {
-		dreaminaStudioError(c, 404, "MODEL_NOT_ALLOWED", "Seedance model is not available in this group")
+		dreaminaStudioError(c, 404, "MODEL_NOT_ALLOWED", "Dreamina model is not available in this group")
 		return
 	}
-	if len(plan.References) > 50 || len(plan.Content) != 1 {
-		dreaminaStudioError(c, 400, "DREAMINA_PLAN_INVALID", "Invalid Seedance prompt or references")
+	if len(plan.References) > 70 || len(plan.Content) != 1 {
+		dreaminaStudioError(c, 400, "DREAMINA_PLAN_INVALID", "Invalid Dreamina prompt or references")
 		return
 	}
 	reqLog := requestLogger(
@@ -162,9 +196,16 @@ func (h *OpenAIGatewayHandler) DreaminaStudioQuotes(c *gin.Context) {
 
 	groupID := *key.GroupID
 	scope := fmt.Sprintf("dreamina.quote.%d.%d", groupID, subject.UserID)
+	kind := "video"
+	route := dreaminaStudioEndpoint + "/quotes"
+	if media == "images" {
+		kind = "image"
+		scope += ".image"
+		route = dreaminaAPIEndpoint + "/images"
+	}
 	upstreamKey := "sub2api:" + service.HashIdempotencyKey(scope+":"+clientKey)
 	opts := service.IdempotencyExecuteOptions{
-		Scope: scope, Route: dreaminaStudioEndpoint + "/quotes", Method: http.MethodPost,
+		Scope: scope, Route: route, Method: http.MethodPost,
 		IdempotencyKey: clientKey, Payload: plan, ExecutionTimeout: 195 * time.Second,
 		TTL: 30 * 24 * time.Hour,
 	}
@@ -183,7 +224,7 @@ func (h *OpenAIGatewayHandler) DreaminaStudioQuotes(c *gin.Context) {
 				return nil, &service.DreaminaUpstreamError{StatusCode: 400, Body: json.RawMessage(`{"error":{"message":"Reference is unavailable. Upload it again before requesting a quote."}}`)}
 			}
 		}
-		models, err := h.gatewayService.DreaminaModels(ctx, account)
+		models, err := h.gatewayService.DreaminaModels(ctx, account, kind)
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +237,9 @@ func (h *OpenAIGatewayHandler) DreaminaStudioQuotes(c *gin.Context) {
 		}
 		var validationError error
 		if model == nil {
-			validationError = errors.New("requested Seedance model is unavailable on this relay")
+			validationError = errors.New("requested Dreamina model is unavailable on this relay")
+		} else if media == "images" {
+			validationError = model.ValidateImage(plan)
 		} else {
 			validationError = model.ValidateVideo(plan)
 		}
@@ -205,18 +248,11 @@ func (h *OpenAIGatewayHandler) DreaminaStudioQuotes(c *gin.Context) {
 			return nil, &service.DreaminaUpstreamError{StatusCode: 400, Body: raw}
 		}
 		// Bind the same relay for retries even if the caller disconnected.
-		draft := service.DreaminaStudioDraft{AccountID: account.ID, Key: upstreamKey, Plan: body, CreatedAt: time.Now()}
-		resolution, _ := service.LookupVideoBillingResolution(plan.Resolution)
-		if unit := service.LookupVideoModelPrice(key.Group.VideoModelPrices, plan.Model, resolution); unit != nil {
-			pricingGroup := *key.Group
-			pricingGroup.RateMultiplier = h.gatewayService.ResolveUserGroupRateMultiplier(ctx, subject.UserID, groupID, key.Group.RateMultiplier)
-			total := service.DreaminaVideoStudioUnitPrices(plan.Model, &pricingGroup)[resolution] * float64(plan.Duration)
-			if total >= 0 && !math.IsNaN(total) && !math.IsInf(total, 0) {
-				draft.UnitPrice = unit
-				draft.Total = &total
-			}
-		}
-		task, err := h.gatewayService.DreaminaVideoQuote(ctx, account, draft.Plan, draft.Key)
+		draft := service.DreaminaStudioDraft{Media: media, AccountID: account.ID, Key: upstreamKey, Plan: body, CreatedAt: time.Now()}
+		pricingGroup := *key.Group
+		pricingGroup.RateMultiplier = h.gatewayService.ResolveUserGroupRateMultiplier(ctx, subject.UserID, groupID, key.Group.RateMultiplier)
+		draft.UnitPrice, draft.Total = service.DreaminaRetailQuote(plan, media, &pricingGroup)
+		task, err := h.gatewayService.DreaminaQuote(ctx, account, media, draft.Plan, draft.Key)
 		if err != nil {
 			return nil, err
 		}
@@ -242,10 +278,10 @@ func (h *OpenAIGatewayHandler) DreaminaStudioQuotes(c *gin.Context) {
 	c.JSON(http.StatusOK, result.Data)
 }
 
-func (h *OpenAIGatewayHandler) dreaminaStudioLoad(c *gin.Context, key *service.APIKey, userID int64) (*service.Account, *service.DreaminaStudioDraft, string) {
+func (h *OpenAIGatewayHandler) dreaminaStudioLoad(c *gin.Context, key *service.APIKey, userID int64, media string) (*service.Account, *service.DreaminaStudioDraft, string) {
 	id := c.Param("request_id")
 	if !service.IsDreaminaTaskID(id) {
-		dreaminaStudioError(c, 404, "DREAMINA_TASK_NOT_FOUND", "Seedance task not found")
+		dreaminaStudioError(c, 404, "DREAMINA_TASK_NOT_FOUND", "Dreamina task not found")
 		return nil, nil, ""
 	}
 	ctx := c.Request.Context()
@@ -255,8 +291,11 @@ func (h *OpenAIGatewayHandler) dreaminaStudioLoad(c *gin.Context, key *service.A
 		response.ErrorFrom(c, service.ErrIdempotencyStoreUnavail)
 		return nil, nil, ""
 	}
-	if !found {
-		dreaminaStudioError(c, 404, "DREAMINA_TASK_NOT_FOUND", "Seedance task not found")
+	if draft.Media == "" {
+		draft.Media = "videos"
+	}
+	if !found || draft.Media != media {
+		dreaminaStudioError(c, 404, "DREAMINA_TASK_NOT_FOUND", "Dreamina task not found")
 		return nil, nil, ""
 	}
 	account, err := h.gatewayService.DreaminaBoundRelay(ctx, *key.GroupID, draft.AccountID)
@@ -269,11 +308,15 @@ func (h *OpenAIGatewayHandler) dreaminaStudioLoad(c *gin.Context, key *service.A
 }
 
 func (h *OpenAIGatewayHandler) DreaminaStudioApprove(c *gin.Context) {
+	h.DreaminaApprove(c, "videos")
+}
+
+func (h *OpenAIGatewayHandler) DreaminaApprove(c *gin.Context, media string) {
 	key, subject, ok := h.dreaminaStudioAuth(c)
 	if !ok {
 		return
 	}
-	account, draft, id := h.dreaminaStudioLoad(c, key, subject.UserID)
+	account, draft, id := h.dreaminaStudioLoad(c, key, subject.UserID, media)
 	if draft == nil {
 		return
 	}
@@ -286,11 +329,11 @@ func (h *OpenAIGatewayHandler) DreaminaStudioApprove(c *gin.Context) {
 	}
 	var plan service.DreaminaVideoPlan
 	if json.Unmarshal(draft.Plan, &plan) != nil || !key.Group.ModelAllowlist.Allows(plan.Model) {
-		dreaminaStudioError(c, 404, "MODEL_NOT_ALLOWED", "Seedance model is not available in this group")
+		dreaminaStudioError(c, 404, "MODEL_NOT_ALLOWED", "Dreamina model is not available in this group")
 		return
 	}
 	if draft.Total == nil || draft.UnitPrice == nil {
-		dreaminaStudioError(c, 409, "DREAMINA_PRICE_REQUIRED", "Configure the Seedance model and resolution price in the video group, then request a new quote.")
+		dreaminaStudioError(c, 409, "DREAMINA_PRICE_REQUIRED", "Configure the Dreamina model or group price for this resolution, then request a new quote.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 195*time.Second)
@@ -302,7 +345,7 @@ func (h *OpenAIGatewayHandler) DreaminaStudioApprove(c *gin.Context) {
 		return
 	}
 	// Query first to make a repeated approval a read even after credits were used.
-	task, err := h.gatewayService.DreaminaVideoStatus(ctx, account, id)
+	task, err := h.gatewayService.DreaminaStatus(ctx, account, media, id)
 	if err != nil {
 		writeDreaminaUpstreamError(c, err)
 		return
@@ -328,7 +371,7 @@ func (h *OpenAIGatewayHandler) DreaminaStudioApprove(c *gin.Context) {
 		if reservation != nil {
 			defer reservation.HandlerDone()
 		}
-		task, err = h.gatewayService.DreaminaVideoApprove(ctx, account, draft.Plan, draft.Key, id, *approval.Ceiling)
+		task, err = h.gatewayService.DreaminaApprove(ctx, account, media, draft.Plan, draft.Key, id, *approval.Ceiling)
 		if err != nil {
 			writeDreaminaUpstreamError(c, err)
 			return
@@ -349,16 +392,20 @@ func writeDreaminaBillingError(c *gin.Context, err error) {
 }
 
 func (h *OpenAIGatewayHandler) DreaminaStudioTask(c *gin.Context, content bool) {
+	h.DreaminaTask(c, "videos", content)
+}
+
+func (h *OpenAIGatewayHandler) DreaminaTask(c *gin.Context, media string, content bool) {
 	key, subject, ok := h.dreaminaStudioAuth(c)
 	if !ok {
 		return
 	}
-	account, draft, id := h.dreaminaStudioLoad(c, key, subject.UserID)
+	account, draft, id := h.dreaminaStudioLoad(c, key, subject.UserID, media)
 	if draft == nil {
 		return
 	}
 	ctx := c.Request.Context()
-	task, err := h.gatewayService.DreaminaVideoStatus(ctx, account, id)
+	task, err := h.gatewayService.DreaminaStatus(ctx, account, media, id)
 	if err != nil {
 		writeDreaminaUpstreamError(c, err)
 		return
@@ -371,18 +418,22 @@ func (h *OpenAIGatewayHandler) DreaminaStudioTask(c *gin.Context, content bool) 
 		return
 	}
 	if task.Status != "succeeded" {
-		dreaminaStudioError(c, 409, "DREAMINA_VIDEO_NOT_READY", "Seedance video is not ready")
+		code := "DREAMINA_VIDEO_NOT_READY"
+		if media == "images" {
+			code = "DREAMINA_IMAGE_NOT_READY"
+		}
+		dreaminaStudioError(c, 409, code, "Dreamina output is not ready")
 		return
 	}
-	video, err := h.gatewayService.DreaminaVideoContent(ctx, account, id)
+	result, err := h.gatewayService.DreaminaContent(ctx, account, media, id)
 	if err != nil {
 		writeDreaminaUpstreamError(c, err)
 		return
 	}
-	defer func() { _ = video.Body.Close() }()
+	defer func() { _ = result.Body.Close() }()
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.DataFromReader(http.StatusOK, video.ContentLength, "video/mp4", video.Body, nil)
+	c.DataFromReader(http.StatusOK, result.ContentLength, result.Header.Get("Content-Type"), result.Body, nil)
 }
 
 func (h *OpenAIGatewayHandler) dreaminaStudioRecordSuccess(c *gin.Context, key *service.APIKey, account *service.Account, draft *service.DreaminaStudioDraft, task *service.DreaminaVideoTask) bool {
@@ -392,6 +443,9 @@ func (h *OpenAIGatewayHandler) dreaminaStudioRecordSuccess(c *gin.Context, key *
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 12*time.Second)
 	defer cancel()
 	bindingID := service.DreaminaStudioUsagePrefix + task.ID
+	if draft.Media == "images" {
+		bindingID = "dreamina-image:" + task.ID
+	}
 	claimed, err := h.gatewayService.ClaimGrokVideoBilling(ctx, bindingID, key.User.ID, key.ID)
 	if err == nil && !claimed {
 		return true
@@ -404,18 +458,29 @@ func (h *OpenAIGatewayHandler) dreaminaStudioRecordSuccess(c *gin.Context, key *
 		subscription, _ := middleware.GetSubscriptionFromContext(c)
 		result := &service.OpenAIForwardResult{
 			Model: plan.Model, BillingModel: plan.Model, UpstreamModel: plan.Model, RequestID: bindingID,
-			ResponseID: task.ID, VideoCount: 1, VideoResolution: strings.ToLower(plan.Resolution),
-			VideoDurationSeconds: plan.Duration, Duration: time.Since(draft.CreatedAt),
-			DreaminaVideoQuote: &service.CostBreakdown{TotalCost: *draft.UnitPrice * float64(plan.Duration), ActualCost: *draft.Total, BillingMode: string(service.BillingModeVideo)},
+			ResponseID: task.ID, Duration: time.Since(draft.CreatedAt),
 		}
+		cost := &service.CostBreakdown{ActualCost: *draft.Total}
+		if draft.Media == "images" {
+			result.ImageCount = 1
+			result.ImageInputSize = service.DreaminaImageBillingTier(plan.Resolution)
+			result.ImageSize = result.ImageInputSize
+			cost.TotalCost, cost.BillingMode = *draft.UnitPrice, string(service.BillingModeImage)
+		} else {
+			result.VideoCount = 1
+			result.VideoResolution = strings.ToLower(plan.Resolution)
+			result.VideoDurationSeconds = plan.Duration
+			cost.TotalCost, cost.BillingMode = *draft.UnitPrice*float64(plan.Duration), string(service.BillingModeVideo)
+		}
+		result.DreaminaQuoteCost = cost
 		err = h.gatewayService.RecordUsage(ctx, &service.OpenAIRecordUsageInput{
 			Result: result, APIKey: key, User: key.User, Account: account, Subscription: subscription,
-			InboundEndpoint: dreaminaStudioEndpoint + "/tasks", UpstreamEndpoint: dreaminaUpstreamEndpoint,
+			InboundEndpoint: c.FullPath(), UpstreamEndpoint: dreaminaAPIEndpoint + "/" + draft.Media,
 			APIKeyService: h.apiKeyService, QuotaPlatform: service.PlatformKling,
 			RequestPayloadHash: service.HashUsageRequestPayload(draft.Plan),
 		})
 	} else if err == nil {
-		err = errors.New("approved video has no pricing snapshot")
+		err = errors.New("approved Dreamina task has no pricing snapshot")
 	}
 	if err == nil {
 		return true
@@ -423,7 +488,7 @@ func (h *OpenAIGatewayHandler) dreaminaStudioRecordSuccess(c *gin.Context, key *
 	if claimed {
 		_ = h.gatewayService.ReleaseGrokVideoBilling(ctx, bindingID, key.User.ID, key.ID)
 	}
-	logger.FromContext(ctx).Warn("Unable to record Seedance usage", zap.String("task_id", task.ID), zap.Error(err))
-	dreaminaStudioError(c, 503, "DREAMINA_BILLING_UNAVAILABLE", "The video is ready. Retry the original task to finalize billing.")
+	logger.FromContext(ctx).Warn("Unable to record Dreamina usage", zap.String("task_id", task.ID), zap.Error(err))
+	dreaminaStudioError(c, 503, "DREAMINA_BILLING_UNAVAILABLE", "The output is ready. Retry the original task to finalize billing.")
 	return false
 }

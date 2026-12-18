@@ -112,7 +112,7 @@ func TestDreaminaTransportLifecycle(t *testing.T) {
 	service := &OpenAIGatewayService{httpUpstream: upstream}
 	ctx := context.Background()
 
-	models, err := service.DreaminaModels(ctx, account)
+	models, err := service.DreaminaModels(ctx, account, "video")
 	require.NoError(t, err)
 	require.Equal(t, model, models[0].ID)
 
@@ -120,20 +120,20 @@ func TestDreaminaTransportLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, dreaminaTestAsset, asset.ID)
 
-	quote, err := service.DreaminaVideoQuote(ctx, account, []byte(plan), idempotencyKey)
+	quote, err := service.DreaminaQuote(ctx, account, "videos", []byte(plan), idempotencyKey)
 	require.NoError(t, err)
 	require.Equal(t, "awaiting_approval", quote.Relay.Phase)
 	require.NotNil(t, quote.Relay.MaxCredits)
 	require.Equal(t, 52, *quote.Relay.MaxCredits)
 
-	task, err := service.DreaminaVideoApprove(ctx, account, []byte(plan), idempotencyKey, quote.ID, *quote.Relay.MaxCredits)
+	task, err := service.DreaminaApprove(ctx, account, "videos", []byte(plan), idempotencyKey, quote.ID, *quote.Relay.MaxCredits)
 	require.NoError(t, err)
 	require.Equal(t, "observing", task.Relay.Phase)
-	task, err = service.DreaminaVideoStatus(ctx, account, task.ID)
+	task, err = service.DreaminaStatus(ctx, account, "videos", task.ID)
 	require.NoError(t, err)
 	require.Equal(t, "succeeded", task.Status)
 
-	content, err := service.DreaminaVideoContent(ctx, account, task.ID)
+	content, err := service.DreaminaContent(ctx, account, "videos", task.ID)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, content.Body.Close()) }()
 	raw, err := io.ReadAll(content.Body)
@@ -155,11 +155,11 @@ func TestDreaminaRejectsUnapprovedCreditAndInvalidContent(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(payload))}, nil
 	}}}
 	ctx := context.Background()
-	_, err := service.DreaminaVideoQuote(ctx, account, []byte(`{"approved_credit_ceiling":90,"quote_id":"anything"}`), "secure-draft")
+	_, err := service.DreaminaQuote(ctx, account, "videos", []byte(`{"approved_credit_ceiling":90,"quote_id":"anything"}`), "secure-draft")
 	require.ErrorContains(t, err, "approval is forbidden")
-	_, err = service.DreaminaVideoContent(ctx, account, "../video")
+	_, err = service.DreaminaContent(ctx, account, "videos", "../video")
 	require.ErrorContains(t, err, "invalid Dreamina task ID")
-	_, err = service.DreaminaVideoContent(ctx, account, dreaminaTestTask)
+	_, err = service.DreaminaContent(ctx, account, "videos", dreaminaTestTask)
 	var upstreamErr *DreaminaUpstreamError
 	require.True(t, errors.As(err, &upstreamErr))
 	require.Equal(t, http.StatusConflict, upstreamErr.StatusCode)
@@ -214,4 +214,21 @@ func TestDreaminaCatalogCapabilitiesAndValidation(t *testing.T) {
 	}
 	require.Equal(t, map[string]float64{"720p": 0.1}, DreaminaVideoStudioUnitPrices(model.ID, group))
 	require.Empty(t, DreaminaVideoStudioUnitPrices("seedance_2.5_flash", group))
+}
+
+func TestDreaminaDiscreteDurationAndMediaPrices(t *testing.T) {
+	mode := DreaminaModelMode{Flags: []DreaminaModeFlag{{Flag: "--duration", Values: []string{"10", "6", "8"}}}}
+	require.Equal(t, []int{6, 8, 10}, mode.durations())
+
+	model := "pixverse_v7"
+	videoPrice, imagePrice := 0.1, 0.25
+	group := &Group{VideoPrice720P: &videoPrice, ImagePrice4K: &imagePrice, RateMultiplier: 2}
+	_, total := DreaminaRetailQuote(DreaminaVideoPlan{Model: model, Resolution: "720P", Duration: 5}, "videos", group)
+	require.NotNil(t, total)
+	require.InDelta(t, 1, *total, 0.00001)
+	_, total = DreaminaRetailQuote(DreaminaVideoPlan{Model: model, Resolution: "2K", Duration: 5}, "videos", group)
+	require.Nil(t, total)
+	_, total = DreaminaRetailQuote(DreaminaVideoPlan{Model: "jm_image_model_gg_bp_3", Resolution: "8K"}, "images", group)
+	require.NotNil(t, total)
+	require.InDelta(t, 0.5, *total, 0.00001)
 }

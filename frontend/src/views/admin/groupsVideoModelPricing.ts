@@ -12,6 +12,9 @@ export const grokVideoPriceFamilies = [
 ] as const
 
 export const klingVideoPriceFamilies = [
+  { key: 'kling-v4-5-preview', label: 'Kling 4.5 Preview · kling-v4-5-preview' },
+  { key: 'kling-v3-turbo', label: 'Kling 3.0 Turbo · kling-v3-turbo' },
+  { key: 'kling-v2-5-turbo', label: 'Kling 2.5 Turbo · kling-v2-5-turbo' },
   { key: 'kling-v4', label: 'Kling 4.0 · kling-v4' },
   { key: 'kling-v4-flash', label: 'Kling 4.0 Flash · kling-v4-flash' },
   { key: 'kling-v3', label: 'Kling 3.0 · kling-v3' },
@@ -20,7 +23,25 @@ export const klingVideoPriceFamilies = [
   { key: 'kling-v2-6', label: 'Kling 2.6 · kling-v2-6' },
 ] as const
 
-const seedanceVideoResolutions: Record<string, string[]> = {
+const dreaminaVideoResolutions: Record<string, string[]> = {
+  'wan_3.0_prime': ['720p', '1080p'],
+  'wan_3.0': ['720p', '1080p'],
+  'veo_3.1_lite': ['720p', '1080p'],
+  'veo_3.1_fast': ['720p', '1080p', '4k'],
+  'veo_3.1': ['720p', '1080p', '4k'],
+  'pixverse_v7': ['480p', '720p', '1080p', '2k'],
+  'pixverse_v5.6': ['360p', '720p', '1080p'],
+  'pixverse_v5.5': ['360p', '720p', '1080p'],
+  'pixverse_v5': ['360p', '720p', '1080p'],
+  'luma_ray_3.2': ['720p', '1080p'],
+  'ltx_2.5_pro': ['720p', '1080p'],
+  'ltx_2.5_fast': ['720p', '1080p', '4k'],
+  'happyhorse_1.1': ['720p', '1080p'],
+  'grok_imagine_1.5_lite': ['720p', '1080p'],
+  'grok_imagine_1.5': ['720p', '1080p'],
+  'gemini_omni_1.1_flash': ['360p', '720p', '1080p', '4k'],
+  'dreamina_happywan_prime': ['480p', '720p', '1080p'],
+  'dreamina_happywan': ['480p', '720p', '1080p'],
   'seedance_2.0': ['720p', '1080p', '4k'],
   'seedance_2.0_fast': ['720p'],
   'seedance_2.0_mini': ['720p'],
@@ -32,21 +53,21 @@ const seedanceVideoResolutions: Record<string, string[]> = {
 
 export function videoPriceResolutions(platform = 'grok') {
   return platform === 'kling'
-    ? [...grokVideoPriceResolutions, { key: '4k', label: '4K' }]
+    ? [{ key: '360p', label: '360p' }, ...grokVideoPriceResolutions, { key: '2k', label: '2K' }, { key: '4k', label: '4K' }]
     : [...grokVideoPriceResolutions]
 }
 
 export function videoModelSupportsResolution(model: string, resolution: string, platform = 'grok') {
   // Keep pre-existing custom models editable. Only disable verified unsupported tiers.
-  const seedance = seedanceVideoResolutions[model]
-  if (platform === 'kling' && seedance) return seedance.includes(resolution)
+  const dreamina = dreaminaVideoResolutions[model]
+  if (platform === 'kling' && dreamina) return dreamina.includes(resolution)
   const known = klingVideoPriceFamilies.some(family => family.key === model)
   return platform !== 'kling' || !known || videoCapabilities(model).resolutions.includes(resolution)
 }
 
 function knownFamilies(platform: string) {
   return platform === 'kling'
-    ? [...klingVideoPriceFamilies, ...Object.keys(seedanceVideoResolutions).map(key => ({ key, label: key }))]
+    ? [...klingVideoPriceFamilies, ...Object.keys(dreaminaVideoResolutions).map(key => ({ key, label: key }))]
     : grokVideoPriceFamilies
 }
 
@@ -59,7 +80,7 @@ function normalizeFamily(value: string): string {
   const pro = raw.endsWith('-pro') ? '-pro' : ''
   let id = pro ? raw.slice(0,-4) : raw
   id = id.replace(/_/g,'-').replace(/^kling-(?:video-)?v?/, '').replace(/\./g,'-')
-  const aliases: Record<string,string> = { '4':'kling-v4','4-0':'kling-v4','4-flash':'kling-v4-flash','4-0-flash':'kling-v4-flash','3':'kling-v3','3-0':'kling-v3','3-omni':'kling-v3-omni','3-0-omni':'kling-v3-omni','2-6':'kling-v2-6','2-5':'kling-v2-5-turbo','2-5-turbo':'kling-v2-5-turbo','o1':'kling-o1' }
+  const aliases: Record<string,string> = { '4-5-preview':'kling-v4-5-preview','3-0-turbo':'kling-v3-turbo','3-turbo':'kling-v3-turbo','4':'kling-v4','4-0':'kling-v4','4-flash':'kling-v4-flash','4-0-flash':'kling-v4-flash','3':'kling-v3','3-0':'kling-v3','3-omni':'kling-v3-omni','3-0-omni':'kling-v3-omni','2-6':'kling-v2-6','2-5':'kling-v2-5-turbo','2-5-turbo':'kling-v2-5-turbo','o1':'kling-o1' }
   return aliases[id] ? aliases[id]+pro : raw
 }
 

@@ -482,6 +482,22 @@ func RegisterGatewayRoutes(
 		kling.GET("/tasks", func(c *gin.Context) { h.OpenAIGateway.KlingQuery(c, service.KlingEndpointQueryKling4) })
 	}
 
+	dreamina := r.Group("/dreamina/v1")
+	dreamina.Use(clientRequestID, opsErrorLogger, endpointNorm,
+		middleware.ForcePlatform(service.PlatformKling), gin.HandlerFunc(apiKeyAuth),
+		billableUsageResponse, requireGroupAnthropic)
+	dreamina.GET("/models", h.OpenAIGateway.DreaminaModels)
+	dreamina.POST("/assets", middleware.RequestBodyLimit(min(cfg.Gateway.MaxBodySize, service.DreaminaMaxAssetBytes)), h.OpenAIGateway.DreaminaStudioAssets)
+	for _, media := range []string{"images", "videos"} {
+		path := "/" + media
+		dreamina.POST(path, middleware.RequestBodyLimit(min(cfg.Gateway.MaxBodySize, service.DreaminaMaxRequestBytes)),
+			func(c *gin.Context) { h.OpenAIGateway.DreaminaQuote(c, media) })
+		dreamina.POST(path+"/:request_id/approve", middleware.RequestBodyLimit(4096),
+			func(c *gin.Context) { h.OpenAIGateway.DreaminaApprove(c, media) })
+		dreamina.GET(path+"/:request_id", func(c *gin.Context) { h.OpenAIGateway.DreaminaTask(c, media, false) })
+		dreamina.GET(path+"/:request_id/content", func(c *gin.Context) { h.OpenAIGateway.DreaminaTask(c, media, true) })
+	}
+
 	rootVoiceHandler := func(endpoint string) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			if getGroupPlatform(c) != service.PlatformGrok {

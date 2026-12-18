@@ -69,7 +69,8 @@ func CanonicalVideoPriceFamily(model string) string {
 		"kling-video-v4-0": "kling-v4", "kling-video-v4-0-flash": "kling-v4-flash",
 		"kling-video-v3-0": "kling-v3", "kling-video-v3-0-omni": "kling-v3-omni",
 		"kling-video-v2-6": "kling-v2-6", "kling-video-v2-5": "kling-v2-5-turbo",
-		"kling-video-o1": "kling-o1",
+		"kling-video-o1":           "kling-o1",
+		"kling-video-v4-5-preview": "kling-v4-5-preview", "kling-video-v3-0-turbo": "kling-v3-turbo",
 	}
 	if family, ok := aliases[VideoCapabilityModelID(base)]; ok {
 		return family + suffix

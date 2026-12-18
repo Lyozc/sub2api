@@ -10,6 +10,7 @@ export function videoModelResolutions(model: string): readonly VideoResolution[]
   const id = model.trim().toLowerCase().replace(/_/g, '-')
   if (/^grok-imagine-video-1\.5(?:-preview|-lite)?$/.test(id)) return GROK_VIDEO_RESOLUTIONS
   if (id === 'grok-imagine-video') return ['480p', '720p']
+  if (/^kling-(?:video-)?v?4[.-]5-preview$/.test(id)) return ['480p', '1080p']
   if (/^kling-(?:video-)?v?4(?:[.-]0)?-flash$/.test(id)) return ['', '720p']
   if (/^kling-(?:video-)?v?4(?:[.-]0)?$/.test(id)) return ['', '720p', '1080p']
   if (/^kling-(?:video-)?v?3(?:[.-]0)?(?:-omni)?$/.test(id)) return KLING_VIDEO_RESOLUTIONS
@@ -69,7 +70,7 @@ function capabilityID(model: string) {
   id = id.replace(/^kling-(?:video-)?v?/, '').replace(/\./g, '-')
   if (id === '3' || id === '4') id += '-0'
   if (id === '4-flash') id = '4-0-flash'
-  if (id === '3-omni') id = '3-0-omni'
+  if (id === '3-omni' || id === '3-turbo') id = id.replace('3-', '3-0-')
   if (id === '2-5-turbo') id = '2-5'
   return `kling-video-${id === 'o1' ? '' : 'v'}${id}`
 }

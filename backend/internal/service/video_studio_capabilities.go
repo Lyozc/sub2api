@@ -68,8 +68,8 @@ func VideoCapabilityModelID(model string) string {
 		if id == "4-flash" {
 			id = "4-0-flash"
 		}
-		if id == "3-omni" {
-			id = "3-0-omni"
+		if id == "3-omni" || id == "3-turbo" {
+			id = "3-0-" + strings.TrimPrefix(id, "3-")
 		}
 		if id == "2-5-turbo" {
 			id = "2-5"

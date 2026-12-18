@@ -759,8 +759,8 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	pricingAt time.Time,
 ) (*CostBreakdown, error) {
 	billingModel := firstUsageBillingModel(billingModels)
-	if result != nil && result.DreaminaVideoQuote != nil {
-		return result.DreaminaVideoQuote, nil
+	if result != nil && result.DreaminaQuoteCost != nil {
+		return result.DreaminaQuoteCost, nil
 	}
 	if result != nil && result.WebSearchCalls > 0 {
 		// Codex alpha/search 网页搜索按次计费：上游不返回 usage/token 字段，单价只取
