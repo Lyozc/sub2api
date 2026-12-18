@@ -191,7 +191,7 @@ func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
 		return errors.New("unsupported Dreamina video mode")
 	}
 	if len(plan.Content) != 1 || plan.Content[0].Type != "text" {
-		return errors.New("Dreamina accepts a single text prompt")
+		return errors.New("only one text prompt is accepted by Dreamina")
 	}
 	text := plan.Content[0].Text
 	promptLength := utf8.RuneCountInString(text)
@@ -199,7 +199,7 @@ func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
 		return errors.New("invalid Dreamina text prompt")
 	}
 	if strings.TrimSpace(text) == "" && mode == "t2v" {
-		return errors.New("Dreamina text-to-video requires a prompt")
+		return errors.New("a prompt is required for Dreamina text-to-video")
 	}
 	counts := map[string]int{}
 	assetIDs := map[string]struct{}{}
@@ -208,7 +208,7 @@ func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
 			return errors.New("invalid Dreamina asset ID")
 		}
 		if _, exists := assetIDs[asset.ID]; exists {
-			return errors.New("Dreamina reference assets must be distinct")
+			return errors.New("reference assets for Dreamina must be distinct")
 		}
 		assetIDs[asset.ID] = struct{}{}
 		counts[asset.MediaType]++
@@ -222,7 +222,7 @@ func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
 			continue
 		}
 		if mode == "first_last_frame" && plan.Ratio != "" {
-			return errors.New("Dreamina first and last frames determine the aspect ratio")
+			return errors.New("the first and last frames determine the aspect ratio in Dreamina")
 		}
 		prompt := catalogMode.flag("--prompt")
 		if promptLength < prompt.MinLength || (prompt.MaxLength > 0 && promptLength > prompt.MaxLength) {
@@ -232,7 +232,7 @@ func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
 			return nil
 		}
 	}
-	return errors.New("Dreamina does not support this combination of mode, duration, resolution, aspect ratio, prompt or references")
+	return errors.New("unsupported combination of mode, duration, resolution, aspect ratio, prompt or references for Dreamina")
 }
 
 func (rules DreaminaReferences) allows(total int, counts map[string]int) bool {

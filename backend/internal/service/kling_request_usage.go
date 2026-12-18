@@ -164,7 +164,7 @@ func (s *OpenAIGatewayService) Kling8KPriceConfigured(ctx context.Context, key *
 // cooldown cannot silently change which relay owns the caller's element library.
 func (s *OpenAIGatewayService) SingleKlingElementRelay(ctx context.Context, groupID *int64) (int64, error) {
 	if groupID == nil || *groupID <= 0 {
-		return 0, errors.New("Kling elements require a group with one configured Kling relay")
+		return 0, errors.New("a group with one configured Kling relay is required for Kling elements")
 	}
 	accounts, err := s.accountRepo.ListByGroup(ctx, *groupID)
 	if err != nil {
@@ -174,7 +174,7 @@ func (s *OpenAIGatewayService) SingleKlingElementRelay(ctx context.Context, grou
 	for _, account := range accounts {
 		if account.IsKling() {
 			if id != 0 {
-				return 0, errors.New("Kling elements require exactly one configured Kling relay in this group")
+				return 0, errors.New("exactly one Kling relay must be configured in this group for Kling elements")
 			}
 			id = account.ID
 		}

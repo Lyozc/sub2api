@@ -284,7 +284,7 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 	if caller, ok := ctx.Value(klingCallerContext{}).(string); ok && caller != "" {
 		req.Header.Set("X-Kling-Caller", caller)
 	} else if endpoint == KlingEndpointElements {
-		return nil, errors.New("Kling element caller is required")
+		return nil, errors.New("missing Kling element caller")
 	}
 	var resp *http.Response
 	if s != nil && s.httpUpstream != nil {

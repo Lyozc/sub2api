@@ -8,14 +8,26 @@ permissions:
   contents: read
 
 jobs:
-  shell:
+  apple-container:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
-      - name: Check deployment scripts
+      - name: Check Apple container lifecycle
         run: |
           /bin/bash -n deploy/apple-container.sh
           /bin/bash deploy/tests/apple-container-test.sh
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r .github/release-tools/requirements-release.txt
+      - name: Check deployment scripts
+        run: |
+          docker compose version
           /bin/sh deploy/tests/docker-compose-security-test.sh
           /bin/sh deploy/tests/docker-compose-gateway-env-test.sh
           /bin/sh deploy/tests/docker-compose-simple-mode-env-test.sh

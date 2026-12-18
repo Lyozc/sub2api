@@ -112,7 +112,7 @@ func (s *OpenAIGatewayService) DreaminaVideoApprove(ctx context.Context, account
 	}
 	task, err := s.dreaminaVideoSubmit(ctx, account, confirmed, idempotencyKey)
 	if err == nil && task.ID != quoteID {
-		return nil, errors.New("Dreamina confirmation returned a different task ID")
+		return nil, errors.New("unexpected task ID in Dreamina confirmation")
 	}
 	return task, err
 }
@@ -127,7 +127,7 @@ func (s *OpenAIGatewayService) DreaminaVideoStatus(ctx context.Context, account 
 		return nil, err
 	}
 	if task.ID != taskID || task.Status == "" {
-		return nil, errors.New("Dreamina returned an invalid task status")
+		return nil, errors.New("invalid task status from Dreamina")
 	}
 	task.Raw = raw
 	return &task, nil
@@ -158,7 +158,7 @@ func (s *OpenAIGatewayService) DreaminaUploadAsset(ctx context.Context, account 
 		return nil, err
 	}
 	if !IsDreaminaTaskID(asset.ID) || asset.MediaType != kind {
-		return nil, errors.New("Dreamina returned an invalid reference asset")
+		return nil, errors.New("invalid reference asset from Dreamina")
 	}
 	return &asset, nil
 }
@@ -179,7 +179,7 @@ func (s *OpenAIGatewayService) DreaminaVideoContent(ctx context.Context, account
 	contentType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || contentType != "video/mp4" || resp.ContentLength < 1 || resp.ContentLength > DreaminaMaxVideoBytes {
 		_ = resp.Body.Close()
-		return nil, errors.New("Dreamina returned invalid video content")
+		return nil, errors.New("invalid video content from Dreamina")
 	}
 	return resp, nil
 }
@@ -194,7 +194,7 @@ func (s *OpenAIGatewayService) dreaminaVideoSubmit(ctx context.Context, account 
 		return nil, err
 	}
 	if !IsDreaminaTaskID(task.ID) || task.Status == "" {
-		return nil, errors.New("Dreamina returned an invalid video task")
+		return nil, errors.New("invalid video task from Dreamina")
 	}
 	task.Raw = raw
 	return &task, nil
@@ -214,7 +214,7 @@ func (s *OpenAIGatewayService) dreaminaJSON(ctx context.Context, account *Accoun
 		return nil, err
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return nil, errors.New("Dreamina returned an invalid JSON response")
+		return nil, errors.New("invalid JSON response from Dreamina")
 	}
 	return raw, nil
 }
@@ -247,7 +247,7 @@ func readDreaminaError(resp *http.Response) error {
 
 func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Account, method, endpoint, key, contentType string, body io.Reader, size int64, accept string) (*http.Response, error) {
 	if account == nil || !account.IsKling() || s.httpUpstream == nil {
-		return nil, errors.New("Dreamina requires a Kling account with an upstream transport")
+		return nil, errors.New("a Kling account with an upstream transport is required for Dreamina")
 	}
 	base, err := s.validateUpstreamBaseURL(account.GetKlingBaseURL())
 	if err != nil {
@@ -304,7 +304,7 @@ func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Acc
 	}
 	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
 	if err != nil {
-		return nil, fmt.Errorf("Dreamina transport failed: %s", sanitizeStreamError(err))
+		return nil, fmt.Errorf("transport to Dreamina failed: %s", sanitizeStreamError(err))
 	}
 	return resp, nil
 }
