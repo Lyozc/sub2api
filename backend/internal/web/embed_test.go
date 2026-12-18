@@ -642,6 +642,8 @@ func TestFrontendServer_Middleware(t *testing.T) {
 			"/chat/completions",
 			"/models/gpt-5.5",
 			"/v3/contents/generations/tasks/task-123",
+			"/dreamina/v1/models",
+			"/dreamina/v1/images/task-123/content",
 		}
 
 		for _, path := range apiPaths {
@@ -820,6 +822,8 @@ func TestEmbeddedFrontendBypassesBareAPIAliases(t *testing.T) {
 		"/contents/generations/tasks/task-123",
 		"/v3/contents/generations/tasks",
 		"/v3/contents/generations/tasks/task-123",
+		"/dreamina/v1/models",
+		"/dreamina/v1/images/task-123/content",
 	} {
 		require.True(t, shouldBypassEmbeddedFrontend(path), "path=%s", path)
 	}
@@ -944,6 +948,8 @@ func TestServeEmbeddedFrontend(t *testing.T) {
 			"/chat/completions",
 			"/models/gpt-5.5",
 			"/v3/contents/generations/tasks/task-123",
+			"/dreamina/v1/models",
+			"/dreamina/v1/images/task-123/content",
 		}
 
 		for _, path := range apiPaths {

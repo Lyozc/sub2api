@@ -393,7 +393,8 @@ func shouldBypassEmbeddedFrontend(path string) bool {
 		strings.HasPrefix(trimmed, "/images/") ||
 		trimmed == "/videos" ||
 		strings.HasPrefix(trimmed, "/videos/") ||
-		strings.HasPrefix(trimmed, "/kling/")
+		strings.HasPrefix(trimmed, "/kling/") ||
+		strings.HasPrefix(trimmed, "/dreamina/v1/")
 }
 
 func serveIndexHTML(c *gin.Context, fsys fs.FS) {
