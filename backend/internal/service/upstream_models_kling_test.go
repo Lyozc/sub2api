@@ -51,6 +51,10 @@ func TestKlingUpstreamModelSync(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/dreamina/v1/models" {
+					http.NotFound(w, r)
+					return
+				}
 				calls++
 				require.Equal(t, http.MethodGet, r.Method)
 				require.Equal(t, "/v1/models", r.URL.Path)
@@ -116,5 +120,53 @@ func TestKlingUpstreamModelSyncValidatesURL(t *testing.T) {
 		var syncErr *service.UpstreamModelSyncError
 		require.ErrorAs(t, err, &syncErr)
 		require.Equal(t, service.UpstreamModelSyncErrorConfiguration, syncErr.Kind)
+	}
+}
+
+func TestKlingUpstreamModelSyncDreamina(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		body      string
+		wantError bool
+	}{
+		{"both catalogs", 200, `{"data":[{"id":"pixverse_v7"},{"id":"seedance_2.5"}]}`, false},
+		{"failed video catalog", 502, `{}`, true},
+		{"malformed video catalog", 200, `{"error":"unavailable"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, http.MethodGet, r.Method)
+				require.Equal(t, "application/json", r.Header.Get("Accept"))
+				_, err := jwt.Parse(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), func(token *jwt.Token) (any, error) {
+					return []byte("sk"), nil
+				}, jwt.WithIssuer("ak"))
+				require.NoError(t, err)
+				switch r.URL.RequestURI() {
+				case "/relay/kling/v1/models":
+					_, _ = io.WriteString(w, `{"code":0,"data":{"models":[{"id":"kling-v4-5-preview"}]}}`)
+				case "/relay/dreamina/v1/models?type=image":
+					_, _ = io.WriteString(w, `{"data":[{"id":" jm_image_model_gg_bp_3 "},{"id":"jm_image_model_gg_bp_3"}]}`)
+				case "/relay/dreamina/v1/models?type=video":
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.body)
+				default:
+					t.Errorf("unexpected model endpoint %s", r.URL.RequestURI())
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			svc := service.NewAccountTestService(nil, nil, nil, nil, nil, &klingModelsHTTPUpstream{}, klingModelSyncTestConfig(), nil)
+			account := &service.Account{ID: 7, Platform: service.PlatformKling, Type: service.AccountTypeAPIKey,
+				Credentials: map[string]any{"api_key": "ak|sk", "base_url": server.URL + "/relay/kling/v1/models"}}
+			catalog, err := svc.SyncUpstreamModelCatalog(context.Background(), account)
+			if tc.wantError {
+				require.Error(t, err)
+				require.Nil(t, catalog)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{"jm_image_model_gg_bp_3", "kling-v4-5-preview", "pixverse_v7", "seedance_2.5"}, catalog.Models)
+		})
 	}
 }

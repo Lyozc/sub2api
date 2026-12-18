@@ -97,9 +97,10 @@
       <button
         type="button"
         @click="fillRelated"
+        :disabled="syncingKling"
         class="rounded-lg border border-blue-200 px-3 py-1.5 text-sm text-blue-600 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-400 dark:hover:bg-blue-900/30"
       >
-        {{ t('admin.accounts.fillRelatedModels') }}
+        {{ syncingKling ? t('admin.accounts.syncUpstreamModelsLoading') : t('admin.accounts.fillRelatedModels') }}
       </button>
       <button
         v-if="canSyncUpstream && showSyncButton"
@@ -175,10 +176,12 @@ const props = withDefaults(defineProps<{
   }
   showSyncButton?: boolean
   availableModels?: string[]
+  syncingKling?: boolean
 }>(), { showSyncButton: true })
 
 const emit = defineEmits<{
   'update:modelValue': [value: string[]]
+  'sync-kling': []
   'upstream-synced': []
   'upstream-sync-finished': []
 }>()
@@ -305,6 +308,10 @@ const handleEnter = () => {
 }
 
 const fillRelated = () => {
+  if (props.platform === 'kling' && props.accountId) {
+    emit('sync-kling')
+    return
+  }
   if (props.availableModels) {
     emit('update:modelValue', [...new Set([...props.modelValue, ...props.availableModels])])
     return

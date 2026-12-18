@@ -107,6 +107,28 @@ describe('Kling upstream models in account editing', () => {
     expect(showError).not.toHaveBeenCalled()
   })
 
+  it('refreshes the saved Kling whitelist from the live catalog and keeps custom selections', async () => {
+    const saved = account()
+    saved.credentials.model_mapping = { 'kling-v4': 'kling-v4', custom: 'custom' }
+    const wrapper = mountModal()
+    await wrapper.setProps({ account: saved })
+    sync.mockResolvedValue({ models: ['kling-v4', 'pixverse_v7', 'jm_image_model_gg_bp_3'] })
+    const selector = wrapper.getComponent(ModelWhitelistSelector)
+    const refresh = selector.findAll('button').find(button => button.text() === 'admin.accounts.fillRelatedModels')!
+    await refresh.trigger('click')
+    await flushPromises()
+    expect(sync).toHaveBeenCalledWith(7)
+    expect(selector.props('availableModels')).toEqual(['kling-v4', 'pixverse_v7', 'jm_image_model_gg_bp_3'])
+    expect(selector.props('modelValue')).toEqual(['kling-v4', 'custom', 'pixverse_v7', 'jm_image_model_gg_bp_3'])
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith(7, expect.objectContaining({
+      credentials: expect.objectContaining({ model_mapping: {
+        'kling-v4': 'kling-v4', custom: 'custom', pixverse_v7: 'pixverse_v7', jm_image_model_gg_bp_3: 'jm_image_model_gg_bp_3'
+      } })
+    }))
+  })
+
   it.each(['failure', 'empty'])('preserves configured models on %s', async (result) => {
     if (result === 'failure') sync.mockRejectedValue(new Error('HTTP 404'))
     else sync.mockResolvedValue({ models: [] })

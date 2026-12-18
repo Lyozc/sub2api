@@ -249,14 +249,7 @@ func readDreaminaError(resp *http.Response) error {
 	return out
 }
 
-func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Account, method, endpoint, key, contentType string, body io.Reader, size int64, accept string) (*http.Response, error) {
-	if account == nil || !account.IsKling() || s.httpUpstream == nil {
-		return nil, errors.New("a Kling account with an upstream transport is required for Dreamina")
-	}
-	base, err := s.validateUpstreamBaseURL(account.GetKlingBaseURL())
-	if err != nil {
-		return nil, err
-	}
+func dreaminaRelayURL(base, endpoint string) (*url.URL, error) {
 	destination, err := url.Parse(base)
 	if err != nil || destination.User != nil || destination.RawQuery != "" || destination.Fragment != "" {
 		return nil, errors.New("invalid Dreamina base URL")
@@ -268,7 +261,7 @@ func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Acc
 	// Kling account model URLs may end in /v1 or /v1/models. Preserve a relay
 	// prefix used by operator deployments while selecting Dreamina's own path.
 	prefix := strings.TrimRight(destination.Path, "/")
-	for _, ending := range []string{"/dreamina/v1", "/v1/models", "/v1"} {
+	for _, ending := range []string{"/dreamina/v1", "/kling/v1/models", "/kling/v1", "/v1/models", "/v1"} {
 		if trimmed, ok := strings.CutSuffix(prefix, ending); ok {
 			prefix = trimmed
 			break
@@ -277,6 +270,21 @@ func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Acc
 	destination.Path = prefix + "/dreamina/v1" + suffix.Path
 	destination.RawPath = ""
 	destination.RawQuery = suffix.RawQuery
+	return destination, nil
+}
+
+func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Account, method, endpoint, key, contentType string, body io.Reader, size int64, accept string) (*http.Response, error) {
+	if account == nil || !account.IsKling() || s.httpUpstream == nil {
+		return nil, errors.New("a Kling account with an upstream transport is required for Dreamina")
+	}
+	base, err := s.validateUpstreamBaseURL(account.GetKlingBaseURL())
+	if err != nil {
+		return nil, err
+	}
+	destination, err := dreaminaRelayURL(base, endpoint)
+	if err != nil {
+		return nil, err
+	}
 
 	accessKey, secretKey := account.GetKlingAccessSecret()
 	token, err := BuildKlingJWT(accessKey, secretKey, time.Now())

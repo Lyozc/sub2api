@@ -296,7 +296,7 @@
             data-testid="kling-sync-upstream-models"
             class="btn btn-secondary mb-3"
             :disabled="isSyncingKlingUpstream || !account.id"
-            @click="syncKlingUpstreamModels"
+            @click="syncKlingUpstreamModels()"
           >
             {{ isSyncingKlingUpstream ? t('admin.accounts.syncUpstreamModelsLoading') : t('admin.accounts.syncUpstreamModels') }}
           </button>
@@ -409,6 +409,8 @@
               :account-id="account?.id"
               :show-sync-button="account.platform !== 'kling' && (account.platform !== 'grok' || !account.id)"
               :available-models="account.platform === 'kling' ? klingUpstreamModels : undefined"
+              :syncing-kling="isSyncingKlingUpstream"
+              @sync-kling="syncKlingUpstreamModels(true)"
               @upstream-sync-finished="refreshGrokDiagnostics"
             />
 
@@ -5495,7 +5497,7 @@ const addAntigravityPresetMapping = (from: string, to: string) => {
   antigravityModelMappings.value.push({ from, to })
 }
 
-const syncKlingUpstreamModels = async () => {
+const syncKlingUpstreamModels = async (merge = false) => {
   const accountId = props.account?.id
   if (!accountId || props.account?.platform !== 'kling' || isSyncingKlingUpstream.value) return
   const version = klingSyncVersion
@@ -5510,10 +5512,19 @@ const syncKlingUpstreamModels = async () => {
       return
     }
     klingUpstreamModels.value = models
-    allowedModels.value = models
-    modelMappings.value = []
-    modelRestrictionMode.value = 'whitelist'
-    appStore.showSuccess(t('admin.accounts.syncUpstreamModelsSuccess', { count: models.length, total: models.length }))
+    const previous = merge ? allowedModels.value : []
+    const selected = [...new Set([...previous, ...models])]
+    allowedModels.value = selected
+    if (!merge) {
+      modelMappings.value = []
+      modelRestrictionMode.value = 'whitelist'
+    }
+    const added = selected.length - previous.length
+    if (added > 0) {
+      appStore.showSuccess(t('admin.accounts.syncUpstreamModelsSuccess', { count: added, total: models.length }))
+    } else {
+      appStore.showInfo(t('admin.accounts.syncUpstreamModelsNoChanges', { count: models.length }))
+    }
   } catch (error) {
     if (!isCurrent()) return
     const message = extractApiErrorMessage(error, t('admin.accounts.syncUpstreamModelsFailed'))

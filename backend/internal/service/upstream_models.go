@@ -865,6 +865,12 @@ func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, 
 	if len(models) == 0 {
 		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
 	}
+	if account.IsKling() {
+		models, err = s.appendDreaminaModelIDs(req, account, models)
+		if err != nil {
+			return nil, nil, req, err
+		}
+	}
 	models = s.appendClineRecommendedModels(req, account, models)
 
 	return models, body, req, nil
@@ -910,6 +916,14 @@ func (s *AccountTestService) readUpstreamModelsResponse(req *http.Request, accou
 	}
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		if account.IsKling() && resp.StatusCode == http.StatusServiceUnavailable {
+			var envelope struct {
+				Code string `json:"code"`
+			}
+			if json.Unmarshal(body, &envelope) == nil && envelope.Code == "DREAMINA_NOT_CONFIGURED" {
+				return nil, newUpstreamModelSyncUnsupportedError("Dreamina is not configured on this relay", nil)
+			}
+		}
 		return nil, &UpstreamModelSyncError{
 			Kind:       UpstreamModelSyncErrorUpstream,
 			Message:    fmt.Sprintf("Upstream model list request failed with HTTP %d", resp.StatusCode),
@@ -1057,6 +1071,40 @@ func (s *AccountTestService) buildKlingUpstreamModelsRequest(ctx context.Context
 	req.Header.Set("Accept", "application/json")
 	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
+}
+
+// Video2API serves Dreamina under a separate prefix with the same JWT.
+// Keep Kling-only relays compatible, but never replace a saved whitelist with
+// an incomplete catalog after a transport, authorization or parsing failure.
+func (s *AccountTestService) appendDreaminaModelIDs(kling *http.Request, account *Account, models []string) ([]string, error) {
+	for _, kind := range []string{"image", "video"} {
+		req := kling.Clone(WithHTTPUpstreamRedirectsDisabled(kling.Context()))
+		endpoint, err := dreaminaRelayURL(kling.URL.String(), "/models?type="+kind)
+		if err != nil {
+			return nil, newUpstreamModelSyncConfigError("Invalid Dreamina model list URL", err)
+		}
+		req.URL = endpoint
+		body, err := s.readUpstreamModelsResponse(req, account)
+		if err != nil {
+			var syncErr *UpstreamModelSyncError
+			if upstreamModelListEndpointUnsupported(err) || (errors.As(err, &syncErr) && syncErr.Kind == UpstreamModelSyncErrorUnsupported) {
+				continue
+			}
+			return nil, newUpstreamModelSyncUpstreamError("Failed to read Dreamina "+kind+" models", err)
+		}
+		var catalog struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &catalog); err != nil || catalog.Data == nil {
+			return nil, newUpstreamModelSyncUpstreamError("Invalid Dreamina "+kind+" model list", err)
+		}
+		for _, model := range catalog.Data {
+			models = append(models, model.ID)
+		}
+	}
+	return dedupeAndSortModelIDs(models), nil
 }
 
 func extractKlingUpstreamModelIDs(body []byte) ([]string, error) {
