@@ -47,7 +47,7 @@ func TestOllamaCloudPlatform_SchedulerSnapshotPlatforms(t *testing.T) {
 	// 桶数必须与平台数组长度一致：每平台 single+forced，anthropic/gemini 各多一个 mixed。
 	const groupID int64 = 7701
 	require.Equal(t, len(platforms)*2+2, schedulerCanonicalBucketCount())
-	require.Equal(t, 32, schedulerCanonicalBucketCount()) // 15 个具体平台（含 kling）
+	require.Equal(t, 36, schedulerCanonicalBucketCount()) // 17 个具体平台（含 Kling、Muse 和 Google Flow）
 
 	buckets := schedulerCanonicalBuckets(groupID)
 	require.Len(t, buckets, schedulerCanonicalBucketCount())

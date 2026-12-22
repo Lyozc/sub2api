@@ -56,7 +56,7 @@ func (s *GatewayService) museModels(ctx context.Context, a *Account) []string {
 		if err != nil {
 			return nil, err
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("Muse catalog HTTP %d", resp.StatusCode)
 		}
@@ -71,10 +71,11 @@ func (s *GatewayService) museModels(ctx context.Context, a *Account) []string {
 		}
 		return slices.DeleteFunc(ids, func(id string) bool { return !IsMuseModel(id) }), nil
 	})
-	if err != nil {
+	ids, ok := v.([]string)
+	if err != nil || !ok {
 		return DefaultMuseModelIDs()
 	}
-	return v.([]string)
+	return ids
 }
 
 func MuseModelsList(ids []string) []map[string]string {
@@ -253,7 +254,7 @@ func (s *OpenAIGatewayService) ForwardMuseMedia(ctx context.Context, c *gin.Cont
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if resp.StatusCode == 400 || resp.StatusCode == 422 {
 			return nil, &GrokMediaInputValidationError{Reason: "Muse rejected the generation parameters"}

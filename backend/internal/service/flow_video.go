@@ -168,7 +168,7 @@ func ParseFlowPlan(raw []byte) (FlowPlan, error) {
 				}
 				src := item.Get("url").Str
 				if !strings.HasPrefix(src, "data:image/") {
-					return p, errors.New("Flow requires inline image data")
+					return p, errors.New("inline image data required for Flow")
 				}
 				p.Images = append(p.Images, src)
 			}
@@ -181,9 +181,10 @@ func ParseFlowPlan(raw []byte) (FlowPlan, error) {
 	if mode == "extend" {
 		name += "-extend"
 	} else if strings.HasPrefix(name, "veo-") {
-		if mode == "i2v" {
+		switch mode {
+		case "i2v":
 			name += "-i2v"
-		} else if mode == "reference" {
+		case "reference":
 			name += "-r2v"
 		}
 	}
@@ -283,9 +284,9 @@ func readFlowStream(r io.Reader) (string, string, error) {
 			break
 		}
 		if !gjson.Valid(data) || gjson.Get(data, "error").Exists() {
-			return "", "", errors.New("Flow stream rejected")
+			return "", "", errors.New("invalid or rejected Flow stream")
 		}
-		content.WriteString(gjson.Get(data, "choices.0.delta.content").Str)
+		_, _ = content.WriteString(gjson.Get(data, "choices.0.delta.content").Str)
 		if content.Len() > 128<<10 {
 			return "", "", errors.New("oversize Flow response")
 		}
@@ -345,7 +346,9 @@ func flowOutputURL(base, src string) (string, error) {
 		// Keep the signed query intact, server-side only. Do not follow redirects.
 		return u.String(), nil
 	}
-	if u.Scheme != "https" || u.Port() != "" || !(host == "storage.googleapis.com" || strings.HasSuffix(host, ".googleusercontent.com") || strings.HasSuffix(host, ".googlevideo.com") || strings.HasSuffix(host, ".storage.googleapis.com")) {
+	allowedHost := host == "storage.googleapis.com" || strings.HasSuffix(host, ".googleusercontent.com") ||
+		strings.HasSuffix(host, ".googlevideo.com") || strings.HasSuffix(host, ".storage.googleapis.com")
+	if u.Scheme != "https" || u.Port() != "" || !allowedHost {
 		return "", errors.New("unsupported Flow video host")
 	}
 	return u.String(), nil
@@ -369,9 +372,9 @@ func (s *OpenAIGatewayService) GenerateFlow(ctx context.Context, a *Account, p F
 	req.Header.Set("Authorization", "Bearer "+a.GetOpenAIProtocolAPIKey())
 	resp, err := s.httpUpstream.Do(req, upstreamModelsProxyURL(a), a.ID, a.Concurrency)
 	if err != nil {
-		return "", "", errors.New("Flow connection failed")
+		return "", "", errors.New("failed to connect to Flow")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		return "", "", fmt.Errorf("Flow HTTP %d", resp.StatusCode)
 	}
@@ -387,7 +390,7 @@ func (s *OpenAIGatewayService) GenerateFlow(ctx context.Context, a *Account, p F
 	if err != nil {
 		return "", "", err
 	}
-	defer probe.Body.Close()
+	defer func() { _ = probe.Body.Close() }()
 	var header [12]byte
 	if _, err = io.ReadFull(probe.Body, header[:]); err != nil || string(header[4:8]) != "ftyp" {
 		return "", "", errors.New("invalid MP4 output")
@@ -408,7 +411,7 @@ func FlowDownload(ctx context.Context, src, byteRange string) (*http.Response, e
 		return nil, errors.New("Flow video download failed")
 	}
 	if err = validateGrokMediaPublicVideoResponse(resp); err != nil || resp.ContentLength == 0 {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return nil, fmt.Errorf("invalid Flow media response (%d)", resp.StatusCode)
 	}
 	return resp, nil

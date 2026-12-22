@@ -28,13 +28,14 @@ func flowAuth(c *gin.Context) (*service.APIKey, middleware.AuthSubject, bool) {
 
 func flowResponse(t service.FlowTask) gin.H {
 	out := gin.H{"id": t.ID, "request_id": t.ID, "model": t.Model, "status": t.Status, "provider": "flow", "duration": t.Duration, "resolution": t.Resolution, "aspect_ratio": t.Ratio}
-	if t.Status == "completed" {
+	switch t.Status {
+	case "completed":
 		path := "/v1/videos/" + t.ID + "/content"
 		out["url"] = path
 		out["video"] = gin.H{"url": path}
 		out["can_extend"] = t.MediaID != ""
 		out["progress"] = 100
-	} else if t.Status == "failed" {
+	case "failed":
 		out["error"] = gin.H{"message": "Flow generation or delivery failed"}
 	}
 	return out
