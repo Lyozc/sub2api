@@ -29,16 +29,38 @@ export type WelcomeFocus = 'email' | 'password' | 'prompt' | null
 export const characters = ['Claude', 'GPT', 'Gemini', 'DeepSeek'] as const
 
 // The site artwork is licensed separately and may be absent on other installations.
-export const castFiles = import.meta.glob<string>('./cast/*', {
+const bundled = import.meta.glob<string>('./cast/*', {
   eager: true,
   query: '?url&no-inline',
   import: 'default',
 })
 
+const actorNames = ['claude', 'astra', 'gemini', 'deepseek']
+const files = [
+  'layers.json', 'credits.txt', 'sky0.webp', 'sky1.webp',
+  'poster.webp', 'phone.webp', 'mid.webp', 'studio-poster.webp',
+  ...actorNames.flatMap(name => [name + '.webp', 'icon-' + name + '.webp']),
+]
+
+// Keep the path fixed and same-origin. The server checks the persistent pack
+// before rendering the document. A partial local build must not enable controls.
+export function resolveCastFiles(embedded: Record<string, string>, installed: boolean): Record<string, string> {
+  if (installed) return Object.fromEntries(files.map(name => ['./cast/' + name, '/studio-cast/v1/' + name]))
+  return files.every(name => embedded['./cast/' + name]) ? embedded : {}
+}
+
+export const castFiles = resolveCastFiles(bundled,
+  typeof document !== 'undefined' && !!document.querySelector('meta[name="studio-cast"][content="v1"]'))
+
 export async function loadCast(signal: AbortSignal) {
+  if (!castFiles['./cast/layers.json']) throw new Error('No studio artwork installed')
   const response = await fetch(castFiles['./cast/layers.json'], { signal })
   if (!response.ok) throw new Error('Welcome layers unavailable')
   const actors: Actor[] = await response.json()
+  if (!Array.isArray(actors) || actors.length !== actorNames.length ||
+    actors.some((actor, index) => actor?.name !== actorNames[index] || !Array.isArray(actor.parts) || !actor.parts.length)) {
+    throw new Error('Invalid studio artwork')
+  }
   await Promise.all(
     actors.map(async (a) => {
       const img = new Image()

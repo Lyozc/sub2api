@@ -13,11 +13,12 @@
         </g>
         <path fill="#fff7d8" d="M117 61q0 14 13 14-13 0-13 14 0-14-13-14 13 0 13-14M422 70q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9M74 203q0 11 10 11-10 0-10 11 0-11-10-11 10 0 10-11M467 263q0 14 12 14-12 0-12 14 0-14-12-14 12 0 12-14"/>
       </svg>
-      <div class="cloud-portrait">
+      <div v-if="cloud.hasCast.value" class="cloud-portrait">
         <img v-if="!ready" :src="castFiles['./cast/studio-poster.webp']" alt="" />
         <canvas ref="canvas" aria-hidden="true" />
         <button v-if="ready" type="button" :aria-label="label" :title="label" @mousedown.prevent @click="cloud.greet" />
       </div>
+      <img v-else class="cloud-plane" src="@/assets/studio/cloud-plane.svg" alt="" />
     </div>
   </div>
 </template>
@@ -47,7 +48,7 @@ function focus(event: Event) {
   }
 }
 async function start() {
-  if (mounted || !canvas.value || typeof ResizeObserver === 'undefined') return
+  if (!cloud.hasCast.value || mounted || !canvas.value || typeof ResizeObserver === 'undefined') return
   host = canvas.value.closest('.is-pollo-hero, .wb-main')
   if (!host) return
   mounted = true
@@ -60,11 +61,12 @@ async function start() {
     for (const type of ['focusin', 'focusout', 'input']) host.addEventListener(type, focus)
     ready.value = true
   } catch {
-    // Keep the static artwork if the atlas cannot be loaded.
+    if (token === generation) cloud.hasCast.value = false
   }
 }
 function stop() {
   mounted = false
+  ready.value = false
   generation++
   player?.dispose()
   player = undefined

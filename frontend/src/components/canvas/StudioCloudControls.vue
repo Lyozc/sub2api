@@ -1,5 +1,5 @@
 <template>
-  <div v-if="cloud?.enabled.value" class="cloud-controls" role="group" :aria-label="t('canvas.studioTitle')">
+  <div v-if="cloud?.enabled.value && cloud.hasCast.value" class="cloud-controls" role="group" :aria-label="t('canvas.studioTitle')">
     <button
       v-for="(name, index) in characters" :key="name" type="button"
       :aria-label="t('studioAgentHome.selectCharacter', { name })" :title="name"

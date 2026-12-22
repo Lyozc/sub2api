@@ -8,7 +8,8 @@ type Indicators = Partial<Record<StudioMode, StudioModeIndicator>>
 const key: InjectionKey<ReturnType<typeof provideCloud>> = Symbol('studio-cloud')
 
 export function provideCloud(standalone: ComputedRef<boolean>, indicators: ComputedRef<Indicators>, landing: StudioMode | null) {
-  const enabled = computed(() => !standalone.value && !!castFiles['./cast/layers.json'])
+  const enabled = computed(() => !standalone.value)
+  const hasCast = ref(Boolean(castFiles['./cast/layers.json']))
   const selected = ref(0)
   const greeting = ref(0)
   const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -20,6 +21,7 @@ export function provideCloud(standalone: ComputedRef<boolean>, indicators: Compu
   // Share decoded textures across the three cached tabs, but keep motion state private.
   async function actors() {
     loaded ??= loadCast(controller.signal).catch(error => {
+      if (!controller.signal.aborted) hasCast.value = false
       loaded = undefined
       throw error
     })
@@ -43,7 +45,7 @@ export function provideCloud(standalone: ComputedRef<boolean>, indicators: Compu
     pendingStart.value = mode
     activeTab.value = mode
   }
-  const state = { enabled, pendingStart, showStart, selected, paused, actors, choose, greeting, greet, indicators }
+  const state = { enabled, hasCast, pendingStart, showStart, selected, paused, actors, choose, greeting, greet, indicators }
   provide(key, state)
   return state
 }

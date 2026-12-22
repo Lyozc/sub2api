@@ -30,23 +30,23 @@
       </div>
     </div>
   </template>
-  <div v-else class="proof-home-preview">
-    <img :src="logo || '/logo.svg'" alt="" class="proof-home-avatar" />
-    <div class="proof-scene-title">
-      <h1 class="proof-home-title">{{ name }}</h1>
-      <p class="proof-scene-subtitle">{{ t('home.hero.inspire') }}</p>
+  <template v-else>
+    <div class="welcome-sky fallback-sky" :style="{ backgroundImage: studioSky(dark) }" />
+    <div class="cast-heading"><h1>{{ name }}</h1></div>
+    <div class="welcome-cast fallback-cast">
+      <img src="@/assets/studio/cloud-plane.svg" alt="" />
     </div>
-  </div>
+  </template>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { studioSky } from './studioSky'
 import { animateCast, castFiles, characters, loadCast, type WelcomeFocus } from './welcomeCast'
 
 const props = defineProps<{
   name: string
-  logo: string
   dark: boolean
   focus: WelcomeFocus
   mode: string
@@ -252,5 +252,19 @@ canvas:not(.ready) {
   left: 50%;
   transform: translate(-50%, -50%);
   max-width: 32%;
+}
+.fallback-sky {
+  background-size: cover;
+  background-position: center;
+}
+.fallback-cast img {
+  position: absolute;
+  width: min(26vw, 440px);
+  top: 18%;
+  right: 6%;
+}
+@media (max-width: 680px), (max-aspect-ratio: 4/5) {
+  .fallback-cast { aspect-ratio: 1.65; }
+  .fallback-cast img { width: 46%; top: 10%; right: 27%; }
 }
 </style>

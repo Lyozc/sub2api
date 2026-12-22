@@ -8,6 +8,10 @@
       {{ t('auth.captchaLoading') }}
     </div>
     <div ref="containerRef" class="turnstile-container"></div>
+    <div v-if="failed && !loading" class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs" role="alert">
+      <span>{{ t('auth.turnstileFailed') }}<span v-if="errorCode"> ({{ errorCode }})</span></span>
+      <button type="button" class="btn btn-secondary min-h-9 px-3" @click="initialize">{{ t('common.retry') }}</button>
+    </div>
   </div>
 </template>
 
@@ -19,7 +23,7 @@ interface TurnstileRenderOptions {
   sitekey: string
   callback: (token: string) => void
   'expired-callback'?: () => void
-  'error-callback'?: () => void
+  'error-callback'?: (code?: string) => void
   theme?: 'light' | 'dark' | 'auto'
   size?: 'normal' | 'compact' | 'flexible'
 }
@@ -57,6 +61,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const loading = ref(true)
+const failed = ref(false)
+const errorCode = ref('')
+function fail(code?: string) {
+  failed.value = true
+  errorCode.value = code && /^\d{6}$/.test(code) ? code : ''
+  emit('error')
+}
 const containerRef = ref<HTMLElement | null>(null)
 const widgetId = ref<string | null>(null)
 const scriptLoaded = ref(false)
@@ -90,6 +101,7 @@ const loadScript = (): Promise<void> => {
     }
 
     script.onerror = () => {
+      script.remove()
       reject(new Error('Failed to load Turnstile script'))
     }
 
@@ -118,14 +130,13 @@ const renderWidget = () => {
   widgetId.value = window.turnstile.render(containerRef.value, {
     sitekey: props.siteKey,
     callback: (token: string) => {
+      failed.value = false
       emit('verify', token)
     },
     'expired-callback': () => {
       emit('expire')
     },
-    'error-callback': () => {
-      emit('error')
-    },
+    'error-callback': fail,
     theme: props.theme,
     size: props.size
   })
@@ -140,21 +151,25 @@ const reset = () => {
 // Expose reset method to parent
 defineExpose({ reset })
 
-onMounted(async () => {
+async function initialize() {
   if (!props.siteKey) {
     return
   }
 
+  loading.value = true
+  failed.value = false
   try {
     await loadScript()
     renderWidget()
   } catch (error) {
     console.error('Failed to initialize Turnstile:', error)
-    emit('error')
+    fail()
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(initialize)
 
 onUnmounted(() => {
   if (window.turnstile && widgetId.value) {

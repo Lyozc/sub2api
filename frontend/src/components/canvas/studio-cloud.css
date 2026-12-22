@@ -1,5 +1,8 @@
 /* Preserve the studio toolbar across new work, editor and history views. */
 .cloud-controls { display: none; }
+.studio-night:has(.cloud-hero) .studio-topbar-right { grid-column: 3; }
+.cloud-plane { position: absolute; width: 31%; right: 7%; top: 5%; max-height: 85%; }
+
 .studio-night--embedded.studio-night .studio-topbar {
   background:var(--cloud-toolbar, var(--st-topbar-bg));
   border:0;
@@ -218,6 +221,7 @@
 @container (max-width: 740px) {
   .cloud-hero { min-height:174px; }
   .cloud-art { height:190px; }
+  .cloud-plane { width: 44%; right: 2%; top: 12%; }
   .cloud-greeting { width:48%;margin-left:6%; }
   .cloud-greeting h1 { font-size:clamp(24px,7.1cqw,32px);max-width:6em;line-height:1.27; }
   .cloud-greeting h1 span { display:block; }

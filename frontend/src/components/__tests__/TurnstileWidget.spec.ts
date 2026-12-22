@@ -65,6 +65,24 @@ describe('TurnstileWidget', () => {
     expect(wrapper.emitted('error')).toEqual([[]])
   })
 
+  it('clears a failed challenge and re-renders it without granting verification', async () => {
+    const render = installSDK()
+    wrapper = mount(TurnstileWidget, { props: { siteKey: 'site-key' } })
+    await flushPromises()
+    render.mock.calls[0]![1]['error-callback']?.('110200')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('110200')
+    expect(wrapper.emitted('error')).toHaveLength(1)
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(window.turnstile?.remove).toHaveBeenCalledWith('widget-1')
+    expect(render).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('verify')).toBeUndefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    render.mock.calls[1]![1].callback('new-token')
+    expect(wrapper.emitted('verify')).toEqual([['new-token']])
+  })
+
   it('does not show a placeholder or load the SDK without a site key', async () => {
     wrapper = mount(TurnstileWidget, { props: { siteKey: '' } })
     await flushPromises()

@@ -80,15 +80,7 @@
     <main v-else class="proof-home-main mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 lg:py-8">
       <div class="proof-home-grid">
         <figure class="proof-home-figure">
-          <WelcomeCast ref="cast" :photo="photo" :name="siteName" :logo="siteLogo" :dark="isDark" :focus="castFocus" :mode="homeAuthMode" />
-          <figcaption v-if="heroStats.length" class="proof-scene-tools">
-            <dl class="proof-scene-stats">
-              <div v-for="stat in heroStats" :key="stat.label" class="flex items-baseline gap-1.5">
-                <dt>{{ stat.label }}</dt>
-                <dd class="font-semibold">{{ stat.value }}</dd>
-              </div>
-            </dl>
-          </figcaption>
+          <WelcomeCast ref="cast" :photo="photo" :name="siteName" :dark="isDark" :focus="castFocus" :mode="homeAuthMode" />
         </figure>
         <section v-show="!photo" id="home-auth-card" class="proof-home-access min-w-0">
           <h2 class="mb-2 text-xl font-bold">
@@ -283,24 +275,6 @@
 
       </div>
 
-      <template v-if="!orbit">
-      <div v-if="showcaseModelPills.length" class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span v-for="pill in showcaseModelPills" :key="pill.name" class="flex min-w-0 items-center gap-2 text-xs">
-          <span class="[overflow-wrap:anywhere]">{{ pill.name }}</span>
-          <strong class="proof-muted tabular-nums">{{ pill.badge }}</strong>
-        </span>
-      </div>
-
-      <p class="proof-home-description">{{ t('home.hero.description') }}</p>
-      <div class="proof-home-features">
-        <section v-for="feature in homeFeatures" :key="feature.title" class="proof-feature">
-          <h2 class="flex items-center gap-2 text-base font-semibold">
-            <Icon :name="feature.icon" size="sm" aria-hidden="true" /> {{ t(feature.title) }}
-          </h2>
-          <p class="proof-muted mt-2 text-sm leading-relaxed">{{ t(feature.description) }}</p>
-        </section>
-      </div>
-      </template>
     </main>
 
     <footer v-if="!orbit" class="proof-footer px-4 py-4 text-center text-xs [overflow-wrap:anywhere]">
@@ -321,14 +295,11 @@ import Icon from '@/components/icons/Icon.vue'
 import WelcomeCast from '@/components/home/WelcomeCast.vue'
 import { castFiles, type WelcomeFocus } from '@/components/home/welcomeCast'
 import { resolveSiteSubtitle } from '@/utils/siteSubtitle'
-import { modelPlazaAPI } from '@/api/modelPlaza'
 import { authAPI, isTotp2FARequired } from '@/api'
 import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
-import { cheapestPlazaModels } from '@/utils/modelPlazaRate'
-import { formatMultiplier } from '@/utils/formatters'
 import { resolveUserHomePath, USER_HOME_PATH } from '@/router/homePath'
 import { readPendingStudioPrompt } from '@/composables/useStudioPromptHandoff'
 import { resolvePreferredDarkMode, subscribeSystemThemeChange } from '@/utils/themePreference'
@@ -337,8 +308,6 @@ const { t } = useI18n()
 const router = useRouter()
 
 const authStore = useAuthStore()
-// 首页模型标签只展示模型广场接口返回的真实最低倍率；接口关闭或失败时整行隐藏。
-const showcaseModelPills = ref<Array<{ name: string; badge: string }>>([])
 const appStore = useAppStore()
 
 // Site settings - directly from appStore (already initialized from injected config)
@@ -352,7 +321,7 @@ const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url
 const homeContent = computed(() => appStore.cachedPublicSettings?.home_content || '')
 const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
 const compactHomeEnabled = computed(() => appStore.cachedPublicSettings?.compact_home_enabled === true)
-const orbit = computed(() => !compactHomeEnabled.value && !!castFiles['./cast/poster.webp'])
+const orbit = computed(() => !compactHomeEnabled.value)
 const credits = castFiles['./cast/credits.txt']
 const cast = ref<InstanceType<typeof WelcomeCast>>()
 const photo = ref(false)
@@ -374,15 +343,6 @@ const isHomeContentUrl = computed(() => {
 // Theme
 const isDark = ref(document.documentElement.classList.contains('dark'))
 
-const modelCount = ref<number | null>(null)
-const platformCount = ref<number | null>(null)
-
-const homeFeatures = [
-  { icon: 'play', title: 'cyberOs.portal.showcaseVideoTitle', description: 'cyberOs.portal.showcaseVideoDesc' },
-  { icon: 'sparkles', title: 'cyberOs.portal.showcaseImageTitle', description: 'cyberOs.portal.showcaseImageDesc' },
-  { icon: 'terminal', title: 'cyberOs.portal.showcaseGatewayTitle', description: 'cyberOs.portal.showcaseGatewayDesc' }
-] as const
-
 function resolvePostAuthDestination() {
   // Preserve drafts saved before the welcome page changed.
   const pending = readPendingStudioPrompt()
@@ -391,34 +351,6 @@ function resolvePostAuthDestination() {
     return { path: USER_HOME_PATH, query: { tab } }
   }
   return homePath.value
-}
-
-const heroStats = computed(() => {
-  const stats: Array<{ value: number; label: string }> = []
-  if (modelCount.value !== null) stats.push({ value: modelCount.value, label: t('home.hero.stats.models') })
-  if (platformCount.value !== null) stats.push({ value: platformCount.value, label: t('home.hero.stats.platforms') })
-  return stats
-})
-
-async function loadModelCount() {
-  if (!modelPlazaEnabled.value) return
-  try {
-    const data = await modelPlazaAPI.getModelPlaza()
-    const names = new Set<string>()
-    const platforms = new Set<string>()
-    for (const group of data.groups) {
-      if (group.platform) platforms.add(group.platform)
-      for (const model of group.models) names.add(model.name)
-    }
-    if (names.size > 0) modelCount.value = names.size
-    if (platforms.size > 0) platformCount.value = platforms.size
-    showcaseModelPills.value = cheapestPlazaModels(data.groups, 4).map((item) => ({
-      name: item.name,
-      badge: `${formatMultiplier(item.rate)}x`
-    }))
-  } catch {
-    // Model plaza may be disabled or require auth; stats card falls back to the configured value
-  }
 }
 
 // Auth state
@@ -702,6 +634,5 @@ onMounted(() => {
     appStore.fetchPublicSettings()
   }
 
-  if (!orbit.value && !compactHomeEnabled.value && !hasHomeContent.value) void loadModelCount()
 })
 </script>

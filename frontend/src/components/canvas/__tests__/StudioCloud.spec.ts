@@ -5,7 +5,7 @@ import StudioCloudControls from '../StudioCloudControls.vue'
 import StudioCloudTabs from '../StudioCloudTabs.vue'
 import { provideCloud, useCloudStart } from '../studioCloud'
 import { activeTab } from '@/composables/useInfiniteCanvas'
-import { loadCast } from '@/components/home/welcomeCast'
+import { castFiles, loadCast } from '@/components/home/welcomeCast'
 
 vi.mock('@/components/home/welcomeCast', () => ({
   castFiles: { './cast/layers.json': 'layers.json' },
@@ -99,6 +99,20 @@ describe('Cloud studio', () => {
     a[0].start = 8
     expect((await cloud.actors())[0].start).toBe(-100)
     expect(loadCast).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the studio and mode tabs without advertising missing character art', () => {
+    const layers = castFiles['./cast/layers.json']
+    delete castFiles['./cast/layers.json']
+    try {
+      const w = render()
+      expect(cloud.enabled.value).toBe(true)
+      expect(w.find('.cloud-tabs').exists()).toBe(true)
+      expect(w.find('.cloud-controls').exists()).toBe(false)
+      expect(loadCast).not.toHaveBeenCalled()
+    } finally {
+      castFiles['./cast/layers.json'] = layers
+    }
   })
 
   it('leaves standalone controls alone and loads no artwork', () => {

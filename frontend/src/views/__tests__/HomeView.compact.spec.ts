@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
-import { castSide, characters, initialFront, partner, castFiles } from '@/components/home/welcomeCast'
+import { castSide, characters, initialFront, partner, castFiles, resolveCastFiles } from '@/components/home/welcomeCast'
 
 const { appStore, authStore } = vi.hoisted(() => ({
   appStore: {
@@ -110,10 +110,23 @@ describe('HomeView compact mode', () => {
     const wrapper = mountHome(settings)
 
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
+    expect(wrapper.find('.orbit-home').exists()).toBe(true)
+    expect(wrapper.find('.cast-heading').exists()).toBe(true)
     expect(wrapper.find('video').exists()).toBe(false)
     expect(wrapper.find('.proof-theme-option').exists()).toBe(false)
     expect(wrapper.get('.proof-home-figure h1').text()).toBe('Test site')
     expect(wrapper.get('#home-login-password').attributes('type')).toBe('password')
+  })
+
+  it('uses the complete persistent pack before bundled assets and ignores incomplete bundles', () => {
+    const incomplete = { './cast/claude.webp': '/stale.webp' }
+    expect(resolveCastFiles(incomplete, false)).toEqual({})
+    const external = resolveCastFiles(incomplete, true)
+    expect(Object.keys(external)).toHaveLength(16)
+    expect(external['./cast/layers.json']).toBe('/studio-cast/v1/layers.json')
+    expect(external['./cast/claude.webp']).toBe('/studio-cast/v1/claude.webp')
+    expect(external['./cast/credits.txt']).toBe('/studio-cast/v1/credits.txt')
+    expect(resolveCastFiles(external, false)).toEqual(external)
   })
 
   it('starts with Claude and GPT in front and swaps within each side', () => {

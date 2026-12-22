@@ -132,7 +132,7 @@ import { useAuthStore } from '@/stores/auth'
 import '@/components/canvas/studio-shell.css'
 import '@/components/canvas/studio-night.css'
 import '@/components/canvas/studio-cloud.css'
-import { castFiles } from '@/components/home/welcomeCast'
+import { studioSky } from '@/components/home/studioSky'
 import StudioCloudControls from '@/components/canvas/StudioCloudControls.vue'
 import { provideCloud } from '@/components/canvas/studioCloud'
 
@@ -155,10 +155,7 @@ const { fillPrompt } = useStudioPromptHandoff()
 const standalone = computed(() => route.query.standalone === '1')
 const { canUseBatchImage, batchImageAccessLoaded, refreshBatchImageAccess } = useBatchImageAccess()
 const studioIsDark = computed(() => studioTheme.value === 'dark')
-const cloudBackground = computed(() => {
-  const image = castFiles[studioIsDark.value ? './cast/sky0.webp' : './cast/sky1.webp']
-  return image ? { '--cloud-sky': 'url("' + image + '")' } : {}
-})
+const cloudBackground = computed(() => ({ '--cloud-sky': studioSky(studioIsDark.value) }))
 const presetModelId = computed(() => (typeof route.query.model === 'string' ? route.query.model.trim() : ''))
 const activeCoreMode = computed<StudioMode | null>(() =>
   activeTab.value === 'conversation' || activeTab.value === 'chat' || activeTab.value === 'video' ? activeTab.value : null

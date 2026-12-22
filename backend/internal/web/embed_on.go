@@ -63,6 +63,8 @@ func NewFrontendServer(settingsProvider PublicSettingsProvider) (*FrontendServer
 		return nil, err
 	}
 
+	overrideDir := filepath.Join("data", "public")
+	baseHTML = withStudioCast(baseHTML, overrideDir)
 	cache := NewHTMLCache()
 	cache.SetBaseHTML(baseHTML)
 
@@ -72,7 +74,7 @@ func NewFrontendServer(settingsProvider PublicSettingsProvider) (*FrontendServer
 		baseHTML:    baseHTML,
 		cache:       cache,
 		settings:    settingsProvider,
-		overrideDir: filepath.Join("data", "public"),
+		overrideDir: overrideDir,
 	}, nil
 }
 
