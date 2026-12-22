@@ -60,7 +60,19 @@ func TestKlingImage8KRequiresConfiguredPricingAndPreservesInput(t *testing.T) {
 	request := &OpenAIForwardResult{ImageCount: 3, BillingModel: "kling-image-v4_0-8k", ImageInputSize: "8K"}
 	ApplyOpenAIImageBillingResolution(request)
 	require.Equal(t, "8K", request.ImageInputSize)
-	require.Equal(t, "4K", request.ImageSize)
+	require.Equal(t, "8K", request.ImageSize)
+	s.billingService = &BillingService{}
+	cost := s.calculateOpenAIImageCost(context.Background(), request.BillingModel, key, request, 1)
+	require.InDelta(t, 0.9, cost.ActualCost, 1e-9, "legacy 4K+ group price")
+	price8K := 0.5
+	key.Group.ImagePrice8K = &price8K
+	cost = s.calculateOpenAIImageCost(context.Background(), request.BillingModel, key, request, 1)
+	require.InDelta(t, 1.5, cost.ActualCost, 1e-9, "explicit 8K group price")
+	key.Group.ImagePrice4K = nil
+	require.True(t, s.Kling8KPriceConfigured(context.Background(), key))
+	key.Group.ImagePrice8K = nil
+	resolved := &ResolvedPricing{RequestTiers: []PricingInterval{{TierLabel: "8K", PerRequestPrice: &price8K}}}
+	require.Equal(t, "8K", klingImage8KPriceTier(key, resolved))
 }
 
 func TestKlingCallerResourceTransport(t *testing.T) {

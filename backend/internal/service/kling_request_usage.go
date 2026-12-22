@@ -144,16 +144,33 @@ func PrepareKlingUsage(ctx context.Context, endpoint KlingEndpoint, model string
 	return usage, nil
 }
 
-// 8K uses the highest existing image billing bucket, with an optional separate
-// per-image model price. Require an administrator-supplied price before billing.
+const klingImage8KModel = "kling-image-v4_0-8k"
+
+// Keep the pre-8K pricing fallback for existing Kling groups, without changing
+// the actual size on the receipt or the pricing of other providers.
+func klingImage8KPriceTier(key *APIKey, resolved *ResolvedPricing) string {
+	if apiKeyHasConfiguredImagePrice(key, ImageBillingSize8K) {
+		return ImageBillingSize8K
+	}
+	if resolved != nil {
+		for _, tier := range resolved.RequestTiers {
+			if tier.TierLabel == ImageBillingSize8K && tier.PerRequestPrice != nil {
+				return ImageBillingSize8K
+			}
+		}
+	}
+	return ImageBillingSize4K
+}
+
+// Require an administrator-supplied price before accepting a paid 8K request.
 func (s *OpenAIGatewayService) Kling8KPriceConfigured(ctx context.Context, key *APIKey) bool {
 	if key == nil || key.Group == nil {
 		return false
 	}
-	if key.Group.ImagePrice4K != nil {
+	if key.Group.ImagePrice8K != nil || key.Group.ImagePrice4K != nil {
 		return true
 	}
-	resolved := s.resolveOpenAIChannelPricing(ctx, "kling-image-v4_0-8k", key)
+	resolved := s.resolveOpenAIChannelPricing(ctx, klingImage8KModel, key)
 	if resolved == nil || (resolved.Mode != BillingModeImage && resolved.Mode != BillingModePerRequest) {
 		return false
 	}
@@ -161,7 +178,7 @@ func (s *OpenAIGatewayService) Kling8KPriceConfigured(ctx context.Context, key *
 		return true
 	}
 	for _, tier := range resolved.RequestTiers {
-		if tier.TierLabel == ImageBillingSize4K && tier.PerRequestPrice != nil {
+		if (tier.TierLabel == ImageBillingSize8K || tier.TierLabel == ImageBillingSize4K) && tier.PerRequestPrice != nil {
 			return true
 		}
 	}
@@ -195,7 +212,7 @@ func (s *OpenAIGatewayService) SingleKlingElementRelay(ctx context.Context, grou
 
 func klingImage4BillingModel(size string) string {
 	if size == "8K" {
-		return "kling-image-v4_0-8k"
+		return klingImage8KModel
 	}
 	return "kling-image-v4_0"
 }

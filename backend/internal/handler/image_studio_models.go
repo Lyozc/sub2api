@@ -20,7 +20,7 @@ func resolveImageStudioUnitPrices(
 	g *service.Group,
 	resolveUserMult func(context.Context, int64, int64, float64) float64,
 ) map[string]float64 {
-	if g == nil || (g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil) {
+	if g == nil || (g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil && g.ImagePrice8K == nil) {
 		return nil
 	}
 	var mult float64
@@ -50,6 +50,9 @@ func resolveImageStudioUnitPrices(
 	}
 	if g.ImagePrice4K != nil && *g.ImagePrice4K >= 0 {
 		unitPrices["4k"] = *g.ImagePrice4K * mult
+	}
+	if g.ImagePrice8K != nil && *g.ImagePrice8K >= 0 {
+		unitPrices["8k"] = *g.ImagePrice8K * mult
 	}
 	if len(unitPrices) == 0 {
 		return nil

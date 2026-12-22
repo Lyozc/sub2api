@@ -143,7 +143,7 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 			return
 		}
 		if usage.ImageInputSize == "8K" && !h.gatewayService.Kling8KPriceConfigured(ctx, apiKey) {
-			h.errorResponse(c, http.StatusBadRequest, "kling_8k_price_required", "Configure an 8K image model price or the group's 4K+ image price before using 8K")
+			h.errorResponse(c, http.StatusBadRequest, "kling_8k_price_required", "Configure an 8K image price or a legacy 4K+ price before using Kling 8K")
 			return
 		}
 		subscription, _ := middleware.GetSubscriptionFromContext(c)

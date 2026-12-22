@@ -23,6 +23,7 @@ func TestResolveImageStudioUnitPrices_IndependentImageMultiplier(t *testing.T) {
 			ImagePrice1K:         f64ptr(0.10),
 			ImagePrice2K:         f64ptr(0.20),
 			ImagePrice4K:         f64ptr(0.40),
+			ImagePrice8K:         f64ptr(0.80),
 		}
 		prices := resolveImageStudioUnitPrices(ctx, 7, g, func(context.Context, int64, int64, float64) float64 {
 			userMultCalled = true
@@ -33,6 +34,7 @@ func TestResolveImageStudioUnitPrices_IndependentImageMultiplier(t *testing.T) {
 		require.InDelta(t, 0.60, prices["2k"], 1e-9)
 		require.InDelta(t, 0.60, prices["auto"], 1e-9)
 		require.InDelta(t, 1.20, prices["4k"], 1e-9)
+		require.InDelta(t, 2.40, prices["8k"], 1e-9)
 	})
 
 	t.Run("allows zero independent image multiplier without defaulting to 1", func(t *testing.T) {
