@@ -58,7 +58,7 @@ func (s *GatewayService) museModels(ctx context.Context, a *Account) []string {
 		}
 		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("Muse catalog HTTP %d", resp.StatusCode)
+			return nil, fmt.Errorf("unexpected Muse catalog HTTP status %d", resp.StatusCode)
 		}
 		limit := resolveModelsListReadLimit(s.cfg)
 		data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -262,7 +262,7 @@ func (s *OpenAIGatewayService) ForwardMuseMedia(ctx context.Context, c *gin.Cont
 		if resp.StatusCode == http.StatusTooManyRequests || (method == http.MethodGet && resp.StatusCode == 404) {
 			c.JSON(resp.StatusCode, gin.H{"error": gin.H{"message": "Muse request unavailable"}})
 		}
-		return nil, fmt.Errorf("Muse upstream HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("unexpected Muse upstream HTTP status %d", resp.StatusCode)
 	}
 	result.RequestID = resp.Header.Get("X-Request-ID")
 	result.Duration = time.Since(started)
@@ -309,7 +309,7 @@ func (s *OpenAIGatewayService) ForwardMuseMedia(ctx context.Context, c *gin.Cont
 	default:
 		image := gjson.GetBytes(body, "data.0.b64_json").String()
 		if image == "" {
-			return nil, fmt.Errorf("Muse returned no image")
+			return nil, fmt.Errorf("no image returned by Muse")
 		}
 		result.ImageEndpoint = true
 		result.ImageCount = 1

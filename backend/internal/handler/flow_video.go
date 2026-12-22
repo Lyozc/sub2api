@@ -69,7 +69,7 @@ func (h *OpenAIGatewayHandler) FlowLookup(c *gin.Context, content bool) {
 		h.errorResponse(c, 502, "upstream_error", "Video expired or unavailable")
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
 	for _, name := range []string{"Content-Range", "Accept-Ranges"} {

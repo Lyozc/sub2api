@@ -376,7 +376,7 @@ func (s *OpenAIGatewayService) GenerateFlow(ctx context.Context, a *Account, p F
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
-		return "", "", fmt.Errorf("Flow HTTP %d", resp.StatusCode)
+		return "", "", fmt.Errorf("unexpected Flow HTTP status %d", resp.StatusCode)
 	}
 	src, id, err := readFlowStream(resp.Body)
 	if err != nil {
@@ -408,7 +408,7 @@ func FlowDownload(ctx context.Context, src, byteRange string) (*http.Response, e
 	}
 	resp, err := grokMediaPublicVideoClient.Do(req)
 	if err != nil {
-		return nil, errors.New("Flow video download failed")
+		return nil, errors.New("failed to download Flow video")
 	}
 	if err = validateGrokMediaPublicVideoResponse(resp); err != nil || resp.ContentLength == 0 {
 		_ = resp.Body.Close()
