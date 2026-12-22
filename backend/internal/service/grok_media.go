@@ -404,7 +404,7 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 	ctx = s.withOpenAIGroupPrivacyRequirement(WithOpenAIProfitControlSuppressed(ctx), groupID)
 	scheduler := &defaultOpenAIAccountScheduler{service: s}
 	var requiredCap OpenAIEndpointCapability
-	if platform == PlatformGrok || platform == PlatformKling {
+	if platform == PlatformGrok || platform == PlatformKling || platform == PlatformMuse {
 		requiredCap = OpenAIEndpointCapabilityGrokMediaGeneration
 	}
 	selection, _, err := scheduler.selectBySessionHash(ctx, OpenAIAccountScheduleRequest{

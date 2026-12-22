@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -64,7 +65,8 @@ type userAvailableGroup struct {
 	IsExclusive        bool    `json:"is_exclusive"`
 
 	// 不对外输出；List 按请求语言把 Name 换成译文后丢弃。
-	i18n service.GroupI18n
+	i18n           service.GroupI18n
+	modelAllowlist service.GroupModelAllowlist
 }
 
 // userSupportedModelPricing 用户可见的定价字段白名单。
@@ -246,10 +248,17 @@ func buildPlatformSections(
 	sections := make([]userChannelPlatformSection, 0, len(platforms))
 	for _, platform := range platforms {
 		platformSet := map[string]struct{}{platform: {}}
+		// A platform section represents the union of the user's visible groups.
+		models := toUserSupportedModels(ch.SupportedModels, platformSet)
+		models = slices.DeleteFunc(models, func(m userSupportedModel) bool {
+			return !slices.ContainsFunc(groupsByPlatform[platform], func(g userAvailableGroup) bool {
+				return g.modelAllowlist.Allows(m.Name)
+			})
+		})
 		sections = append(sections, userChannelPlatformSection{
 			Platform:        platform,
 			Groups:          groupsByPlatform[platform],
-			SupportedModels: toUserSupportedModels(ch.SupportedModels, platformSet),
+			SupportedModels: models,
 		})
 	}
 	return sections
@@ -269,6 +278,7 @@ func filterUserVisibleGroups(
 			ID:                 g.ID,
 			Name:               g.Name,
 			i18n:               g.I18n,
+			modelAllowlist:     g.ModelAllowlist,
 			Platform:           g.Platform,
 			SubscriptionType:   g.SubscriptionType,
 			RateMultiplier:     g.RateMultiplier,

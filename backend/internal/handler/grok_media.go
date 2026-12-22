@@ -67,6 +67,19 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		h.errorResponse(c, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 		return
 	}
+	if !endpoint.IsSeedance() && apiKey.Group != nil {
+		target := apiKey.Group.Platform
+		if target == service.PlatformComposite {
+			target, _ = service.ResolvedTargetPlatformFromContext(c.Request.Context())
+			if endpoint.IsVideoLookupRequest() && strings.HasPrefix(requestID, service.MuseTaskPrefix) {
+				target = service.PlatformMuse
+			}
+		}
+		if target == service.PlatformMuse {
+			platform = service.PlatformMuse
+			noAccountCode, noAccountMessage = "muse_no_eligible_account", "No eligible Muse accounts"
+		}
+	}
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
 	if !ok {
 		h.errorResponse(c, http.StatusInternalServerError, "api_error", "User context not found")
@@ -342,7 +355,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		)
 
 		account := selection.Account
-		if endpoint.IsGenerationRequest() && !endpoint.IsSeedance() {
+		if endpoint.IsGenerationRequest() && platform == service.PlatformGrok {
 			eligible, eligibilityReason, eligibilityErr := h.ensureGrokMediaAccountEligibility(requestCtx, account)
 			if !eligible {
 				releaseAccount()
@@ -398,6 +411,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			defer releaseAccount()
 			if endpoint.IsSeedance() {
 				return h.gatewayService.ForwardSeedance(requestCtx, c, account, endpoint, requestID, body)
+			}
+			if platform == service.PlatformMuse {
+				return h.gatewayService.ForwardMuseMedia(requestCtx, c, account, endpoint, requestID, requestInfo, body)
 			}
 			return h.gatewayService.ForwardGrokMedia(requestCtx, c, account, endpoint, requestID, body, contentType)
 		}()
@@ -497,6 +513,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			if err := h.gatewayService.BindGrokMediaVideoRequestAccount(
 				requestCtx, apiKey.GroupID, result.ResponseID, subject.UserID, apiKey.ID, account.ID,
 			); err != nil {
+				if platform == service.PlatformMuse {
+					h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Could not persist Muse task ownership")
+					return
+				}
 				reqLog.Warn("grok_media.bind_video_request_account_failed",
 					zap.Int64("account_id", account.ID),
 					zap.String("request_id", result.ResponseID),
@@ -523,6 +543,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 					zap.Error(err),
 				)
 				if err2 := h.gatewayService.StoreGrokVideoPendingBilling(requestCtx, result.ResponseID, subject.UserID, apiKey.ID, pending); err2 != nil {
+					if platform == service.PlatformMuse {
+						h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Could not persist Muse task pricing")
+						return
+					}
 					// Response body may already be committed; completion path will fail-closed
 					// when pending is still missing and status cannot price duration.
 					reqLog.Error("grok_media.store_video_pending_billing_failed",
@@ -531,6 +555,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 						zap.Error(err2),
 					)
 				}
+			}
+			if platform == service.PlatformMuse {
+				c.JSON(http.StatusOK, gin.H{"id": result.ResponseID, "request_id": result.ResponseID, "status": "queued"})
 			}
 		}
 		// Status poll OR content download can observe official done+video.url.

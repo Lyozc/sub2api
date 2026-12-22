@@ -302,6 +302,27 @@ func TestGatewayRoutesCompositeChatCompletionsWithGrokModelUsesOpenAIGateway(t *
 	}
 }
 
+func TestGatewayRoutesUnifiedVideoPermissions(t *testing.T) {
+	router := newGatewayRoutesTestRouter(service.PlatformKling)
+	for _, tc := range []struct {
+		method, path, body string
+		code               int
+	}{
+		{http.MethodGet, "/v1/video-models", "", 403},
+		{http.MethodPost, "/v1/videos", `{"model":"kling-v3","prompt":"waves","duration":500}`, 400},
+		{http.MethodPost, "/v1/videos", `{"model":"seedance_2.0","prompt":"waves","duration":5,"resolution":"720p"}`, 401},
+		{http.MethodPost, "/v1/videos/dreamina:abc/approve", `{"approved_credit_ceiling":1}`, 401},
+		{http.MethodGet, "/v1/videos/dreamina:abc", "", 401},
+		{http.MethodGet, "/v1/videos/dreamina:abc/content", "", 401},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		require.Equal(t, tc.code, w.Code, "%s %s", tc.path, w.Body.String())
+	}
+}
+
 func TestGatewayRoutesNonGrokVideosAreRejectedAtPlatformGate(t *testing.T) {
 	router := newGatewayRoutesTestRouter(service.PlatformOpenAI)
 

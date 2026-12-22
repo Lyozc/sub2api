@@ -298,6 +298,10 @@ func defaultModelsListCandidateIDs(platform string) []string {
 		return xai.DefaultModelIDs()
 	case PlatformKling:
 		return DefaultKlingModelIDs()
+	case PlatformFlow:
+		return FlowModels()
+	case PlatformMuse:
+		return DefaultMuseModelIDs()
 	case PlatformOpenCodeGo:
 		return DefaultOpenCodeGoModelIDs()
 	case PlatformTypeSafe:
@@ -321,7 +325,7 @@ func defaultModelsListCandidateIDs(platform string) []string {
 // gates OpenAI image generation there.
 func DefaultAllowImageGenerationForPlatform(platform string) bool {
 	switch platform {
-	case PlatformGrok, PlatformKling, PlatformGemini, PlatformAntigravity:
+	case PlatformGrok, PlatformKling, PlatformMuse, PlatformFlow, PlatformGemini, PlatformAntigravity:
 		return true
 	default:
 		return false

@@ -1,5 +1,6 @@
 <template>
-  <div class="pollo-hero-header">
+  <StudioCloudHero v-if="cloud?.enabled.value" />
+  <div v-else class="pollo-hero-header">
     <span v-if="mascot" class="pollo-hero-mascot" aria-hidden="true">
       <img :src="logo || '/logo.svg'" alt="" width="56" height="56" />
     </span>
@@ -13,6 +14,8 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import StudioCloudHero from './StudioCloudHero.vue'
+import { useCloud } from './studioCloud'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
@@ -27,6 +30,7 @@ defineProps<{
   icon?: 'sparkles' | 'play' | 'chat'
 }>()
 
+const cloud = useCloud()
 const { t } = useI18n()
 const appStore = useAppStore()
 const logo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))

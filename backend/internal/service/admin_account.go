@@ -491,6 +491,11 @@ func normalizeOpenAIIgnoreDefaultServiceTierDowngradeExtra(platform, accountType
 // Grok media eligibility helpers live in account_grok_media_eligibility.go.
 
 func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]any) (*Account, error) {
+	if input.Platform == PlatformMuse || input.Platform == PlatformFlow {
+		if err := validateMediaRelayAccount(&Account{Platform: input.Platform, Type: input.Type, Credentials: input.Credentials}); err != nil {
+			return nil, err
+		}
+	}
 	if input.Platform == PlatformTypeSafe && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
 	}
@@ -785,6 +790,11 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	// 放在 credentials 分支之外：只改账号类型（不带 credentials）的更新同样要拦，
 	// 否则 api_key 账号改成 OAuth 后会把带变量的覆写值留在 OAuth 账号上。
+	if account.Platform == PlatformMuse || account.Platform == PlatformFlow {
+		if err := validateMediaRelayAccount(account); err != nil {
+			return nil, err
+		}
+	}
 	if err := ValidateHeaderOverrideVariableUsage(account.Type, account.Credentials); err != nil {
 		return nil, err
 	}

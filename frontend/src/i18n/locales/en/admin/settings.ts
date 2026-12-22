@@ -758,7 +758,7 @@ export default {
         siteNameHint: 'Displayed in emails and page titles',
         siteSubtitle: 'Site Subtitle',
         siteSubtitlePlaceholder: 'Subscription to API Conversion Platform',
-        siteSubtitleHint: 'Displayed on login and register pages',
+        siteSubtitleHint: 'Shown on the default home, sign-in and registration pages. Line breaks are preserved. Leave blank for the default text.',
         apiBaseUrl: 'API Base URL',
         apiBaseUrlPlaceholder: 'https://api.example.com',
         apiBaseUrlHint:

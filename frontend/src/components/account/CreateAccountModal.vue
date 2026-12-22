@@ -4545,6 +4545,8 @@ const withUpstreamRequestIdHeader = <T extends Record<string, unknown> | undefin
 }
 
 const baseUrlHint = computed(() => {
+  if (form.platform === 'muse') return t('admin.accounts.museBaseUrl')
+  if (form.platform === 'flow') return t('admin.accounts.flowBaseUrl')
   if (form.platform === 'kling') return t('admin.accounts.kling.baseUrlHint')
   if (form.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
   if (form.platform === 'gemini') return t('admin.accounts.gemini.baseUrlHint')
@@ -6554,6 +6556,11 @@ const handleSubmit = async () => {
 
   if (form.platform === 'kling' && !isValidKlingApiKey(apiKeyValue.value)) {
     appStore.showError(t('admin.accounts.kling.invalidApiKey'))
+    return
+  }
+
+  if (['muse','flow'].includes(form.platform) && !apiKeyBaseUrl.value.trim()) {
+    appStore.showError(t(form.platform === 'flow' ? 'admin.accounts.flowBaseUrl' : 'admin.accounts.museBaseUrl'))
     return
   }
 

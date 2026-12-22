@@ -792,6 +792,8 @@ export default {
       addMethod: '添加方式',
       setupTokenLongLived: 'Setup Token（长期有效）',
       baseUrl: 'Base URL',
+      museBaseUrl: '请填写自建 Muse2API 服务地址，不含 /admin。公网连接请使用 HTTPS。',
+      flowBaseUrl: '请填写 Flow2API 服务地址，例如 https://flow.example.com/v1。',
       baseUrlHint: '留空使用官方 Anthropic API',
       apiKeyRequired: 'API Key *',
       apiKeyPlaceholder: 'sk-ant-api03-...',

@@ -6148,6 +6148,10 @@ const handleSubmit = async () => {
     if (props.account.type === 'apikey') {
       const currentCredentials = (props.account.credentials as Record<string, unknown>) || {}
       const newBaseUrl = editBaseUrl.value.trim() || defaultBaseUrl.value
+      if (['muse','flow'].includes(props.account.platform) && !newBaseUrl) {
+        appStore.showError(t(props.account.platform === 'flow' ? 'admin.accounts.flowBaseUrl' : 'admin.accounts.museBaseUrl'))
+        return
+      }
       const shouldApplyModelMapping = !isOpenAIModelRestrictionDisabled.value
 
       // Always update credentials for apikey type to handle model mapping changes

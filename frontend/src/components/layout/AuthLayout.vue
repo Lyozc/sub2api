@@ -35,7 +35,7 @@
             </router-link>
             <div class="min-w-0">
               <h1>{{ siteName }}</h1>
-              <p v-if="siteSubtitle">{{ siteSubtitle }}</p>
+              <p v-if="siteSubtitle" class="whitespace-pre-line [overflow-wrap:anywhere]">{{ siteSubtitle }}</p>
             </div>
           </div>
         </div>

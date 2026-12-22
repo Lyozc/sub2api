@@ -173,6 +173,13 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/docs',
+    alias: '/docs/video',
+    name: 'ApiDocs',
+    component: () => import('@/views/public/ApiDocsView.vue'),
+    meta: { requiresAuth: false, title: 'API docs', titleKey: 'videoDocs.title' }
+  },
+  {
     path: '/key-usage',
     name: 'KeyUsage',
     component: () => import('@/views/KeyUsageView.vue'),

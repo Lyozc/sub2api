@@ -334,6 +334,8 @@ describe('GroupsView duplicate action', () => {
     await wrapper.findAll('button').find(button=>button.text()==='common.edit')!.trigger('click')
     await flushPromises()
     expect(wrapper.get<HTMLInputElement>('[data-testid="edit-kling-video-price-kling-v4-720p"]').element.value).toBe('0.1')
+    expect(wrapper.find('[data-video-price-model="kling-v4-flash"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="edit-kling-video-model-prices"] input[type="checkbox"]').setValue(true)
     expect(wrapper.get('[data-testid="edit-kling-video-price-kling-v4-flash-1080p"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="edit-kling-video-price-kling-v4-720p"]').setValue('0.123456')
     await wrapper.get('[data-testid="edit-kling-video-price-kling-v4-flash-720p"]').setValue('0')
@@ -341,6 +343,32 @@ describe('GroupsView duplicate action', () => {
     expect(wrapper.get('[data-testid="edit-kling-video-model-prices"]').text()).toContain('$0.185184')
     await wrapper.get('#edit-group-form').trigger('submit'); await flushPromises()
     expect(updateGroup).toHaveBeenCalledWith(42,expect.objectContaining({video_rate_independent:true,video_rate_multiplier:1.5,video_model_prices:{'kling-v4':{'720p':0.123456},'kling-v4-flash':{'720p':0},'kling-v3-omni':{'4k':0.5},'custom-kling':{'4k':0.7}}}))
+    wrapper.unmount()
+  })
+
+  it('removes a Kling model from the client allowlist without clearing its price', async () => {
+    const group = {
+      ...sourceGroup, platform: 'kling',
+      model_allowlist: { enabled: true, models: ['kling-v3', 'seedance_2.0', 'kolors'] },
+      video_model_prices: { 'kling-v3': { '720p': 5 }, 'kling-v4': { '1080p': 0 } }
+    }
+    getModelAllowlistCandidates.mockResolvedValue(['kling-v3', 'kling-v4', 'kolors'])
+    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
+    updateGroup.mockResolvedValue(group)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-video-price-model="kling-v4"]').exists()).toBe(false)
+    expect(wrapper.find('[data-video-price-model="seedance_2.0"]').exists()).toBe(true)
+    await wrapper.get('[data-video-price-model="kling-v3"] button').trigger('click')
+    expect(wrapper.find('[data-video-price-model="kling-v3"]').exists()).toBe(false)
+    await wrapper.get('#edit-group-form').trigger('submit')
+    await flushPromises()
+    expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
+      model_allowlist: { enabled: true, models: ['seedance_2.0', 'kolors'] },
+      video_model_prices: group.video_model_prices
+    }))
     wrapper.unmount()
   })
 

@@ -83,7 +83,8 @@ func (p *ProviderProfile) DefaultBaseURL(mode, protocol string) string {
 
 // SupportsProtocol 报告指定接入模式是否提供该协议的原生端点。
 func (p *ProviderProfile) SupportsProtocol(mode, protocol string) bool {
-	return p.DefaultBaseURL(mode, protocol) != ""
+	_, supported := p.Endpoints(mode).BaseURLs[protocol]
+	return supported
 }
 
 // providerProfiles 是多协议 API Key 供应商的单一数据来源。新增同类供应商时在此
@@ -91,6 +92,19 @@ func (p *ProviderProfile) SupportsProtocol(mode, protocol string) bool {
 // 上游协议分流方式、Responses 路径约定与 IsMultiProtocolAPIKeyProvider 归属。
 // 默认端点需与前端 credentialsBuilder.ts 的预设保持一致。
 var providerProfiles = map[string]*ProviderProfile{
+	PlatformFlow: {
+		Platform: PlatformFlow, DefaultMode: AccountModePayG, DefaultTestModel: "veo-3.1-fast",
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {BaseURLs: map[string]string{APIProtocolChatCompletions: ""}},
+		},
+	},
+	PlatformMuse: {
+		Platform: PlatformMuse, DefaultMode: AccountModePayG, DefaultTestModel: "muse-spark",
+		// Self-hosted only. Never send a Muse key to a public fallback endpoint.
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {BaseURLs: map[string]string{APIProtocolChatCompletions: ""}},
+		},
+	},
 	PlatformKimi: {
 		Platform:    PlatformKimi,
 		DefaultMode: AccountModePayG,

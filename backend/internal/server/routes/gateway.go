@@ -97,7 +97,7 @@ func RegisterGatewayRoutes(
 		switch getGroupPlatform(c) {
 		case service.PlatformOpenAI:
 			h.OpenAIGateway.Images(c)
-		case service.PlatformGrok:
+		case service.PlatformGrok, service.PlatformMuse:
 			h.OpenAIGateway.GrokImages(c)
 		default:
 			service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
@@ -110,10 +110,18 @@ func RegisterGatewayRoutes(
 		}
 	}
 	videoGenerationHandler := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformFlow {
+			h.OpenAIGateway.FlowCreate(c)
+			return
+		}
+		if getGroupPlatform(c) == service.PlatformKling {
+			h.OpenAIGateway.UnifiedKlingVideo(c)
+			return
+		}
 		// Video status/content lookups below already allow Composite groups; keep
 		// task creation aligned so composite keys that route to Grok accounts can
 		// submit video generation jobs.
-		if platform := getGroupPlatform(c); platform == service.PlatformGrok || platform == service.PlatformComposite {
+		if platform := getGroupPlatform(c); platform == service.PlatformGrok || platform == service.PlatformMuse || platform == service.PlatformComposite {
 			h.OpenAIGateway.GrokVideoGeneration(c)
 			return
 		}
@@ -126,10 +134,18 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoStatusHandler := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformFlow {
+			h.OpenAIGateway.FlowLookup(c, false)
+			return
+		}
+		if getGroupPlatform(c) == service.PlatformKling {
+			h.OpenAIGateway.UnifiedKlingQuery(c, false)
+			return
+		}
 		// Video status requests do not carry a model, so composite groups cannot
 		// be resolved by compositeTargetPlatformMiddleware. Route them through
 		// the Grok handler and let scheduler/account selection enforce capacity.
-		if getGroupPlatform(c) == service.PlatformGrok || getGroupPlatform(c) == service.PlatformComposite {
+		if getGroupPlatform(c) == service.PlatformGrok || getGroupPlatform(c) == service.PlatformMuse || getGroupPlatform(c) == service.PlatformComposite {
 			h.OpenAIGateway.GrokVideoStatus(c)
 			return
 		}
@@ -142,10 +158,18 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoContentHandler := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformFlow {
+			h.OpenAIGateway.FlowLookup(c, true)
+			return
+		}
+		if getGroupPlatform(c) == service.PlatformKling {
+			h.OpenAIGateway.UnifiedKlingQuery(c, true)
+			return
+		}
 		// Video content requests do not carry a model, so composite groups cannot
 		// be resolved by compositeTargetPlatformMiddleware. Route them through
 		// the Grok handler just like video status lookups.
-		if getGroupPlatform(c) == service.PlatformGrok || getGroupPlatform(c) == service.PlatformComposite {
+		if getGroupPlatform(c) == service.PlatformGrok || getGroupPlatform(c) == service.PlatformMuse || getGroupPlatform(c) == service.PlatformComposite {
 			h.OpenAIGateway.GrokVideoContent(c)
 			return
 		}
@@ -286,7 +310,9 @@ func RegisterGatewayRoutes(
 		gateway.DELETE("/images/batches/:id/outputs", h.BatchImage.DeleteOutputs)
 		// OpenAI-compatible clients may create through /videos; xAI receives the
 		// canonical /videos/generations route inside the Grok media forwarder.
+		gateway.GET("/video-models", func(c *gin.Context) { h.Gateway.VideoAPIModels(c, h.OpenAIGateway) })
 		gateway.POST("/videos", videoGenerationHandler)
+		gateway.POST("/videos/:request_id/approve", middleware.RequestBodyLimit(4096), h.OpenAIGateway.UnifiedVideoApprove)
 		gateway.POST("/videos/generations", videoGenerationHandler)
 		gateway.POST("/videos/edits", videoEditHandler)
 		gateway.POST("/videos/extensions", videoExtensionHandler)
@@ -680,6 +706,10 @@ func isOpenAIResponsesCompatibleGatewayPlatform(c *gin.Context) bool {
 // 选中账号的协议能力分发转发，不信任「一定有 anthropic 能力」；单目标沿用
 // 既有族判断落通用网关。
 func dispatchOpenAICompatibleGateway(c *gin.Context, openAIHandler, genericHandler gin.HandlerFunc) {
+	if getGroupPlatform(c) == service.PlatformFlow {
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": gin.H{"message": "Flow video keys require /v1/videos"}})
+		return
+	}
 	if candidates, ok := compositePoolCandidatePlatforms(c); ok {
 		if isCompositeOpenAIFamilyPool(candidates) {
 			openAIHandler(c)

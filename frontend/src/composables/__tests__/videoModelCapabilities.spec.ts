@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { compatibleVideoResolution, nearestVideoDuration, videoCapabilities, videoDurationAllowed, videoModelResolutions } from '../videoModelCapabilities'
 
 const durationCases = [
+  ['muse-video', 4, 30],
+  ['muse-video-2.0', 4, 30],
   ['grok-imagine-video', 1, 15],
   ['grok-imagine-video-1.5', 1, 15],
   ['grok-imagine-video-1.5-preview', 1, 15],

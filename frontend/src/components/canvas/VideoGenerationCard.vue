@@ -107,6 +107,9 @@
       <p v-if="task.references" class="reference-task-note">{{ t(task.references.mode === 'frames' ? (task.provider === 'dreamina' ? 'videoStudio.dreaminaFrames' : 'videoStudio.referenceFrames') : 'videoStudio.referenceOmni') }} · {{ t('videoStudio.referenceTaskSummary', { images: task.references.images.length, media: task.references.media.length }) }}</p>
       <p v-if="task.billingNote" class="reference-task-note">{{ task.billingNote }}</p>
       <div class="card-actions">
+        <button v-if="extension" type="button" class="action" @click="openExtension">
+          <Icon name="film" size="xs" />{{ t('videoStudio.flowExtend') }}
+        </button>
         <button
           v-if="task.status === 'done' && task.videoUrl"
           type="button"
@@ -211,6 +214,22 @@
         </div>
       </div>
     </div>
+    <BaseDialog v-if="extension" :show="showExtension" :title="t('videoStudio.flowExtend')" @close="showExtension = false">
+      <form class="space-y-4" @submit.prevent="submitExtension">
+        <p class="text-sm">{{ task.model }} · {{ task.resolution }} · {{ aspectLabel }}</p>
+        <label class="block text-sm">{{ t('videoStudio.flowNext') }}
+          <textarea v-model="extensionPrompt" required class="input mt-2" rows="4" :maxlength="extension.caps.prompt_max" />
+        </label>
+        <label class="block text-sm">{{ t('videoStudio.flowSeconds') }}
+          <select v-model.number="extensionSeconds" class="input mt-2">
+            <option v-for="n in extension.caps.durations" :key="n" :value="n">{{ n }}s</option>
+          </select>
+        </label>
+        <button class="btn btn-primary" type="submit" :disabled="!extensionPrompt.trim()">
+          {{ t('videoStudio.flowExtend') }} · {{ formatVideoUsdAmount(extension.price * extensionSeconds) }}
+        </button>
+      </form>
+    </BaseDialog>
   </article>
 </template>
 
@@ -218,8 +237,9 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import { videoAspectRatio, videoCapabilities } from '@/composables/videoModelCapabilities'
-import { approveDreaminaVideo, retryTask, stopWaiting, archiveVideoTask, recordVideoMetadata, type VideoTask } from '@/composables/useVideoStudioEngine'
+import { approveDreaminaVideo, extendFlow, flowExtensionOptions, formatVideoUsdAmount, retryTask, stopWaiting, archiveVideoTask, recordVideoMetadata, type VideoTask } from '@/composables/useVideoStudioEngine'
 import { captureVideoElementFrame } from '@/composables/videoFrameCapture'
 
 const props = defineProps<{ task: VideoTask; now: number; starred?: boolean }>()
@@ -234,6 +254,18 @@ const emit = defineEmits<{
   delete: [task: VideoTask]
 }>()
 const { t } = useI18n()
+const extension = computed(() => props.task.provider === 'flow' ? flowExtensionOptions(props.task) : undefined)
+const showExtension = ref(false)
+const extensionPrompt = ref('')
+const extensionSeconds = ref(8)
+function openExtension() {
+  extensionPrompt.value = ''
+  extensionSeconds.value = extension.value?.caps.durations[0] ?? 8
+  showExtension.value = true
+}
+function submitExtension() {
+  if (showExtension.value && extendFlow(props.task, extensionPrompt.value, extensionSeconds.value)) showExtension.value = false
+}
 const videoEl = ref<HTMLVideoElement>()
 const capturingMode = ref<'last' | 'current' | null>(null)
 const hoverPreviewing = ref(false)

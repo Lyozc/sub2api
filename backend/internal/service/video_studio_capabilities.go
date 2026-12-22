@@ -57,6 +57,9 @@ var videoCapabilities = func() map[string]map[string]VideoCapabilities {
 
 func VideoCapabilityModelID(model string) string {
 	id := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(model), "_", "-"))
+	if id == "muse-video-2.0" {
+		return "muse-video"
+	}
 	if strings.HasPrefix(id, "kling-") {
 		id = strings.TrimPrefix(id, "kling-video-")
 		id = strings.TrimPrefix(id, "kling-")
@@ -85,6 +88,9 @@ func VideoCapabilityModelID(model string) string {
 }
 
 func VideoStudioCapabilities(model string) map[string]VideoCapabilities {
+	if IsFlowModel(model) {
+		return FlowCapabilities(model)
+	}
 	return videoCapabilities[VideoCapabilityModelID(model)]
 }
 

@@ -30,7 +30,13 @@ func (r *klingStudioUsageRepo) Create(_ context.Context, log *service.UsageLog) 
 
 func TestKlingStudioHandlerDispatchAndBilling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, model := range []string{"kling-v3", "kling-4.0"} {
+	for _, tc := range []struct {
+		model   string
+		unified bool
+	}{
+		{"kling-v3", false}, {"kling-4.0", false}, {"kling-v3", true}, {"kling-4.0", true},
+	} {
+		model := tc.model
 		t.Run(model, func(t *testing.T) {
 			calls, reject := 0, false
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,11 +97,18 @@ func TestKlingStudioHandlerDispatchAndBilling(t *testing.T) {
 				return c, w
 			}
 			c, w := newContext(`{"model":"` + model + `","prompt":"cat","duration":10}`)
-			h.KlingStudioGeneration(c)
+			wantStatus := "pending"
+			if tc.unified {
+				c.Request.URL.Path = "/v1/videos"
+				h.UnifiedKlingVideo(c)
+				wantStatus = "queued"
+			} else {
+				h.KlingStudioGeneration(c)
+			}
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			id := gjson.GetBytes(w.Body.Bytes(), "id").String()
 			require.NotEmpty(t, id)
-			require.Equal(t, "pending", gjson.GetBytes(w.Body.Bytes(), "status").String())
+			require.Equal(t, wantStatus, gjson.GetBytes(w.Body.Bytes(), "status").String())
 			require.Len(t, usage.logs, 1, "accepted submission must record usage")
 			require.Equal(t, 1, usage.logs[0].VideoCount)
 			require.Equal(t, 10, *usage.logs[0].VideoDurationSeconds)
@@ -103,7 +116,11 @@ func TestKlingStudioHandlerDispatchAndBilling(t *testing.T) {
 			for range 2 {
 				c, w = newContext("")
 				c.Params = gin.Params{{Key: "request_id", Value: id}}
-				h.KlingStudioStatus(c)
+				if tc.unified {
+					h.UnifiedKlingQuery(c, false)
+				} else {
+					h.KlingStudioStatus(c)
+				}
 				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 				require.Equal(t, "completed", gjson.GetBytes(w.Body.Bytes(), "status").String())
 			}

@@ -69,20 +69,22 @@ describe('chat draw engine races', () => {
     vi.unstubAllGlobals()
   })
 
-  it('calculates every ratio at 1k with pixel alignment; auto resolution omits size', async () => {
+  it('calculates every ratio at the selected resolution with pixel alignment', async () => {
     const e = await import('../useChatDrawEngine')
     const expected = [
-      ['1:1', '1024x1024'],
-      ['3:2', '1024x688'],
-      ['2:3', '688x1024'],
-      ['4:3', '1024x768'],
-      ['3:4', '768x1024'],
-      ['16:9', '1024x576'],
-      ['9:16', '576x1024'],
-      ['21:9', '1024x432']
+      ['1:1', '1024x1024', '2048x2048', '3840x3840'],
+      ['3:2', '1024x688', '2048x1360', '3840x2560'],
+      ['2:3', '688x1024', '1360x2048', '2560x3840'],
+      ['4:3', '1024x768', '2048x1536', '3840x2880'],
+      ['3:4', '768x1024', '1536x2048', '2880x3840'],
+      ['16:9', '1024x576', '2048x1152', '3840x2160'],
+      ['9:16', '576x1024', '1152x2048', '2160x3840'],
+      ['21:9', '1024x432', '2048x880', '3840x1648']
     ]
-    for (const [ratio, size] of expected) {
-      expect(e.sizeForRatio(ratio, '1k')).toBe(size)
+    for (const [ratio, ...sizes] of expected) {
+      e.CHAT_RESOLUTIONS.slice(1).forEach((resolution, index) => {
+        expect(e.sizeForRatio(ratio, resolution)).toBe(sizes[index])
+      })
     }
     expect(e.sizeForRatio('16:9', 'auto')).toBe('auto')
     expect(e.sizeForRatio('auto', '1k')).toBe('auto')
@@ -103,12 +105,72 @@ describe('chat draw engine races', () => {
     localStorage.setItem('chat_draw_settings:user-3', JSON.stringify({ resolution: '4k' }))
     switchAccount(3)
     await e.initChatDraw()
-    // 旧存的 2k/4k 已不再支持,回落 auto
+    expect(e.resolution.value).toBe('4k')
+    localStorage.setItem('chat_draw_settings:user-4', JSON.stringify({ resolution: '8k' }))
+    switchAccount(4)
+    await e.initChatDraw()
     expect(e.resolution.value).toBe('auto')
     switchAccount(1)
     await e.initChatDraw()
     expect(e.resolution.value).toBe('1k')
     expect(e.ratio.value).toBe('16:9')
+  })
+
+  it.each([
+    ['2k', '16:9', '2048x1152', false],
+    ['2k', '9:16', '1152x2048', true],
+    ['4k', '16:9', '3840x2160', true],
+    ['4k', '9:16', '2160x3840', false]
+  ] as const)('sends %s at %s as %s and keeps it when redrawing', async (resolution, ratio, size, withRefs) => {
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    const fetchMock = okFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    e.ratio.value = ratio
+    e.resolution.value = resolution
+    e.draftText.value = 'landscape'
+    if (withRefs) await e.addDraftRefs([png()])
+    await e.sendDraft()
+    e.resolution.value = 'auto'
+    await e.redrawTurn(e.turns.value[0])
+    expect(e.turns.value.map(turn => turn.size)).toEqual([size, size])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(withRefs ? (init.body as FormData).get('size') : JSON.parse(init.body as string).size).toBe(size)
+    }
+  })
+
+  it('uses the requested tier price only when configured', async () => {
+    const e = await import('../useChatDrawEngine')
+    const option = { unit_prices: { '1k': 0.01, auto: 0.02, '2k': 0.03, '4k': 0.05 } }
+    expect(e.resolveImageUnitPrice(option, '4k')).toBe(0.05)
+    expect(e.resolveImageUnitPrice(option, '2k')).toBe(0.03)
+    expect(e.resolveImageUnitPrice({ unit_prices: { auto: 0.02, '1k': 0.01 } }, '4k')).toBeNull()
+    expect(e.effectiveResolution('4k', '1:1', 'svg', false)).toBe('auto')
+    expect(e.effectiveResolution('4k', 'auto', 'png', false)).toBe('auto')
+  })
+
+  it.each([true, false])('passes Grok geometry to the gateway without OpenAI-only parameters (refs: %s)', async withRefs => {
+    const studio = await import('../useImageStudioEngine')
+    studio.models.value = [{ id: 'grok-imagine-image', group_id: 1, group_name: 'g', platform: 'composite' }]
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    const fetchMock = okFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    e.model.value = 'grok-imagine-image'
+    e.ratio.value = '16:9'
+    e.resolution.value = '2k'
+    e.quality.value = 'high'
+    e.format.value = 'png'
+    e.draftText.value = 'landscape'
+    if (withRefs) await e.addDraftRefs([png()])
+    await e.sendDraft()
+    const body = fetchMock.mock.calls[0][1].body
+    const fields = withRefs ? Object.fromEntries((body as FormData).entries()) : JSON.parse(body as string)
+    expect(fields.size).toBe('2048x1152')
+    expect(fields).not.toHaveProperty('quality')
+    expect(fields).not.toHaveProperty('output_format')
+    expect(e.effectiveResolution('4k', '16:9', 'png', true)).toBe('auto')
   })
 
   it('keeps the submitted size for requests and redraws after resolution changes', async () => {

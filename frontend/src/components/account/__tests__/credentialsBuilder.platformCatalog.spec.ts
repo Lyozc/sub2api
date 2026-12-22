@@ -59,7 +59,7 @@ const legacyZenRules = [
 ]
 
 function legacyIsMultiProtocol(platform: string): boolean {
-  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)
+  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud', 'muse', 'flow'].includes(platform)
 }
 
 function legacySupportsResponses(platform: string): boolean {
@@ -68,7 +68,7 @@ function legacySupportsResponses(platform: string): boolean {
 
 function legacyHeaderOverride(platform: string, type: string): boolean {
   // ollama_cloud：后端 IsHeaderOverrideCapable 一直放行 apikey，旧前端漏列，改由清单驱动后对齐。
-  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)) {
+  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud', 'muse', 'flow'].includes(platform)) {
     return type === 'apikey'
   }
   if (platform === 'grok') return type === 'apikey' || type === 'oauth'
@@ -144,6 +144,11 @@ afterEach(() => {
 })
 
 describe('credentialsBuilder derives multi-protocol data from the platform catalog', () => {
+  it('requires a user-provided base URL for Muse', () => {
+    expect(providerNativeProtocols('muse')).toEqual(['chat_completions'])
+    expect(defaultCNBaseUrl('muse', 'payg')).toBe('')
+  })
+
   it('matches the legacy predicates for every platform', () => {
     for (const platform of probePlatforms) {
       expect(isMultiProtocolApiKeyPlatform(platform), platform).toBe(legacyIsMultiProtocol(platform))

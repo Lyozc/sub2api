@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore } from '@/stores'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 
-export type ClientNavIcon = 'grid' | 'sparkles' | 'beaker' | 'key' | 'chart' | 'creditCard' | 'server' | 'chartBar' | 'chat' | 'play'
+export type ClientNavIcon = 'grid' | 'sparkles' | 'beaker' | 'key' | 'chart' | 'creditCard' | 'server' | 'chartBar' | 'chat' | 'play' | 'book'
 
 export interface ClientNavLink {
   key: string
@@ -31,7 +31,7 @@ export interface ClientCustomPage {
 const VAULT_PREFIXES = ['/vault', '/purchase', '/subscriptions', '/redeem', '/orders', '/affiliate']
 
 /**
- * 用户端外框（图标栏、底部导航、⌘K）共用的导航数据。
+ * 用户端外框（侧栏、手机底栏、⌘K）共用的导航数据。
  * 可见性与旧侧边栏保持一致：功能开关决定页面是否出现；简易模式隐藏创作中心、使用记录、可用渠道和钱包，
  * 但保留模型广场、渠道状态和管理员配置的自定义页面。
  */
@@ -150,8 +150,34 @@ export function useClientNav() {
       })
     }
 
+    if (!authStore.isSimpleMode) {
+      list.push({
+        key: 'apiDocs', shortLabel: t('videoDocs.nav'), label: t('videoDocs.nav'),
+        icon: 'book', path: '/docs', to: '/docs', active: p === '/docs' || p === '/docs/video'
+      })
+    }
     return list
   })
+
+  // Prefer the status view for the single channel entry. Other enabled views
+  // remain available through the channel tabs and the command palette.
+  const railHubs = computed(() => {
+    const status = matrixLinks.value.find(link => link.key === 'monitor')
+    if (!status || authStore.isSimpleMode) return hubs.value
+    return hubs.value.map(item => item.key !== 'plaza' ? item : {
+      ...item, label: status.label, shortLabel: status.label, path: status.path, to: status.to
+    })
+  })
+
+  // 手机顶栏已有钱包和文档入口，底栏最多保留五项。
+  const dockHubs = computed(() => railHubs.value
+    .filter(item => item.key !== 'wallet' && item.key !== 'apiDocs')
+    .map(item => {
+      if (item.path === '/monitor') return { ...item, shortLabel: t('cyberOs.rail.status') }
+      if (item.path === '/available-channels') return { ...item, shortLabel: t('nav.channels') }
+      return item
+    })
+  )
 
   const studioActions = computed<ClientNavLink[]>(() => {
     if (authStore.isSimpleMode) return []
@@ -197,5 +223,5 @@ export function useClientNav() {
       }))
   )
 
-  return { hubs, matrixLinks, studioActions, customPages }
+  return { hubs, railHubs, dockHubs, matrixLinks, studioActions, customPages }
 }

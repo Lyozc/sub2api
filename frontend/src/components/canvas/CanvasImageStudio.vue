@@ -93,9 +93,14 @@
           <option v-for="mo in models" :key="mo.id + ':' + mo.group_id" :value="mo.id">{{ mo.id }}{{ mo.group_name ? ' · ' + mo.group_name : '' }}</option>
         </select>
       </div>
+      <div v-if="!initError && !models.length" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200" role="alert">
+        <p>{{ t('imageStudio.noModelsRecovery') }}</p>
+        <button type="button" class="mt-2 inline-flex min-h-8 items-center gap-1 rounded-md border border-current px-2 font-semibold" @click="retryInit">{{ t('imageStudio.retryInit') }}</button>
+      </div>
 
       <!-- 高级参数(质量/尺寸/宽高比) -->
-      <div class="rounded-lg border border-gray-200 dark:border-dark-600">
+      <ImageAdvancedParams />
+      <div v-if="false" class="rounded-lg border border-gray-200 dark:border-dark-600">
         <button type="button" class="flex w-full items-center justify-between px-2 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 dark:hover:text-gray-300" @click="toggleAdvanced">
           <span>{{ t('canvas.advancedParams') }}<span v-if="!isAdvancedDefault" class="ml-1 text-[10px] text-primary-500">●</span></span>
           <span class="transition-transform" :class="showAdvanced ? 'rotate-180' : ''">▾</span>
@@ -223,6 +228,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import StudioLegacyHistory from './StudioLegacyHistory.vue'
 import ImageSetPlan from './ImageSetPlan.vue'
+import ImageAdvancedParams from './ImageAdvancedParams.vue'
 import {
   MODES, QUALITIES, IMAGE_MODEL_PATTERN,
   models, model, initError, retryInit,

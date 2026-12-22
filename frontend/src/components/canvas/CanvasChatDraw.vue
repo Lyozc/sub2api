@@ -128,7 +128,7 @@
                       <span v-if="turn.status === 'running'" class="tabular-nums text-[var(--st-text-soft)]">{{ t('canvasChat.generatingN', { done: doneCount(turn), total: turn.images.length }) }} · {{ t('imageStudio.elapsed', { n: elapsedOf(turn) }) }}</span>
                       <span v-else-if="turn.status === 'cancelled'" class="text-[var(--st-warn)]">{{ t('canvasChat.stopped') }}</span>
                       <span v-else-if="turn.ms" class="tabular-nums">{{ t('canvasChat.tookSeconds', { n: (turn.ms / 1000).toFixed(1) }) }}</span>
-                      <span v-if="turn.status !== 'running' && turnBilledCost(turn)" class="rounded-full border border-[var(--st-border)] bg-[var(--st-surface)] px-2 py-0.5 font-medium tabular-nums text-[var(--st-text-soft)]">{{ t('canvasChat.billedCost', { cost: turnBilledCost(turn) }) }}</span>
+                      <span v-if="turn.status !== 'running' && turnEstimatedCost(turn)" class="rounded-full border border-[var(--st-border)] bg-[var(--st-surface)] px-2 py-0.5 font-medium tabular-nums text-[var(--st-text-soft)]">{{ t('canvasChat.estimatedCostInline', { cost: turnEstimatedCost(turn) }) }}</span>
                       <span v-if="turn.refs.length" class="inline-flex items-center gap-1">
                         <span>{{ t('canvasChat.withRefs', { n: turn.refs.length }) }}</span>
                         <button
@@ -211,6 +211,9 @@
                       <span class="relative z-[1] text-[13px] font-medium text-[var(--st-text)]">{{ t('imageStudio.generating') }}</span>
                       <small class="relative z-[1] text-[11px] text-[var(--st-muted)]">{{ turn.images.length > 1 ? t('canvasChat.imageN', { n: idx + 1 }) : t('imageStudio.elapsed', { n: elapsedOf(turn) }) }}</small>
                     </div>
+                    <figcaption v-if="img.status === 'done' && img.actualSize && img.actualSize !== turn.size" class="mt-1.5 text-xs tabular-nums text-[var(--st-muted)]">
+                      {{ t('canvasChat.actualImageSize', { size: img.actualSize.replace('x', ' × ') }) }}
+                    </figcaption>
                   </figure>
                 </div>
               </article>
@@ -271,7 +274,7 @@
       ><Icon name="arrowDown" size="sm" /></button>
 
       <!-- 输入区 -->
-      <div ref="composerWrap" class="relative z-30 shrink-0 px-3 pb-2 pt-1 sm:px-4">
+      <div ref="composerWrap" class="cloud-image-input relative z-30 shrink-0 px-3 pb-2 pt-1 sm:px-4">
         <div v-if="selectedImage" class="image-selection-bar" data-testid="selected-image-actions" @keydown.esc="selectedId = ''">
           <button type="button" class="studio-icon-btn" :aria-label="t('canvasChat.preview')" @click="openGallery(selectedImage.turn, selectedImage.img)">
             <img :src="blobUrl(selectedImage.img.blob)" alt="" class="h-full w-full rounded-md object-cover">
@@ -282,11 +285,15 @@
           <button type="button" class="studio-icon-btn" :aria-label="t('imageStudio.download')" @click="downloadImage(selectedImage.turn, selectedImage.img)"><Icon name="download" size="sm" /></button>
           <button type="button" class="studio-icon-btn" :aria-label="t('common.close')" @click="selectedId = ''"><Icon name="x" size="sm" /></button>
         </div>
-        <ChatDrawComposer v-show="!composerCollapsed" ref="composer" @preview="url => previewSingle(url, t('canvasChat.refPreview'))" />
+        <ChatDrawComposer v-show="!composerCollapsed" ref="composer" @preview="url => previewSingle(url, t('canvasChat.refPreview'))">
+          <StudioCloudTabs v-if="isHeroEmpty" />
+        </ChatDrawComposer>
       </div>
 
       <!-- Pollo 快捷胶囊与胶片灵感卡片(无轮次时显示在输入舱下方) -->
-      <StudioPolloShowcase v-if="isHeroEmpty" kind="image" class="pb-4" @pick="applyExample" />
+      <StudioPolloShowcase v-if="isHeroEmpty" kind="image" class="pb-4" @pick="applyExample">
+        <StudioCloudGallery v-if="cloud?.enabled.value && activeTab === 'chat'" mode="chat" />
+      </StudioPolloShowcase>
     </main>
 
     <ChatDrawLightbox v-model:index="lightIndex" :items="lightItems" @close="lightIndex = -1" @copy="onLightCopy" @download="onLightDownload" @to-video="onLightToVideo" @toggle-star="onLightToggleStar" />
@@ -299,6 +306,9 @@ import { useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import StudioPolloHeroHeader from './StudioPolloHeroHeader.vue'
+import StudioCloudTabs from './StudioCloudTabs.vue'
+import StudioCloudGallery from './StudioCloudGallery.vue'
+import { useCloud, useCloudStart } from './studioCloud'
 import StudioPolloShowcase from './StudioPolloShowcase.vue'
 import ChatDrawHistory from './chatdraw/ChatDrawHistory.vue'
 import ChatDrawComposer from './chatdraw/ChatDrawComposer.vue'
@@ -317,7 +327,7 @@ import {
   type ChatImage, type ChatTurn
 } from '@/composables/useChatDrawEngine'
 import { initAIOptions } from '@/composables/useAIPrompt'
-import { quickSavePrompt, studioTheme } from '@/composables/useInfiniteCanvas'
+import { activeTab, quickSavePrompt, studioTheme } from '@/composables/useInfiniteCanvas'
 import { confirmStudio } from '@/composables/useStudioConfirm'
 import { studioPreferences } from '@/composables/useStudioPreferences'
 import { useStudioPromptHandoff } from '@/composables/useStudioPromptHandoff'
@@ -366,6 +376,7 @@ function toggleImageHistory() {
   else setCollapsed(!collapsed.value)
 }
 const savedSessionCount = computed(() => sessions.value.filter(s => s.turnCount > 0).length)
+const cloud = useCloud()
 const isHeroEmpty = computed(() => loaded.value && !turns.value.length && !polishing.value)
 const sessionThumbs = ref<Record<string, string>>({})
 const sessionPromptIndex = ref<Record<string, string>>({})
@@ -489,16 +500,16 @@ function doneCount(turn: ChatTurn): number {
 function failedCount(turn: ChatTurn): number {
   return turn.images.filter(i => i.status === 'failed').length
 }
-function turnBilledCost(turn: ChatTurn): string {
+function turnEstimatedCost(turn: ChatTurn): string {
   if (typeof turn.unitPrice !== 'number' || !Number.isFinite(turn.unitPrice)) return ''
   const completed = doneCount(turn)
   if (completed <= 0) return ''
   return formatUsdAmount(turn.unitPrice * completed)
 }
-/** 参数小字:模型 · 清晰度 · 尺寸(· 单张实付价格) */
+/** 参数小字:模型 · 清晰度 · 尺寸(· 单张预估价格) */
 function caption(turn: ChatTurn, img: ChatImage): string {
   const size = img.actualSize || (turn.size !== 'auto' ? turn.size : turn.ratio)
-  const unit = img.status === 'done' && typeof turn.unitPrice === 'number' ? formatUsdAmount(turn.unitPrice) : ''
+  const unit = img.status === 'done' && typeof turn.unitPrice === 'number' ? t('canvasChat.estimatedCostInline', { cost: formatUsdAmount(turn.unitPrice) }) : ''
   return [turn.model, qualityLabelOf(t, turn.quality), size, unit].filter(Boolean).join(' · ')
 }
 /** 每轮参数行:模型 · 清晰度 · 尺寸 · 张数 */
@@ -662,6 +673,10 @@ onMounted(async () => {
   if (polishEnabled.value) void initAIOptions()
   void refreshSessionPreviews()
   scrollToBottom(true)
+})
+useCloudStart('chat', loaded, () => {
+  if (turns.value.length && !busy.value && !polishing.value && !draftText.value &&
+    !draftRefs.value.length && !initError.value) newSession()
 })
 onBeforeUnmount(() => { unregisterTopbar?.(); ro?.disconnect() })
 </script>

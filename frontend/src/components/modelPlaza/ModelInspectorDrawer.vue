@@ -135,6 +135,13 @@
                 <h4 class="text-xs font-bold text-slate-500 dark:text-slate-400">
                   {{ t('cyberOs.matrix.snippetTitle') }}
                 </h4>
+                <RouterLink
+                  v-if="entry.category === 'video' && videoProvider(entry.platform, entry.name)"
+                  :to="{ path: '/docs', query: { provider: videoProvider(entry.platform, entry.name), model: entry.name } }"
+                  class="ml-auto inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-primary-700 dark:text-primary-300"
+                >
+                  <Icon name="book" size="xs" />{{ t('videoDocs.nav') }}
+                </RouterLink>
                 <button
                   type="button"
                   class="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-primary-500/10 px-2.5 py-1 text-xs font-semibold text-primary-700 transition-colors hover:bg-primary-500/20 dark:text-primary-300"
@@ -215,6 +222,7 @@ import { useStudioDialog } from '@/composables/useStudioDialog'
 import { useAppStore, useAuthStore } from '@/stores'
 import { maskApiKey } from '@/utils/maskApiKey'
 import { platformLabel } from '@/utils/platformColors'
+import { videoPayload, videoProvider, videoSnippet } from '@/utils/videoApiExamples'
 
 export interface MatrixModelGroupOption {
   groupId: number
@@ -406,6 +414,11 @@ function buildModelSnippet(apiKey: string): string {
   const e = props.entry
   const model = e?.name || 'claude-sonnet-4-5'
   const host = baseUrl.value
+  const provider = e?.category === 'video' && videoProvider(e.platform, model)
+  if (provider) {
+    return videoSnippet(host, activeSnippetTab.value === 'python' ? 'Python' : 'curl',
+      videoPayload(provider, model, t('videoDocs.sample')), apiKey)
+  }
 
   switch (activeSnippetTab.value) {
     case 'anthropic':

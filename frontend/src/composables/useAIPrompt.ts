@@ -12,7 +12,7 @@ import { sessionOwnerKey as sessionOwner, StudioSessionChangedError } from './st
 
 const t = i18n.global.t
 
-const CHAT_MODEL_EXCLUDE = /(image|video|imagine|dall|flux|seedream|banana|diffusion|seedance|veo|sora|kling)/i
+const CHAT_MODEL_EXCLUDE = /(image|video|imagine|dall|flux|seedream|banana|diffusion|seedance|omni-1\.2-flash|veo|sora|kling)/i
 
 // 工作台自动创建的系统密钥,不出现在 AI 优化选择器里
 const SYSTEM_KEY_NAMES = new Set(['生图工作台', '视频工作台', 'AI提示词'])

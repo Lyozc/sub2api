@@ -59,7 +59,7 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 	}
 	aspect := gjson.GetBytes(body, "aspect_ratio").String()
 	switch aspect {
-	case "16:9", "9:16", "1:1", "21:9":
+	case "16:9", "9:16", "1:1", "21:9", "4:3", "3:4":
 	default:
 		aspect = "16:9"
 	}
@@ -99,8 +99,9 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 		}
 	}
 	if resolution := gjson.GetBytes(body, "resolution"); resolution.Exists() {
-		if resolution.Type != gjson.String || (resolution.String() != "720p" && resolution.String() != "1080p" && resolution.String() != "4k") {
-			return "", nil, "", errors.New("kling resolution must be 720p, 1080p or 4k")
+		preview480 := VideoCapabilityModelID(model) == "kling-video-v4-5-preview" && resolution.String() == "480p"
+		if resolution.Type != gjson.String || (!preview480 && resolution.String() != "720p" && resolution.String() != "1080p" && resolution.String() != "4k") {
+			return "", nil, "", errors.New("unsupported Kling resolution")
 		}
 		if model == "kling-4.0" {
 			kling4Settings["resolution"] = resolution.String()

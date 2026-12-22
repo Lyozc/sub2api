@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
-import { consumePendingStudioPrompt } from '@/composables/useStudioPromptHandoff'
+import { castSide, characters, initialFront, partner, castFiles } from '@/components/home/welcomeCast'
 
 const { appStore, authStore } = vi.hoisted(() => ({
   appStore: {
@@ -51,14 +51,6 @@ function mountHome(settings: Record<string, unknown> = {}) {
         RouterLink: RouterLinkStub,
         LocaleSwitcher: { template: '<div data-testid="locale-switcher" />' },
         Icon: { template: '<span data-testid="icon" />' },
-        // 视频背景在独立 spec 中覆盖；这里只关心 HomeView 的分支与链接行为
-        HeroVideoBackground: {
-          template: '<div data-testid="hero-video-stub" />',
-          methods: {
-            selectTheme: () => {},
-            isThemeFailed: () => false,
-          },
-        },
       },
     },
   })
@@ -118,7 +110,28 @@ describe('HomeView compact mode', () => {
     const wrapper = mountHome(settings)
 
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="hero-video-stub"]').exists()).toBe(true)
+    expect(wrapper.find('video').exists()).toBe(false)
+    expect(wrapper.find('.proof-theme-option').exists()).toBe(false)
+    expect(wrapper.get('.proof-home-figure h1').text()).toBe('Test site')
+    expect(wrapper.get('#home-login-password').attributes('type')).toBe('password')
+  })
+
+  it('starts with Claude and GPT in front and swaps within each side', () => {
+    expect(initialFront.map(i => characters[i])).toEqual(['Claude', 'GPT'])
+    expect(initialFront.map(i => characters[partner(i)])).toEqual(['DeepSeek', 'Gemini'])
+    initialFront.forEach((i, side) => {
+      expect(castSide(i)).toBe(side)
+      expect(castSide(partner(i))).toBe(side)
+      expect(partner(partner(i))).toBe(i)
+    })
+  })
+
+  it('does not show artwork credits in the footer', () => {
+    const wrapper = mountHome({})
+    expect(wrapper.find('footer a').exists()).toBe(false)
+    if (castFiles['./cast/poster.webp'] && castFiles['./cast/credits.txt']) {
+      expect(wrapper.get('.orbit-brand a').attributes('href')).toBe(castFiles['./cast/credits.txt'])
+    }
   })
 
   it('links unauthenticated visitors to login', () => {
@@ -192,18 +205,18 @@ describe('HomeView compact mode', () => {
     expect(modelPlazaDestination(wrapper)).toBeUndefined()
   })
 
-  it('stores visitor trial prompt and chosen mode for post-login studio handoff', async () => {
-    const wrapper = mountHome({ compact_home_enabled: false })
-    expect(wrapper.find('[data-testid="home-trial-composer"]').exists()).toBe(true)
+  it('shows a multiline site subtitle inside the auth panel without the trial composer', () => {
+    const subtitle = 'First line\nSecond line'
+    const wrapper = mountHome({ site_subtitle: subtitle })
+    expect(wrapper.get('#home-auth-card .welcome-subtitle').text()).toBe(subtitle)
+    expect(wrapper.find('.cast-heading p').exists()).toBe(false)
+    expect(wrapper.find('.orbit-intro').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-trial-composer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-trial-input"]').exists()).toBe(false)
+  })
 
-    await wrapper.get('[data-testid="home-trial-mode-image"]').trigger('click')
-    await wrapper.get('[data-testid="home-trial-input"]').setValue('Misty cedar forest at sunrise')
-    await wrapper.get('[data-testid="home-trial-composer"] form').trigger('submit')
-
-    expect(wrapper.find('[data-testid="home-trial-saved"]').exists()).toBe(true)
-    expect(consumePendingStudioPrompt()).toEqual({
-      kind: 'image',
-      text: 'Misty cedar forest at sunrise',
-    })
+  it.each(['  ', 'Subscription to API Conversion Platform'])('uses the localized introduction for %j', (subtitle) => {
+    const wrapper = mountHome({ site_subtitle: subtitle })
+    expect(wrapper.get('#home-auth-card .welcome-subtitle').text()).toBe('home.hero.introduction')
   })
 })

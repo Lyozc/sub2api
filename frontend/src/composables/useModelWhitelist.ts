@@ -534,6 +534,8 @@ export function getModelsByPlatform(platform: string): string[] {
     case 'meta': return metaModels
     case 'xai':
     case 'grok': return xaiModels
+    case 'muse': return ['muse-spark', 'muse-image', 'muse-video']
+    case 'flow': return ['omni-1.2-flash', 'veo-3.1-lite', 'veo-3.1-fast', 'veo-3.1-quality'].flatMap(id => [id, id + '-extend'])
     case 'kling': return ['kling-v1', 'kling-v1-5', 'kling-v1-6', 'kling-v2', 'kling-v2-1', 'kling-v2-5', 'kling-v2-6', 'kling-v3', 'kling-v4', 'kolors']
     case 'cohere': return cohereModels
     case 'yi': return yiModels

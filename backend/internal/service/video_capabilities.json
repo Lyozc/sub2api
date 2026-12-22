@@ -1,4 +1,104 @@
 {
+  "muse-video": {
+    "t2v": {
+      "durations": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "resolutions": [
+        "720p",
+        "1080p"
+      ],
+      "default_resolution": "720p",
+      "ratios": [
+        "auto",
+        "16:9",
+        "9:16"
+      ],
+      "modes": [],
+      "sound": false,
+      "audio_resolutions": [],
+      "negative_prompt": false,
+      "cfg_scale": false,
+      "prompt_max": 4000,
+      "image_max_bytes": 10485760,
+      "image_min_edge": 1
+    },
+    "i2v": {
+      "durations": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "resolutions": [
+        "720p",
+        "1080p"
+      ],
+      "default_resolution": "720p",
+      "ratios": [
+        "auto",
+        "16:9",
+        "9:16"
+      ],
+      "modes": [],
+      "sound": false,
+      "audio_resolutions": [],
+      "negative_prompt": false,
+      "cfg_scale": false,
+      "prompt_max": 4000,
+      "image_max_bytes": 10485760,
+      "image_min_edge": 1
+    }
+  },
   "kling-video-v2-5": {
     "t2v": {
       "durations": [

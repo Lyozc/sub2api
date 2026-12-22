@@ -62,6 +62,32 @@ describe('useClientNav', () => {
     expect(hub?.active).toBe(true)
   })
 
+  it('keeps the seven requested sidebar destinations in order, including status when models are available', () => {
+    state.flags = { model_plaza_enabled: true, available_channels_enabled: true, channel_monitor_enabled: true }
+    state.path = '/monitor'
+    const { railHubs, matrixLinks } = run()
+    expect(railHubs.value.map(link => link.path)).toEqual([
+      '/studio', '/dashboard', '/monitor', '/keys', '/usage', '/vault', '/docs'
+    ])
+    expect(railHubs.value.filter(link => link.active).map(link => link.label)).toEqual(['nav.channelStatus'])
+    expect(matrixLinks.value[0].path).toBe('/model-plaza')
+  })
+
+  it('keeps the mobile dock to five items and uses the same channel destination as the rail', () => {
+    state.flags = { model_plaza_enabled: true, channel_monitor_enabled: true }
+    state.path = '/monitor'
+    const { dockHubs } = run()
+    expect(dockHubs.value.map(link => link.path)).toEqual([
+      '/studio', '/dashboard', '/monitor', '/keys', '/usage'
+    ])
+    expect(dockHubs.value.filter(link => link.active).map(link => link.path)).toEqual(['/monitor'])
+  })
+
+  it('honors the channel switches in the sidebar', () => {
+    state.flags = { channel_monitor_enabled: false, available_channels_enabled: false }
+    expect(run().railHubs.value.some(link => link.path === '/monitor')).toBe(false)
+  })
+
   it('marks the matrix hub active on any of its pages', () => {
     state.flags = { model_plaza_enabled: true, available_channels_enabled: true }
     state.path = '/available-channels'
@@ -88,7 +114,8 @@ describe('useClientNav', () => {
       'cyberOs.rail.plaza',
       'cyberOs.rail.keys',
       'cyberOs.rail.usage',
-      'cyberOs.rail.wallet'
+      'cyberOs.rail.wallet',
+      'videoDocs.nav'
     ])
   })
 
@@ -115,7 +142,8 @@ describe('useClientNav', () => {
   it('follows simple mode: hides studio, wallet and available channels, keeps plaza and status', () => {
     state.simple = true
     state.flags = { model_plaza_enabled: true, available_channels_enabled: true, channel_monitor_enabled: true }
-    const { hubs, matrixLinks, studioActions } = run()
+    const { hubs, dockHubs, matrixLinks, studioActions } = run()
+    expect(dockHubs.value).toEqual(hubs.value)
     expect(hubs.value.map((h) => h.key)).toEqual(['dashboard', 'plaza', 'keys'])
     expect(matrixLinks.value.map((l) => l.key)).toEqual(['plaza', 'monitor'])
     expect(studioActions.value).toEqual([])

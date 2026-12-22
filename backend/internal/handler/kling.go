@@ -233,11 +233,17 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		h.recordKlingUsage(c, apiKey, subject, account, model, taskID, result, usage)
 	}
 
-	if responseMode == "studio" {
+	if responseMode == "studio" || responseMode == "unified" {
 		if result.TaskID == "" {
 			result.TaskID = taskID
 		}
 		reply := service.KlingStudioResponse(endpoint, result)
+		if responseMode == "unified" {
+			reply["provider"] = service.PlatformKling
+			if reply["status"] == "pending" {
+				reply["status"] = "queued"
+			}
+		}
 		if !strings.HasPrefix(string(endpoint), "query") && result.VideoCount > 0 {
 			reply["billable_duration_seconds"] = result.DurationSeconds * result.VideoCount
 		}

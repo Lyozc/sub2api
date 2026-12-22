@@ -778,14 +778,14 @@
           </div>
         </div>
 
-        <div class="border-t pt-4">
+        <div ref="createModelSection" class="border-t pt-4" tabindex="-1">
           <div class="mb-3 flex items-center justify-between gap-3">
             <div>
               <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {{ t("admin.groups.modelAllowlist.title") }}
+                {{ t(createForm.platform === 'kling' ? 'admin.groups.modelAllowlist.klingTitle' : 'admin.groups.modelAllowlist.title') }}
               </label>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t("admin.groups.modelAllowlist.hint") }}
+                {{ t(createForm.platform === 'kling' ? 'admin.groups.modelAllowlist.klingHint' : 'admin.groups.modelAllowlist.hint') }}
               </p>
             </div>
             <Toggle v-model="createModelAllowlistState.enabled" />
@@ -806,7 +806,15 @@
                   })
                 }}
               </span>
-              <div class="flex items-center gap-1.5">
+              <div class="flex flex-wrap items-center justify-end gap-1.5">
+                <button
+                  v-if="createForm.platform === 'kling'"
+                  type="button"
+                  class="min-h-8 rounded px-2 font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                  @click="createModelAllowlistState.items.forEach(item => item.selected = false)"
+                >
+                  {{ t("admin.groups.modelAllowlist.clearAll") }}
+                </button>
                 <button
                   type="button"
                   class="rounded px-2 py-1 font-medium text-primary-600 transition-colors hover:bg-primary-50 dark:text-primary-400 dark:hover:bg-primary-900/20"
@@ -840,20 +848,23 @@
                 :key="item.id"
                 class="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-dark-600 dark:bg-dark-800"
               >
-                <input
-                  v-model="item.selected"
-                  type="checkbox"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                />
-                <span class="min-w-0 flex-1 break-all text-sm text-gray-700 dark:text-gray-300">
-                  {{ item.id }}
-                  <span
-                    v-if="item.id.includes('*')"
-                    class="ml-1 rounded bg-primary-50 px-1.5 py-0.5 text-[10px] font-medium text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-                  >
-                    {{ t("admin.groups.modelAllowlist.wildcardTag") }}
+                <label class="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2">
+                  <input
+                    v-model="item.selected"
+                    :aria-label="item.id"
+                    type="checkbox"
+                    class="h-4 w-4 shrink-0 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                  />
+                  <span class="min-w-0 break-all text-sm text-gray-700 dark:text-gray-300">
+                    {{ item.id }}
+                    <span
+                      v-if="item.id.includes('*')"
+                      class="ml-1 rounded bg-primary-50 px-1.5 py-0.5 text-[10px] font-medium text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
+                    >
+                      {{ t("admin.groups.modelAllowlist.wildcardTag") }}
+                    </span>
                   </span>
-                </span>
+                </label>
                 <button
                   type="button"
                   :disabled="index === 0"
@@ -877,7 +888,7 @@
                 <input
                   v-model="createAllowlistCustomEntry"
                   type="text"
-                  :placeholder="t('admin.groups.modelAllowlist.customPlaceholder')"
+                  :placeholder="t(createForm.platform === 'kling' ? 'admin.groups.modelAllowlist.klingPlaceholder' : 'admin.groups.modelAllowlist.customPlaceholder')"
                   class="min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-700 focus:border-primary-500 focus:outline-none dark:border-dark-500 dark:bg-dark-700 dark:text-gray-200"
                   @keydown.enter.prevent="submitCreateAllowlistCustomEntry"
                 />
@@ -1104,8 +1115,8 @@
               placeholder="1"
             />
           </div>
-          <div :class="createForm.platform === 'kling' ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-3 gap-3'">
-            <div v-if="createForm.platform !== 'kling'">
+          <div v-if="createForm.platform !== 'flow'" :class="['kling', 'muse'].includes(createForm.platform) ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-3 gap-3'">
+            <div v-if="!['kling', 'muse'].includes(createForm.platform)">
               <label class="input-label">480p ($/s)</label>
               <input
                 v-model.number="createForm.video_price_480p"
@@ -1141,6 +1152,7 @@
           </div>
           <div
             class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700"
+            v-if="createForm.platform !== 'muse'"
             :data-testid="createForm.platform === 'kling' ? 'create-kling-video-model-prices' : 'create-grok-video-model-prices'"
           >
             <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -1149,17 +1161,41 @@
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t(videoPricingOverridesKey(createForm.platform)) }}
             </p>
-            <p class="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-800 dark:bg-blue-900/20 dark:text-blue-200">
+            <div v-if="createForm.platform === 'kling'" class="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <button type="button" class="btn btn-secondary btn-sm" @click="chooseKlingModels('create')">
+                <Icon name="edit" size="sm" class="mr-1" />
+                {{ t('admin.groups.modelAllowlist.chooseModels') }}
+              </button>
+              <label v-if="!createModelAllowlistState.enabled" class="flex min-h-8 items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                <input v-model="createShowAllPrices" type="checkbox" class="rounded border-gray-300 text-primary-600" />
+                {{ t('admin.groups.videoPricing.showAllPrices') }}
+              </label>
+              <span v-else class="text-xs text-gray-600 dark:text-gray-300">
+                {{ t('admin.groups.videoPricing.selectedVideoCount', { count: createPriceRows.length }) }}
+              </span>
+            </div>
+            <p v-else-if="createForm.platform !== 'flow'" class="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-800 dark:bg-blue-900/20 dark:text-blue-200">
               {{ t('admin.groups.videoPricing.entryExample') }}
             </p>
             <div class="mt-3 space-y-3">
               <div
-                v-for="family in videoModelPriceFamilyRows(createForm.video_model_prices, createForm.platform)"
+                v-for="family in createPriceRows"
                 :key="family.key"
                 class="rounded-xl border border-gray-200 bg-gray-50/50 p-3 dark:border-dark-600 dark:bg-dark-800/40"
                 :data-video-price-model="family.key"
               >
                 <div class="mb-3 min-w-0 border-b border-gray-200 pb-2 dark:border-dark-600">
+                  <button
+                    v-if="createForm.platform === 'kling' && !createModelAllowlistLoading && createModelAllowlistState.items.length"
+                    type="button"
+                    class="float-right ml-2 inline-flex h-8 w-8 items-center justify-center rounded text-gray-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-red-900/30 dark:hover:text-red-300"
+                    :disabled="klingFamilyUsesWildcard(createModelAllowlistState, family.key)"
+                    :aria-label="t('admin.groups.modelAllowlist.removeModel', { model: family.key })"
+                    :title="t(klingFamilyUsesWildcard(createModelAllowlistState, family.key) ? 'admin.groups.modelAllowlist.wildcardRemoval' : 'admin.groups.modelAllowlist.removeModel', { model: family.key })"
+                    @click="removeKlingFamily(createModelAllowlistState, family.key)"
+                  >
+                    <Icon name="x" size="sm" />
+                  </button>
                   <h5 class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ family.label.split(' · ')[0] }}</h5>
                   <p class="mt-0.5 break-all font-mono text-xs text-gray-500 dark:text-gray-400">{{ family.key }}</p>
                 </div>
@@ -1181,7 +1217,7 @@
                       :data-testid="`create-${createForm.platform}-video-price-${family.key}-${resolution.key}`"
                       :disabled="!videoModelSupportsResolution(family.key, resolution.key, createForm.platform)"
                       :aria-label="`${family.label} ${resolution.label} (USD/s)`"
-                      :placeholder="t(videoModelSupportsResolution(family.key, resolution.key, createForm.platform) ? 'admin.groups.videoPricing.inheritPrice' : 'admin.groups.videoPricing.unsupportedResolution')"
+                      :placeholder="t(videoModelSupportsResolution(family.key, resolution.key, createForm.platform) ? (createForm.platform === 'flow' ? 'admin.groups.videoPricing.notConfigured' : 'admin.groups.videoPricing.inheritPrice') : 'admin.groups.videoPricing.unsupportedResolution')"
                     />
                     <span v-if="videoModelSupportsResolution(family.key, resolution.key, createForm.platform)" class="mt-1 min-h-4 text-[11px] leading-4 text-gray-500 dark:text-gray-400">
                       {{ videoModelPriceHint(createForm, family.key, resolution.key) }}
@@ -1192,10 +1228,10 @@
               </div>
             </div>
           </div>
-          <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          <p v-if="!['flow','muse'].includes(createForm.platform)" class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             {{ t(videoPricingModeHintKey(createForm.platform)) }}
           </p>
-          <div class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+          <div v-if="createForm.platform !== 'flow'" class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
             <div class="mb-1 font-medium">
               {{ t(videoPricingI18nKey("finalPricePreview")) }}
             </div>
@@ -2419,14 +2455,14 @@
           </div>
         </div>
 
-        <div class="border-t pt-4">
+        <div ref="editModelSection" class="border-t pt-4" tabindex="-1">
           <div class="mb-3 flex items-center justify-between gap-3">
             <div>
               <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {{ t("admin.groups.modelAllowlist.title") }}
+                {{ t(editForm.platform === 'kling' ? 'admin.groups.modelAllowlist.klingTitle' : 'admin.groups.modelAllowlist.title') }}
               </label>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t("admin.groups.modelAllowlist.hint") }}
+                {{ t(editForm.platform === 'kling' ? 'admin.groups.modelAllowlist.klingHint' : 'admin.groups.modelAllowlist.hint') }}
               </p>
             </div>
             <Toggle v-model="editModelAllowlistState.enabled" />
@@ -2447,7 +2483,15 @@
                   })
                 }}
               </span>
-              <div class="flex items-center gap-1.5">
+              <div class="flex flex-wrap items-center justify-end gap-1.5">
+                <button
+                  v-if="editForm.platform === 'kling'"
+                  type="button"
+                  class="min-h-8 rounded px-2 font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                  @click="editModelAllowlistState.items.forEach(item => item.selected = false)"
+                >
+                  {{ t("admin.groups.modelAllowlist.clearAll") }}
+                </button>
                 <button
                   type="button"
                   class="rounded px-2 py-1 font-medium text-primary-600 transition-colors hover:bg-primary-50 dark:text-primary-400 dark:hover:bg-primary-900/20"
@@ -2481,20 +2525,23 @@
                 :key="item.id"
                 class="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-dark-600 dark:bg-dark-800"
               >
-                <input
-                  v-model="item.selected"
-                  type="checkbox"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                />
-                <span class="min-w-0 flex-1 break-all text-sm text-gray-700 dark:text-gray-300">
-                  {{ item.id }}
-                  <span
-                    v-if="item.id.includes('*')"
-                    class="ml-1 rounded bg-primary-50 px-1.5 py-0.5 text-[10px] font-medium text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-                  >
-                    {{ t("admin.groups.modelAllowlist.wildcardTag") }}
+                <label class="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2">
+                  <input
+                    v-model="item.selected"
+                    :aria-label="item.id"
+                    type="checkbox"
+                    class="h-4 w-4 shrink-0 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                  />
+                  <span class="min-w-0 break-all text-sm text-gray-700 dark:text-gray-300">
+                    {{ item.id }}
+                    <span
+                      v-if="item.id.includes('*')"
+                      class="ml-1 rounded bg-primary-50 px-1.5 py-0.5 text-[10px] font-medium text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
+                    >
+                      {{ t("admin.groups.modelAllowlist.wildcardTag") }}
+                    </span>
                   </span>
-                </span>
+                </label>
                 <button
                   type="button"
                   :disabled="index === 0"
@@ -2518,7 +2565,7 @@
                 <input
                   v-model="editAllowlistCustomEntry"
                   type="text"
-                  :placeholder="t('admin.groups.modelAllowlist.customPlaceholder')"
+                  :placeholder="t(editForm.platform === 'kling' ? 'admin.groups.modelAllowlist.klingPlaceholder' : 'admin.groups.modelAllowlist.customPlaceholder')"
                   class="min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-700 focus:border-primary-500 focus:outline-none dark:border-dark-500 dark:bg-dark-700 dark:text-gray-200"
                   @keydown.enter.prevent="submitEditAllowlistCustomEntry"
                 />
@@ -2745,8 +2792,8 @@
               placeholder="1"
             />
           </div>
-          <div :class="editForm.platform === 'kling' ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-3 gap-3'">
-            <div v-if="editForm.platform !== 'kling'">
+          <div v-if="editForm.platform !== 'flow'" :class="['kling', 'muse'].includes(editForm.platform) ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-3 gap-3'">
+            <div v-if="!['kling', 'muse'].includes(editForm.platform)">
               <label class="input-label">480p ($/s)</label>
               <input
                 v-model.number="editForm.video_price_480p"
@@ -2782,6 +2829,7 @@
           </div>
           <div
             class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700"
+            v-if="editForm.platform !== 'muse'"
             :data-testid="editForm.platform === 'kling' ? 'edit-kling-video-model-prices' : 'edit-grok-video-model-prices'"
           >
             <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -2790,17 +2838,41 @@
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t(videoPricingOverridesKey(editForm.platform)) }}
             </p>
-            <p class="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-800 dark:bg-blue-900/20 dark:text-blue-200">
+            <div v-if="editForm.platform === 'kling'" class="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <button type="button" class="btn btn-secondary btn-sm" @click="chooseKlingModels('edit')">
+                <Icon name="edit" size="sm" class="mr-1" />
+                {{ t('admin.groups.modelAllowlist.chooseModels') }}
+              </button>
+              <label v-if="!editModelAllowlistState.enabled" class="flex min-h-8 items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                <input v-model="editShowAllPrices" type="checkbox" class="rounded border-gray-300 text-primary-600" />
+                {{ t('admin.groups.videoPricing.showAllPrices') }}
+              </label>
+              <span v-else class="text-xs text-gray-600 dark:text-gray-300">
+                {{ t('admin.groups.videoPricing.selectedVideoCount', { count: editPriceRows.length }) }}
+              </span>
+            </div>
+            <p v-else-if="editForm.platform !== 'flow'" class="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-800 dark:bg-blue-900/20 dark:text-blue-200">
               {{ t('admin.groups.videoPricing.entryExample') }}
             </p>
             <div class="mt-3 space-y-3">
               <div
-                v-for="family in videoModelPriceFamilyRows(editForm.video_model_prices, editForm.platform)"
+                v-for="family in editPriceRows"
                 :key="family.key"
                 class="rounded-xl border border-gray-200 bg-gray-50/50 p-3 dark:border-dark-600 dark:bg-dark-800/40"
                 :data-video-price-model="family.key"
               >
                 <div class="mb-3 min-w-0 border-b border-gray-200 pb-2 dark:border-dark-600">
+                  <button
+                    v-if="editForm.platform === 'kling' && !editModelAllowlistLoading && editModelAllowlistState.items.length"
+                    type="button"
+                    class="float-right ml-2 inline-flex h-8 w-8 items-center justify-center rounded text-gray-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-red-900/30 dark:hover:text-red-300"
+                    :disabled="klingFamilyUsesWildcard(editModelAllowlistState, family.key)"
+                    :aria-label="t('admin.groups.modelAllowlist.removeModel', { model: family.key })"
+                    :title="t(klingFamilyUsesWildcard(editModelAllowlistState, family.key) ? 'admin.groups.modelAllowlist.wildcardRemoval' : 'admin.groups.modelAllowlist.removeModel', { model: family.key })"
+                    @click="removeKlingFamily(editModelAllowlistState, family.key)"
+                  >
+                    <Icon name="x" size="sm" />
+                  </button>
                   <h5 class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ family.label.split(' · ')[0] }}</h5>
                   <p class="mt-0.5 break-all font-mono text-xs text-gray-500 dark:text-gray-400">{{ family.key }}</p>
                 </div>
@@ -2822,7 +2894,7 @@
                       :data-testid="`edit-${editForm.platform}-video-price-${family.key}-${resolution.key}`"
                       :disabled="!videoModelSupportsResolution(family.key, resolution.key, editForm.platform)"
                       :aria-label="`${family.label} ${resolution.label} (USD/s)`"
-                      :placeholder="t(videoModelSupportsResolution(family.key, resolution.key, editForm.platform) ? 'admin.groups.videoPricing.inheritPrice' : 'admin.groups.videoPricing.unsupportedResolution')"
+                      :placeholder="t(videoModelSupportsResolution(family.key, resolution.key, editForm.platform) ? (editForm.platform === 'flow' ? 'admin.groups.videoPricing.notConfigured' : 'admin.groups.videoPricing.inheritPrice') : 'admin.groups.videoPricing.unsupportedResolution')"
                     />
                     <span v-if="videoModelSupportsResolution(family.key, resolution.key, editForm.platform)" class="mt-1 min-h-4 text-[11px] leading-4 text-gray-500 dark:text-gray-400">
                       {{ videoModelPriceHint(editForm, family.key, resolution.key) }}
@@ -2833,10 +2905,10 @@
               </div>
             </div>
           </div>
-          <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          <p v-if="!['flow','muse'].includes(editForm.platform)" class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             {{ t(videoPricingModeHintKey(editForm.platform)) }}
           </p>
-          <div class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+          <div v-if="editForm.platform !== 'flow'" class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
             <div class="mb-1 font-medium">
               {{ t(videoPricingI18nKey("finalPricePreview")) }}
             </div>
@@ -4282,7 +4354,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
@@ -4397,7 +4469,10 @@ import {
   videoPriceResolutions,
   videoModelSupportsResolution,
   serializeVideoModelPrices,
-  videoModelPriceFamilyRows,
+  klingFamilyUsesWildcard,
+  klingModelCandidates,
+  removeKlingFamily,
+  visibleVideoPriceRows,
 } from "./groupsVideoModelPricing";
 
 const supportsLivePlatform = (platform: string): boolean =>
@@ -4907,6 +4982,19 @@ const createModelAllowlistState = reactive(createInitialModelAllowlistState());
 const editModelAllowlistState = reactive(createInitialModelAllowlistState());
 const createModelAllowlistLoading = ref(false);
 const editModelAllowlistLoading = ref(false);
+const createModelSection = ref<HTMLElement | null>(null);
+const editModelSection = ref<HTMLElement | null>(null);
+const createShowAllPrices = ref(false);
+const editShowAllPrices = ref(false);
+
+async function chooseKlingModels(mode: "create" | "edit") {
+  const state = mode === "create" ? createModelAllowlistState : editModelAllowlistState;
+  const section = mode === "create" ? createModelSection : editModelSection;
+  state.enabled = true;
+  await nextTick();
+  section.value?.focus({ preventScroll: true });
+  section.value?.scrollIntoView({ block: "start" });
+}
 type ReasoningEffortPolicyFieldsExpose = {
   validate: () => boolean;
   resetValidation: () => void;
@@ -5248,6 +5336,8 @@ const resetModelAllowlistState = (
   config?: Parameters<typeof createInitialModelAllowlistState>[0],
 ) => {
   const fresh = createInitialModelAllowlistState(config);
+  if (state === createModelAllowlistState) createShowAllPrices.value = false;
+  else editShowAllPrices.value = false;
   state.enabled = fresh.enabled;
   state.savedModels = fresh.savedModels;
   state.items = fresh.items;
@@ -5269,7 +5359,10 @@ const loadModelAllowlistCandidates = async (
     if (!modelAllowlistCandidatesTracker.isCurrent(requestID, request)) {
       return;
     }
-    setModelAllowlistCandidates(state, models);
+    const form = mode === "create" ? createForm : editForm;
+    setModelAllowlistCandidates(state, platform === "kling"
+      ? klingModelCandidates(models, form.video_model_prices)
+      : models);
   } catch (error) {
     if (!modelAllowlistCandidatesTracker.isCurrent(requestID, request)) {
       return;
@@ -5519,11 +5612,18 @@ const buildImageFinalPricePreview = (form: ImagePricingFormState) => {
   });
 };
 
+const createPriceRows = computed(() => visibleVideoPriceRows(
+  createForm.video_model_prices, createForm.platform, createModelAllowlistState, createShowAllPrices.value,
+));
+const editPriceRows = computed(() => visibleVideoPriceRows(
+  editForm.video_model_prices, editForm.platform, editModelAllowlistState, editShowAllPrices.value,
+));
+
 const buildVideoFinalPricePreview = (form: VideoPricingFormState) => {
   const multiplier = form.video_rate_independent
     ? normalizePreviewNumber(form.video_rate_multiplier, 1)
     : normalizePreviewNumber(form.rate_multiplier, 1);
-  return videoPricingTiers.filter(tier => form.platform !== "kling" || tier.key !== "video_price_480p").map((tier) => {
+  return videoPricingTiers.filter(tier => !["kling", "muse"].includes(form.platform) || tier.key !== "video_price_480p").map((tier) => {
     const basePrice =
       parsePreviewPrice(form[tier.key]) ??
       getDefaultVideoPreviewPrice(form.platform, tier.key);
@@ -5536,11 +5636,11 @@ const buildVideoFinalPricePreview = (form: VideoPricingFormState) => {
   });
 };
 
-const videoPricingDescriptionKey = (platform: string) => `admin.groups.videoPricing.${platform === 'kling' ? 'klingDescription' : 'description'}`;
-const videoPricingOverridesKey = (platform: string) => `admin.groups.videoPricing.${platform === 'kling' ? 'klingOverridesDescription' : 'modelOverridesDescription'}`;
+const videoPricingDescriptionKey = (platform: string) => `admin.groups.videoPricing.${platform === 'flow' ? 'flowDescription' : platform === 'muse' ? 'museDescription' : platform === 'kling' ? 'klingDescription' : 'description'}`;
+const videoPricingOverridesKey = (platform: string) => `admin.groups.videoPricing.${platform === 'flow' ? 'flowOverride' : platform === 'kling' ? 'klingOverridesDescription' : 'modelOverridesDescription'}`;
 const videoPricingModeHintKey = (platform: string) => `admin.groups.videoPricing.${platform === 'kling' ? 'klingModeHint' : 'modeHint'}`;
 function videoModelFinalPricePreview(form: VideoPricingFormState, family: string, resolution: string) {
-  const flat = resolution === '720p' ? form.video_price_720p : resolution === '1080p' ? form.video_price_1080p : resolution === '480p' ? form.video_price_480p : null;
+  const flat = form.platform === 'flow' ? null : resolution === '720p' ? form.video_price_720p : resolution === '1080p' ? form.video_price_1080p : resolution === '480p' ? form.video_price_480p : null;
   const price = parsePreviewPrice(form.video_model_prices[family]?.[resolution]) ?? parsePreviewPrice(flat);
   const multiplier = form.video_rate_independent ? normalizePreviewNumber(form.video_rate_multiplier,1) : normalizePreviewNumber(form.rate_multiplier,1);
   return price == null ? t('admin.groups.videoPricing.notConfigured') : formatVideoPricePreview(price * multiplier);
@@ -5548,7 +5648,7 @@ function videoModelFinalPricePreview(form: VideoPricingFormState, family: string
 function videoModelPriceHint(form: VideoPricingFormState, family: string, resolution: string) {
   const price = videoModelFinalPricePreview(form, family, resolution);
   return price === t('admin.groups.videoPricing.notConfigured')
-    ? t('admin.groups.videoPricing.fallbackPriceHint')
+    ? t(form.platform === 'flow' ? 'admin.groups.videoPricing.notConfigured' : 'admin.groups.videoPricing.fallbackPriceHint')
     : t('admin.groups.videoPricing.afterMultiplier', { price });
 }
 watch(() => createForm.platform, platform => { createForm.video_model_prices = createVideoModelPricesForm(createForm.video_model_prices,platform); });

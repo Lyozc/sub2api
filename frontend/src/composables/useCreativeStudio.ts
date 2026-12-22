@@ -292,7 +292,7 @@ export function useCreativeStudio(tr: Translate) {
       if (!current(ticket)) return
       projects.value = list
       imageModels.value = images.filter(m => m.group_id > 0 && (/(image|dall|flux|seedream|banana|diffusion)/i.test(m.id) || isGrokImageModel(m.id)))
-      videoModels.value = videos.filter(m => m.group_id > 0 && /(video|imagine|seedance|veo|sora|kling)/i.test(m.id) && !/image/i.test(m.id.replace(/imagine/ig, '')) && !isGrokImageModel(m.id))
+      videoModels.value = videos.filter(m => m.group_id > 0 && /(video|imagine|seedance|omni-1\.2-flash|veo|sora|kling)/i.test(m.id) && !/image/i.test(m.id.replace(/imagine/ig, '')) && !isGrokImageModel(m.id))
       const last = readLocal(`creative-studio:${owner}:last`)
       if (list.length) await open(list.find(p => p.id === last)?.id || list[0]!.id)
       else await create()

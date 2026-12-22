@@ -1429,6 +1429,23 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
+	if platform == service.PlatformFlow {
+		ids := h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform)
+		if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
+			ids = apiKey.Group.ModelAllowlist.FilterForListing(ids)
+		}
+		writeOpenAIModelsList(c, service.FilterFlowModels(ids))
+		return
+	}
+	if platform == service.PlatformMuse {
+		ids := modelListingSource(platform, h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform), service.DefaultMuseModelIDs())
+		if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
+			ids = apiKey.Group.ModelAllowlist.FilterForListing(ids)
+		}
+		writeModelsListResponse(c, service.MuseModelsList(ids))
+		return
+	}
+
 	// Get available models from account configurations for the selected group platform.
 	availableModels := h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform)
 	if platform == service.PlatformAnthropic {
@@ -1770,6 +1787,10 @@ func defaultModelIDsForPlatform(platform string) []string {
 		return xai.DefaultModelIDs()
 	case service.PlatformKling:
 		return service.DefaultKlingModelIDs()
+	case service.PlatformFlow:
+		return service.FlowModels()
+	case service.PlatformMuse:
+		return service.DefaultMuseModelIDs()
 	case service.PlatformOpenCodeGo:
 		return service.DefaultOpenCodeGoModelIDs()
 	case service.PlatformTypeSafe:

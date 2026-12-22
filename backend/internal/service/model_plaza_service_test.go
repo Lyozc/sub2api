@@ -35,6 +35,20 @@ func plazaPricedChannel(id int64, name string, groupIDs []int64, platform string
 	}
 }
 
+func TestListPlazaGroups_KlingHonorsGroupAllowlist(t *testing.T) {
+	ch := plazaPricedChannel(1, "video", []int64{10, 11}, PlatformKling, "kling-v3", "kling-v4")
+	groups := []Group{
+		{ID: 10, Platform: PlatformKling, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"kling-v3"}}},
+		{ID: 11, Platform: PlatformKling},
+	}
+	out, err := newPlazaService([]Channel{ch}, groups, nil).ListGroups(context.Background())
+	require.NoError(t, err)
+	require.Len(t, out, 2)
+	require.Len(t, out[0].Models, 1)
+	require.Equal(t, "kling-v3", out[0].Models[0].Name)
+	require.Len(t, out[1].Models, 2)
+}
+
 func TestListPlazaGroups_GroupCentricAggregation(t *testing.T) {
 	// 两个渠道挂同一分组:模型并入同一 PlazaGroup;无模型的分组不返回。
 	channels := []Channel{

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { klingReferences, klingSettings, model, preparingFirstFrame, klingReferenceCapabilities, addKlingReferenceFiles, addKlingReferenceURL, removeKlingReference, moveKlingKeyframe, usesDreaminaVideo, dreaminaAssetAccept, selectedReferenceError } from '@/composables/useVideoStudioEngine'
+import { klingReferences, klingSettings, model, preparingFirstFrame, klingReferenceCapabilities, addKlingReferenceFiles, addKlingReferenceURL, removeKlingReference, moveKlingKeyframe, usesDreaminaVideo, usesFlowVideo, dreaminaAssetAccept, selectedReferenceError } from '@/composables/useVideoStudioEngine'
 import { referenceImageLimit } from '@/composables/videoReferences'
 const { t } = useI18n()
 const referenceExample = '{{ref:1}}'
@@ -92,8 +92,8 @@ function addURL() { if (addKlingReferenceURL(url.value, kind.value)) url.value =
         {{ t(usesDreaminaVideo ? 'videoStudio.dreaminaUploadReference' : 'videoStudio.uploadReferences') }}
         <input type="file" :accept="usesDreaminaVideo ? dreaminaAssetAccept(kind) : 'image/png,image/jpeg,image/webp'" :multiple="kind !== 'input' && kind !== 'tail_image'" :disabled="preparingFirstFrame" :aria-label="t(usesDreaminaVideo ? 'videoStudio.dreaminaUploadReference' : 'videoStudio.uploadReferences')" @change="upload" />
       </label>
-      <label v-if="!usesDreaminaVideo" for="video-reference-url">{{ t('videoStudio.referenceURL') }}</label>
-      <div v-if="!usesDreaminaVideo" class="reference-url-row">
+      <label v-if="!usesDreaminaVideo && !usesFlowVideo" for="video-reference-url">{{ t('videoStudio.referenceURL') }}</label>
+      <div v-if="!usesDreaminaVideo && !usesFlowVideo" class="reference-url-row">
         <input id="video-reference-url" v-model="url" type="url" placeholder="https://…" :disabled="preparingFirstFrame || !options.length" @keydown.enter.prevent="addURL" />
         <button type="button" :disabled="!url.trim() || preparingFirstFrame || !options.length" @click="addURL">{{ t('videoStudio.addReference') }}</button>
       </div>
@@ -108,7 +108,7 @@ function addURL() { if (addKlingReferenceURL(url.value, kind.value)) url.value =
       <input v-model="klingReferences.preferMultiShots" type="checkbox" :disabled="limits.multi_shots_required" />{{ t('videoStudio.preferMultiShots') }}
     </label>
     <p class="reference-hint">
-      {{ t(usesDreaminaVideo ? (klingReferences.mode === 'reference' ? 'videoStudio.dreaminaReferenceOrder' : 'videoStudio.dreaminaFrameRatio') : 'videoStudio.referenceCombinationHint', { example: referenceExample }) }}
+      {{ t(usesFlowVideo ? (klingReferences.mode === 'reference' ? 'videoStudio.flowReference' : 'videoStudio.flowFrames') : usesDreaminaVideo ? (klingReferences.mode === 'reference' ? 'videoStudio.dreaminaReferenceOrder' : 'videoStudio.dreaminaFrameRatio') : 'videoStudio.referenceCombinationHint', { example: referenceExample }) }}
     </p>
     <p v-if="!usesDreaminaVideo && media.some(item => item.name.startsWith('video_'))" class="reference-hint">{{ t('videoStudio.referenceVideoBilling') }}</p>
   </section>

@@ -14,6 +14,7 @@
       </button>
     </div>
 
+    <slot />
     <!-- 灵感风格示例卡片 -->
     <section v-if="cards.length" class="pollo-showcase-section" :aria-label="t('canvas.studioTitle')">
       <div class="pollo-cards-grid">
@@ -65,6 +66,7 @@
       </div>
     </section>
   </div>
+  <slot v-else />
 </template>
 
 <script setup lang="ts">

@@ -11,6 +11,7 @@
       @submit.prevent="submit"
       @click="focus"
     >
+      <slot />
       <StudioSlashMenu
         ref="slashMenu"
         :model-value="draftText"
@@ -158,6 +159,10 @@
           :empty-text="t('imageStudio.noImageModels')"
           @change="setModel"
         />
+        <div v-if="!models.length" class="flex min-h-8 items-center gap-2 rounded-lg border border-amber-300/60 bg-amber-50 px-2 text-[11px] text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200" role="alert">
+          <span class="max-w-52 truncate">{{ t('imageStudio.noModelsRecovery') }}</span>
+          <button type="button" class="shrink-0 font-semibold underline" @click="retryInit">{{ t('imageStudio.retryInit') }}</button>
+        </div>
 
         <span class="pollo-sep" aria-hidden="true"></span>
 
@@ -200,24 +205,28 @@
                 <ChatDrawToolbarSelect :model-value="ratio" :options="ratioOptions" :label="t('canvas.aspectRatio')" @change="setRatio" />
               </div>
               <div class="mt-3 space-y-3">
-                <div>
-                  <div class="mb-1.5 text-[11px] font-semibold text-[var(--st-muted)]">{{ t('canvasChat.resolution') }}</div>
-                  <div class="grid grid-cols-2 gap-1.5">
+                <div v-if="format !== 'svg'">
+                  <div class="mb-1.5 flex items-center justify-between text-xs font-semibold text-[var(--st-muted)]">
+                    <span>{{ t('canvasChat.resolution') }}</span>
+                    <span v-if="requestedSize !== 'auto'" class="tabular-nums">{{ requestedSize.replace('x', ' × ') }}</span>
+                  </div>
+                  <div class="grid grid-cols-4 gap-1.5" role="group" :aria-label="t('canvasChat.resolution')">
                     <button
                       v-for="option in resolutionOptions"
                       :key="option.value"
                       type="button"
-                      class="h-8 rounded-lg border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--st-focus)] disabled:cursor-not-allowed disabled:opacity-40"
-                      :class="ratio ==='auto'
-                        ?'border-[var(--st-border)] bg-[var(--st-surface)] text-[var(--st-muted)]'
-                        : resolution === option.value
-                          ?'border-[var(--st-accent-border)] [background:var(--st-cta-gradient)] text-[var(--st-accent-on)] shadow-sm'
-                          :'border-[var(--st-border)] bg-[var(--st-panel)] text-[var(--st-text-soft)] hover:border-[var(--st-border-strong)]'"
-                      :disabled="ratio ==='auto'"
-                      :aria-pressed="resolution === option.value"
+                      class="min-h-9 rounded-lg border px-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--st-focus)] disabled:cursor-not-allowed disabled:opacity-50"
+                      :class="selectedResolution === option.value
+                        ? 'border-[var(--st-accent-border)] [background:var(--st-cta-gradient)] text-[var(--st-accent-on)] shadow-sm'
+                        : 'border-[var(--st-border)] bg-[var(--st-panel)] text-[var(--st-text-soft)] hover:border-[var(--st-border-strong)]'"
+                      :disabled="isGrok && option.value === '4k'"
+                      :aria-pressed="selectedResolution === option.value"
                       @click="setResolution(option.value)"
                     >{{ option.label }}</button>
                   </div>
+                  <p v-if="ratio === 'auto'" class="mt-1.5 text-xs text-[var(--st-muted)]">{{ t('canvasChat.fixedSizeRatio') }}</p>
+                  <p v-if="isGrok" class="mt-1.5 text-xs text-[var(--st-muted)]">{{ t('canvasChat.grokResolutionLimit') }}</p>
+                  <p v-else-if="selectedResolution === '2k' || selectedResolution === '4k'" class="mt-1.5 text-xs text-[var(--st-muted)]">{{ t('canvasChat.resolutionHint') }}</p>
                 </div>
                 <div>
                   <div class="mb-1.5 text-[11px] font-semibold text-[var(--st-muted)]">{{ t('imageStudio.quality') }}</div>
@@ -441,13 +450,13 @@ import { useAppStore } from '@/stores/app'
 import { confirmStudio } from '@/composables/useStudioConfirm'
 import { activeTab } from '@/composables/useInfiniteCanvas'
 import { shouldSendOnKeydown } from '@/composables/useStudioPreferences'
-import { models } from '@/composables/useImageStudioEngine'
+import { models, retryInit } from '@/composables/useImageStudioEngine'
 import {
   CHAT_RATIOS, CHAT_RESOLUTIONS, CHAT_COUNTS, QUALITIES, MAX_REFS, MAX_CHAT_COUNT,
   GIF_FRAMES_MIN, GIF_FRAMES_MAX, GIF_FRAME_MS_MIN, GIF_FRAME_MS_MAX,
   draftText, draftRefs, lockDraftRefs, ratio, resolution, quality, count, format, gifFrames, gifFrameMs, model, modelGroupId, polishEnabled, polishing, busy, turns, polishDraft,
   saveSettings, addDraftRefs, removeDraftRef, replaceDraftRef, reorderDraftRefs, sendDraft, stopAll,
-  resolveImageUnitPrice, formatUsdAmount,
+  resolveImageUnitPrice, formatUsdAmount, sizeForRatio, effectiveResolution, usesGrokGeometry,
   clampCount, clampGifFrames, clampGifFrameMs, type ChatQuality, type ChatFormat, type ChatResolution
 } from '@/composables/useChatDrawEngine'
 import { aiKeys, aiKeyId, aiModels, aiModel, aiOptionsLoading, createStudioDefaultKey, creatingStudioKey, initAIOptions, onAIKeyChange, rememberAIModel } from '@/composables/useAIPrompt'
@@ -525,8 +534,13 @@ const ratioOptions = computed<ToolbarOption[]>(() => [
 ])
 const RESOLUTION_LABELS: Record<ChatResolution, string> = {
   auto: 'resolutionAuto',
-  '1k': 'resolution1K'
+  '1k': 'resolution1K',
+  '2k': 'resolution2K',
+  '4k': 'resolution4K'
 }
+const isGrok = computed(() => usesGrokGeometry(model.value, activeModelOption.value?.platform))
+const selectedResolution = computed(() => effectiveResolution(resolution.value, ratio.value, format.value, isGrok.value))
+const requestedSize = computed(() => sizeForRatio(ratio.value, selectedResolution.value))
 const resolutionOptions = computed(() => CHAT_RESOLUTIONS.map(value => ({ value, label: t(`canvasChat.${RESOLUTION_LABELS[value]}`) })))
 const qualityOptions = computed<{ value: string; label: string }[]>(() => QUALITIES.map(q => ({ value: q, label: qualityLabelOf(t, q) })))
 const formatOptions = computed(() => [
@@ -545,7 +559,7 @@ watch(() => draftRefs.value.length, n => {
 })
 const singleOutput = computed(() => format.value === 'gif' || format.value === 'svg')
 const plannedCount = computed(() => (singleOutput.value ? 1 : count.value))
-const unitImagePrice = computed(() => resolveImageUnitPrice(activeModelOption.value, resolution.value, format.value))
+const unitImagePrice = computed(() => resolveImageUnitPrice(activeModelOption.value, selectedResolution.value, format.value))
 const estimatedImageCost = computed(() => {
   if (unitImagePrice.value === null) return ''
   return formatUsdAmount(unitImagePrice.value * plannedCount.value)
@@ -583,7 +597,7 @@ const settingsSummary = computed(() => {
   const summary = t('canvasChat.settingsSummary', {
     model: model.value || t('imageStudio.noImageModels'),
     ratio: ratio.value,
-    resolution: resolutionOptions.value.find(option => option.value === resolution.value)?.label,
+    resolution: resolutionOptions.value.find(option => option.value === selectedResolution.value)?.label,
     quality: qualityLabelOf(t, quality.value),
     count: t('canvasChat.countN', { n: plannedCount.value })
   })
@@ -592,7 +606,7 @@ const settingsSummary = computed(() => {
 })
 const polloCompactSummary = computed(() => {
   const parts = [ratio.value === 'auto' ? t('canvasChat.ratioAuto') : ratio.value]
-  if (resolution.value !== 'auto') parts.push(resolution.value.toUpperCase())
+  if (selectedResolution.value !== 'auto') parts.push(selectedResolution.value.toUpperCase())
   if (quality.value !== 'auto') parts.push(qualityLabelOf(t, quality.value))
   if (format.value !== 'auto') parts.push(format.value.toUpperCase())
   parts.push(t('canvasChat.countN', { n: plannedCount.value }))
@@ -648,7 +662,11 @@ function setModel(v: ToolbarValue) {
   saveSettings()
 }
 function setRatio(v: ToolbarValue) { ratio.value = String(v); saveSettings() }
-function setResolution(v: ChatResolution) { resolution.value = v; saveSettings() }
+function setResolution(v: ChatResolution) {
+  if (ratio.value === 'auto' && v !== 'auto') ratio.value = '1:1'
+  resolution.value = v
+  saveSettings()
+}
 function setQuality(v: ToolbarValue) { quality.value = v as ChatQuality; saveSettings() }
 function setCount(v: ToolbarValue) {
   count.value = clampCount(v)

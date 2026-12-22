@@ -147,6 +147,10 @@
         {{ t('imageStudio.retry') }}
       </button>
     </div>
+    <div v-if="!reverseOpen && modelsReady && !models.length && !initError" class="studio-notice warning" role="alert">
+      <span>{{ t('videoStudio.noModelsRecovery') }}</span>
+      <button type="button" @click="retryInit">{{ t('imageStudio.retryInit') }}</button>
+    </div>
     <div v-if="!reverseOpen" ref="resultList" class="results-scroll">
       <div v-if="conversationInitError" class="empty-results" role="alert">
         <p>{{ conversationInitError }}</p>
@@ -268,6 +272,7 @@
         </ul>
       </section>
       <form class="composer pollo-omni-box" @submit.prevent="send" @dragover.prevent @drop.prevent="onRefDrop" @paste="onPaste">
+        <StudioCloudTabs v-if="isHeroEmpty" />
         <StudioSlashMenu
           ref="slashMenu"
           :model-value="prompt"
@@ -678,7 +683,9 @@
     </template>
 
     <template v-if="isHeroEmpty" #heroFooter>
-      <StudioPolloShowcase kind="video" @pick="applyShowcasePrompt" />
+      <StudioPolloShowcase kind="video" @pick="applyShowcasePrompt">
+        <StudioCloudGallery v-if="cloud?.enabled.value && activeTab === 'video'" mode="video" />
+      </StudioPolloShowcase>
     </template>
 
     <template #overlay>
@@ -696,6 +703,9 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import StudioLegacyHistory from './StudioLegacyHistory.vue'
 import StudioPolloHeroHeader from './StudioPolloHeroHeader.vue'
+import StudioCloudTabs from './StudioCloudTabs.vue'
+import StudioCloudGallery from './StudioCloudGallery.vue'
+import { useCloud, useCloudStart } from './studioCloud'
 import StudioPolloShowcase from './StudioPolloShowcase.vue'
 import StudioPromptPicker from './StudioPromptPicker.vue'
 import StudioSlashMenu, { type SlashActionName } from './StudioSlashMenu.vue'
@@ -759,6 +769,7 @@ import {
   hasKlingReferenceControls,
   activeKlingReferences,
   usesDreaminaVideo,
+  usesFlowVideo,
   selectedReferenceError,
   klingReferences,
   removeKlingReference,
@@ -870,7 +881,7 @@ const hasAdvancedSettings = computed(
 const klingResolutionOptions = KLING_VIDEO_RESOLUTIONS
 const supportedResolutions = computed(() => capabilities.value.resolutions)
 const resolutionOptions = computed(() =>
-  isKling.value ? klingResolutionOptions : supportedResolutions.value.includes('') ? ['', ...RESOLUTIONS] : RESOLUTIONS
+  usesFlowVideo.value ? supportedResolutions.value : isKling.value ? klingResolutionOptions : supportedResolutions.value.includes('') ? ['', ...RESOLUTIONS] : RESOLUTIONS
 )
 const durationValid = computed(() => videoDurationAllowed(seconds.value, capabilities.value))
 const cfgValid = computed(
@@ -907,7 +918,7 @@ const selectedResolution = computed<string>({
     if (isKling.value) {
       if (klingResolutionOptions.includes(value as (typeof klingResolutionOptions)[number]))
         klingSettings.value.resolution = value as (typeof klingResolutionOptions)[number]
-    } else if (value === '' || RESOLUTIONS.includes(value as (typeof RESOLUTIONS)[number]))
+    } else if (value === '' || (usesFlowVideo.value && value === '360p') || RESOLUTIONS.includes(value as (typeof RESOLUTIONS)[number]))
       resolution.value = value as typeof resolution.value
   }
 })
@@ -969,6 +980,7 @@ const canSend = computed(
   () =>
     conversationsReady.value &&
     modelsReady.value &&
+    (!usesFlowVideo.value || estimatedUnitPrice.value != null) &&
     durationValid.value &&
     capabilities.value.resolutions.includes(selectedResolution.value) &&
     validVideoQuantity(quantity.value) &&
@@ -995,6 +1007,7 @@ const canSubmitQueue = computed(
   () =>
     conversationsReady.value &&
     modelsReady.value &&
+    (!usesFlowVideo.value || estimatedUnitPrice.value != null) &&
     durationValid.value &&
     capabilities.value.resolutions.includes(selectedResolution.value) &&
     validVideoQuantity(quantity.value) &&
@@ -1014,6 +1027,7 @@ const sendDisabledReason = computed(() => {
     return t('videoStudio.concurrencyLimit', { max: MAX_CONCURRENT_VIDEO_TASKS })
   }
   if (!modelsReady.value || !selectedModel.value || initError.value) return t('canvas.sendBlockedNoModel')
+  if (usesFlowVideo.value && estimatedUnitPrice.value == null) return t('videoStudio.flowUnavailable')
   if (mode.value === 'i2v' && (hasKlingReferenceControls() ? Boolean(selectedReferenceError()) : refImages.value.length === 0)) {
     return referenceHint.value || t('canvas.sendBlockedNoFirstFrame')
   }
@@ -1296,6 +1310,7 @@ const compactViewport = window.matchMedia('(max-width: 860px)')
 const railCollapsed = ref(compactViewport.matches || !studioPreferences.autoOpenHistory)
 function onCompactViewport(event: MediaQueryListEvent) { if (event.matches) railCollapsed.value = true }
 const fullscreen = ref(false)
+const cloud = useCloud()
 const isHeroEmpty = computed(
   () =>
     !reverseOpen.value &&
@@ -1642,8 +1657,18 @@ onMounted(() => {
   void initAIOptions()
   syncTicker()
 })
+useCloudStart('video', conversationsReady, () => {
+  const refs = klingReferences.value
+  if (activeCount.value || prompt.value || refImages.value.length || refs.images.length || refs.frames.length ||
+    refs.media.length || videoStoryboardQueue.value.length || conversationStorageError.value || conversationInitError.value) return
+  reverseOpen.value = false
+  search.value = ''
+  resultFilter.value = 'all'
+  if (canvasTasks.value.length) newVideoConversation()
+})
 onUnmounted(() => {
   unregisterTopbar?.()
+  unregisterTopbar = undefined
   invalidatePolish()
   window.removeEventListener('studio-session-ended', onSessionEnded)
   compactViewport.removeEventListener('change', onCompactViewport)

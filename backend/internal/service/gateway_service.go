@@ -903,6 +903,7 @@ type GatewayService struct {
 	userGroupRateResolver *userGroupRateResolver
 	userGroupRateCache    *gocache.Cache
 	userGroupRateSF       singleflight.Group
+	museCatalogSF         singleflight.Group
 	modelsListCache       *gocache.Cache
 	modelsListCacheTTL    time.Duration
 
@@ -1574,7 +1575,7 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 	// Collect unique models from all accounts
 	modelSet := make(map[string]struct{})
 	hasAnyMapping := false
-
+	var museCtx context.Context
 	for _, acc := range accounts {
 		// Default passthrough accepts models independently of model_mapping, so a
 		// stale mapping on a passthrough account must not narrow the public list.
@@ -1597,6 +1598,21 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 				modelSet[model] = struct{}{}
 				hasAnyMapping = true
 			}
+		} else if acc.Platform == PlatformFlow {
+			for _, model := range FlowModels() {
+				modelSet[model] = struct{}{}
+			}
+			hasAnyMapping = true
+		} else if acc.Platform == PlatformMuse {
+			if museCtx == nil {
+				var cancel context.CancelFunc
+				museCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+			}
+			for _, model := range s.museModels(museCtx, &acc) {
+				modelSet[model] = struct{}{}
+			}
+			hasAnyMapping = true
 		} else if acc.IsOllamaCloud() {
 			// ollama_cloud 空 mapping：extra.allowed_models 清单即公开模型
 			// 列表（空映射下公开名=出站名）；无清单（deny-all）账号不贡献

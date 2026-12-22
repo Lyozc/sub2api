@@ -9,8 +9,10 @@ import admin from './admin'
 import misc from './misc'
 import studioChatRoles from './studioChatRoles'
 import studioAgentHome from './studioAgentHome'
+import videoDocs from './videoDocs'
 
 export default {
+  videoDocs,
   adminAccessKeys,
   mcp,
   studioChatRoles,

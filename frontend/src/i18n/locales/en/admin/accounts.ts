@@ -662,6 +662,8 @@ export default {
       addMethod: 'Add Method',
       setupTokenLongLived: 'Setup Token (Long-lived)',
       baseUrl: 'Base URL',
+      museBaseUrl: 'Enter your Muse2API server URL without /admin. Use HTTPS over public networks.',
+      flowBaseUrl: 'Enter the Flow2API URL, e.g. https://flow.example.com/v1.',
       baseUrlHint: 'Leave default for official Anthropic API',
       apiKeyRequired: 'API Key *',
       apiKeyPlaceholder: 'sk-ant-api03-...',

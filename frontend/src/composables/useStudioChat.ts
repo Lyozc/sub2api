@@ -168,7 +168,7 @@ export async function selectChatKey(keyId: number | null) {
   const selected = chatKeys.value.find(key => key.id === keyId)
   try {
     if (selected) {
-      const models = (await listChatModelsForKey(selected.key)).filter(model => !/(embed|rerank|whisper|(?:^|[-_/])tts(?:$|[-_/])|moderation|transcrib|realtime)/i.test(model))
+      const models = (await listChatModelsForKey(selected.key)).filter(model => !/^(?:muse-image|muse-video|omni-1\.2-flash|veo-3\.1)(?:-|$)/i.test(model) && !/(embed|rerank|whisper|(?:^|[-_/])tts(?:$|[-_/])|moderation|transcrib|realtime)/i.test(model))
       if (!state.current() || sequence !== optionSequence) return
       chatModels.value = [...new Set(models)]
       let savedModel = ''

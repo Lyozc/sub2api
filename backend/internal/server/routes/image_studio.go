@@ -47,7 +47,7 @@ func RegisterImageStudioRoutes(
 		switch getGroupPlatform(c) {
 		case service.PlatformOpenAI:
 			h.OpenAIGateway.Images(c)
-		case service.PlatformGrok:
+		case service.PlatformGrok, service.PlatformMuse:
 			h.OpenAIGateway.GrokImages(c)
 		default:
 			service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)

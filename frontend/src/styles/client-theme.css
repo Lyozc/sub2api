@@ -1,0 +1,84 @@
+/* The studio skies provide the hue anchors. Keep text, controls and cards
+   opaque enough to read independently of the artwork behind them. */
+:is(.client-shell--proof, .client-overlay--proof, .client-command--proof, .studio-shell, .studio-page) {
+  --client-paper: #f5f3fc;
+  --client-rail: #eeeafb;
+  --client-panel: #fffdff;
+  --client-elevated: #f0edfa;
+  --client-thumb: #fffdff;
+  --client-ink: #282445;
+  --client-muted: #5f597b;
+  --client-line: #ded9ef;
+  --client-line-strong: #c3bada;
+  --client-accent: #5342a3;
+  --client-accent-soft: #ded7fb;
+  --client-on-accent: #ffffff;
+  --client-cta: #5949ad;
+  --client-cta-hover: #493996;
+  --client-on-cta: #ffffff;
+  --client-signal: #315f99;
+  --client-hover: #e6e0f6;
+  --client-focus: #6450ba;
+  --client-card-shadow: 0 2px 6px -3px #544eaa10, 0 9px 24px -16px #544eaa24;
+  --client-thumb-shadow: 0 1px 5px #554eaa1c;
+  --client-chrome-shadow: 0 12px 32px -14px #3b32654d;
+  --client-glass-bg: #f4effbea;
+  --client-glass-panel: #fffdfff2;
+  --client-glass-border: #ffffffaa;
+
+  --cloud-top: #e9e5fc;
+  --cloud-toolbar: #e3def9;
+  --cloud-toolbar-ink: #393362;
+  --cloud-control: #ffffff57;
+  --cloud-control-hover: #ffffffa8;
+  --cloud-control-line: #7063af3b;
+  --cloud-horizon: #f9e5ee;
+  --cloud-tint: #e8def9ed;
+  --cloud-edge: #ffffffbe;
+  --cloud-star: #6550ac;
+  --cloud-shadow: #50347426;
+
+  --client-panel-radius: 14px;
+  --client-control-radius: 10px;
+  --client-segment-radius: 7px;
+}
+
+.dark :is(.client-shell--proof, .client-overlay--proof, .client-command--proof, .studio-shell, .studio-page):not([data-studio-theme="light"]),
+:is(.studio-shell, .studio-page)[data-studio-theme="dark"] {
+  --client-paper: #0c1c34;
+  --client-rail: #102440;
+  --client-panel: #142b49;
+  --client-elevated: #1b3657;
+  --client-thumb: #284972;
+  --client-ink: #f0f5ff;
+  --client-muted: #b5c8e6;
+  --client-line: #2c4667;
+  --client-line-strong: #49658a;
+  --client-accent: #b2ceff;
+  --client-accent-soft: #25446d;
+  --client-on-accent: #0e2447;
+  --client-cta: #495ebd;
+  --client-cta-hover: #4053af;
+  --client-on-cta: #ffffff;
+  --client-signal: #92d4ff;
+  --client-hover: #213e60;
+  --client-focus: #a9caff;
+  --client-card-shadow: 0 4px 18px -10px #040e2361, inset 0 1px 0 #d1eaff08;
+  --client-thumb-shadow: 0 2px 6px #05142a40;
+  --client-chrome-shadow: 0 16px 38px -12px #020f25a6;
+  --client-glass-bg: #102440eb;
+  --client-glass-panel: #152e4ff5;
+  --client-glass-border: #b8d8ff30;
+
+  --cloud-top: #0e2447;
+  --cloud-toolbar: #14345b;
+  --cloud-toolbar-ink: #edf5ff;
+  --cloud-control: #aacfff12;
+  --cloud-control-hover: #aacfff26;
+  --cloud-control-line: #aacfff3d;
+  --cloud-horizon: #282f57;
+  --cloud-tint: #0e25478c;
+  --cloud-edge: #a7ceff4a;
+  --cloud-star: #ffdfa9;
+  --cloud-shadow: #02112d4d;
+}

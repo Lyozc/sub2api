@@ -127,6 +127,7 @@ function formatDate(timestamp: number) { return new Intl.DateTimeFormat(locale.v
 .chat-history-note { margin: 0; font-size: 10px; line-height: 1.5; }
 .chat-history-select:focus-visible { outline: 2px solid var(--st-focus); outline-offset: 3px; border-radius: 4px; }
 @media (hover: hover) and (min-width: 1024px) {
+  .chat-history-item:not(:hover):not(:focus-within) .chat-history-title { padding-right: 0; }
   .chat-history-actions { opacity: 0; pointer-events: none; }
   .chat-history-item:hover .chat-history-actions, .chat-history-item:focus-within .chat-history-actions { opacity: 1; pointer-events: auto; }
 }

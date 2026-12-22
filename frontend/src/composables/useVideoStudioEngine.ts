@@ -37,7 +37,7 @@ export const SIZE_PRESETS = [
 export const QUANTITIES = [1, 2, 3, 4]
 export const MAX_CONCURRENT_VIDEO_TASKS = 6
 export const FALLBACK_VIDEO_MODELS = ['grok-imagine-video-1.5', 'grok-imagine-video']
-const VIDEO_MODEL_PATTERN = /(video|imagine|seedance|veo|sora|kling)/i
+const VIDEO_MODEL_PATTERN = /(video|imagine|seedance|omni-1\.2-flash|veo|sora|kling)/i
 const POLL_INTERVAL_MS = 5000
 const POLL_TIMEOUT_MS = 45 * 60 * 1000
 // 连续轮询错误容忍次数(网络抖动不立即判死)
@@ -50,7 +50,7 @@ const DREAMINA_REQUEST_TIMEOUT_MS = 200000
 // ===== 类型 =====
 // 模型选项带所属分组:工作台密钥按分组各一把(多个 grok/composite 视频分组同台),
 // 生成时经 X-Video-Studio-Group 头路由到对应分组。
-export interface VideoModelOption { id: string; group_id: number; group_name: string; platform?: string; provider?: 'dreamina'; capabilities?: VideoCapabilitySet; unit_prices?: Record<string, number>; pro_unit_prices?: Record<string, number> }
+export interface VideoModelOption { id: string; group_id: number; group_name: string; platform?: string; provider?: 'dreamina' | 'flow'; capabilities?: VideoCapabilitySet; unit_prices?: Record<string, number>; pro_unit_prices?: Record<string, number> }
 
 function toOptions(ids: string[]): VideoModelOption[] {
   return ids.map(id => ({ id, group_id: 0, group_name: '' }))
@@ -83,6 +83,8 @@ export function formatVideoUsdAmount(amount: number): string {
 export interface VideoTask {
   taskId: number
   remoteId: string
+  flowSourceId?: string
+  canExtend?: boolean
   submissionKey?: string
   submissionUnconfirmed?: boolean
   submissionRecovering?: boolean
@@ -131,6 +133,8 @@ export interface VideoHistoryItem {
   ts: number
   model: string
   provider?: VideoModelOption['provider']
+  remoteId?: string
+  canExtend?: boolean
   prompt: string
   seconds: number
   resolution: string
@@ -155,7 +159,7 @@ export const model = ref(FALLBACK_VIDEO_MODELS[0])
 export const modelGroupId = ref<number | null>(null)
 export const initError = ref('')
 export const mode = ref<'t2v' | 'i2v'>('t2v')
-export const resolution = ref<'' | '480p' | '720p' | '1080p'>('720p')
+export const resolution = ref<'' | '360p' | '480p' | '720p' | '1080p'>('720p')
 export const videoSize = ref('auto')
 export const seconds = ref(6)
 export const quantity = ref(1)
@@ -166,12 +170,13 @@ export const refImages = ref<RefImage[]>([])
 export const klingReferences = ref(emptyVideoReferences())
 function selectedOption() { return models.value.find(o => o.id === model.value && (modelGroupId.value == null || o.group_id === modelGroupId.value)) }
 export const usesDreaminaVideo = computed(() => selectedOption()?.provider === 'dreamina')
+export const usesFlowVideo = computed(() => selectedOption()?.platform === 'flow')
 export function klingReferenceCapabilities() {
   const supplied = selectedOption()?.capabilities
   return { frames: videoCapabilities(model.value,'i2v',supplied), reference: videoCapabilities(model.value,'reference',supplied) }
 }
 export function hasKlingReferenceControls() {
-  if (!/^kling/i.test(model.value) && !usesDreaminaVideo.value) return false
+  if (!/^kling/i.test(model.value) && !usesDreaminaVideo.value && !usesFlowVideo.value) return false
   const caps = klingReferenceCapabilities()
   return !!(caps.frames.references || caps.reference.references)
 }
@@ -188,7 +193,7 @@ export function activeKlingReferences(): VideoReferences {
 }
 export function selectedReferenceError(refs = activeKlingReferences(), caps: VideoCapabilities = selectedVideoCapabilities()) {
   const error = validateVideoReferences(refs, caps.references, klingSettings.value.sound)
-  if (error || !usesDreaminaVideo.value) return error
+  if (error || (!usesDreaminaVideo.value && !usesFlowVideo.value)) return error
   const files = [...refs.images, ...refs.media]
   if (files.some(item => !item.file)) return 'dreaminaReferenceFilesOnly'
   if (files.length < (caps.min_references ?? 0) ||
@@ -446,7 +451,8 @@ async function fileToDataUrl(file: File): Promise<string> {
 
 async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
   const option = models.value.find(o => o.id === task.model && (task.groupId == null || o.group_id === task.groupId))
-  const caps = videoCapabilities(task.model, task.references?.mode === 'reference' ? 'reference' : task.mode, option?.capabilities)
+  const caps = task.flowSourceId ? option?.capabilities?.extend : videoCapabilities(task.model, task.references?.mode === 'reference' ? 'reference' : task.mode, option?.capabilities)
+  if (!caps) throw new Error(t('videoStudio.flowUnavailable'))
   const selectedResolution = /^kling/i.test(task.model) ? task.klingSettings?.resolution || '' : task.resolution
   if (!caps.resolutions.includes(selectedResolution)) throw new Error(t('videoStudio.unsupportedResolution'))
   if (!videoDurationAllowed(task.seconds, caps)) throw new Error(t('videoStudio.invalidModelDuration'))
@@ -455,6 +461,7 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
     prompt: task.prompt,
     duration: task.seconds
   }
+  if (task.flowSourceId) payload.source_task_id = task.flowSourceId
   if (/^kling/i.test(task.model)) {
     const settings = task.klingSettings || defaultKlingSettings()
     payload.resolution = settings.resolution || caps.default_resolution
@@ -519,6 +526,7 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
 }
 
 interface TaskStatus {
+  can_extend?: boolean
   status?: string
   state?: string
   progress?: number
@@ -911,6 +919,7 @@ async function runTask(task: VideoTask) {
       if (phase === 'done') {
         // 视频已生成并计费:下载失败只影响取片,不把上游任务整个判死
         task.upstreamDone = true
+        if (task.provider === 'flow') task.canExtend = statusRaw.can_extend === true
         tasks.value = [...tasks.value]
         await finishDownload(task)
         return
@@ -974,6 +983,38 @@ export function cancelPending() {
   tasks.value = [...tasks.value]
 }
 
+export function flowExtensionOptions(task: VideoTask) {
+  if (task.provider !== 'flow' || !task.canExtend || !task.remoteId || task.status !== 'done' ||
+      Date.now() - task.submittedAt >= 86400000) return
+  const option = models.value.find(o => o.platform === 'flow' && o.id === task.model && o.group_id === task.groupId)
+  const caps = option?.capabilities?.extend
+  const price = option?.unit_prices?.[task.resolution]
+  if (caps && price != null && caps.resolutions.includes(task.resolution)) return { caps, price }
+}
+
+export function extendFlow(source: VideoTask, text: string, duration: number) {
+  const option = flowExtensionOptions(source)
+  if (!option || !option.caps.durations.includes(duration) || !text.trim() || text.trim().length > option.caps.prompt_max) {
+    appStore().showError(t('videoStudio.flowUnavailable'))
+    return false
+  }
+  if (activeVideoTaskCount.value >= MAX_CONCURRENT_VIDEO_TASKS) {
+    appStore().showError(t('videoStudio.concurrencyLimit', { max: MAX_CONCURRENT_VIDEO_TASKS }))
+    return false
+  }
+  const task = reactive<VideoTask>({
+    taskId: Number.parseInt(studioId().replace(/-/g, '').slice(0, 13), 16),
+    remoteId: '', submissionKey: videoSubmissionKey(), status: 'pending', provider: 'flow',
+    flowSourceId: source.remoteId, model: source.model, groupId: source.groupId, videoSize: source.videoSize,
+    resolution: source.resolution, unitPrice: option.price, prompt: text.trim(), seconds: duration,
+    mode: 't2v', submittedAt: Date.now(), owner: sessionOwnerKey(), sessionEpoch,
+    conversationId: source.conversationId
+  })
+  tasks.value = [task, ...tasks.value]
+  void runTask(task)
+  return true
+}
+
 export function submitBatch(conversationId?: string, overrideQuantity?: number): VideoTask[] {
   if (initError.value || !prompt.value.trim() || preparingFirstFrame.value) return []
   const caps = selectedVideoCapabilities()
@@ -1016,6 +1057,10 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
   const rawPriceTable = isProMode ? selectedOption?.pro_unit_prices : selectedOption?.unit_prices
   const rawUnitPrice = rawPriceTable?.[effResolution]
   const snapshotUnitPrice = typeof rawUnitPrice === 'number' && Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0 ? rawUnitPrice : undefined
+  if (selectedOption?.platform === 'flow' && snapshotUnitPrice == null) {
+    appStore().showError(t('videoStudio.flowUnavailable'))
+    return []
+  }
   for (let i = 0; i < n; i++) {
     const task = reactive<VideoTask>({
       taskId: Number.parseInt(studioId().replace(/-/g, '').slice(0, 13), 16),
@@ -1180,6 +1225,8 @@ async function saveHistory(task: VideoTask) {
     ts: Date.now(),
     model: task.model,
     provider: task.provider,
+    remoteId: task.provider === 'flow' ? task.remoteId : undefined,
+    canExtend: task.canExtend,
     prompt: task.prompt,
     seconds: task.seconds,
     resolution: task.resolution,

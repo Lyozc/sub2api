@@ -1,3 +1,5 @@
+@import './styles/client-theme.css';
+
 /*
  * 主色和深色背景的色值。Tailwind 的 primary-* / dark-* 都读这里的变量：
  * 浅色模式保持原有紫色；用户端深色（html.dark:not(.admin-shell)）使用午夜靛蓝；

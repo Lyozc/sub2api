@@ -1,4 +1,5 @@
 import { videoCapabilities } from '@/composables/videoModelCapabilities'
+import type { ModelAllowlistState } from './groupModelAllowlist'
 
 export const grokVideoPriceResolutions = [
   { key: '480p', label: '480p' },
@@ -52,12 +53,14 @@ const dreaminaVideoResolutions: Record<string, string[]> = {
 }
 
 export function videoPriceResolutions(platform = 'grok') {
+  if (platform === 'flow') return ['360p','720p'].map(key => ({ key, label: key }))
   return platform === 'kling'
     ? [{ key: '360p', label: '360p' }, ...grokVideoPriceResolutions, { key: '2k', label: '2K' }, { key: '4k', label: '4K' }]
     : [...grokVideoPriceResolutions]
 }
 
 export function videoModelSupportsResolution(model: string, resolution: string, platform = 'grok') {
+  if (platform === 'flow') return resolution === '720p' || (model === 'omni-1.2-flash' && resolution === '360p')
   // Keep pre-existing custom models editable. Only disable verified unsupported tiers.
   const dreamina = dreaminaVideoResolutions[model]
   if (platform === 'kling' && dreamina) return dreamina.includes(resolution)
@@ -66,6 +69,7 @@ export function videoModelSupportsResolution(model: string, resolution: string, 
 }
 
 function knownFamilies(platform: string) {
+  if (platform === 'flow') return ['omni-1.2-flash', 'veo-3.1-lite', 'veo-3.1-fast', 'veo-3.1-quality'].map(key => ({ key, label: key }))
   return platform === 'kling'
     ? [...klingVideoPriceFamilies, ...Object.keys(dreaminaVideoResolutions).map(key => ({ key, label: key }))]
     : grokVideoPriceFamilies
@@ -142,4 +146,54 @@ export function videoModelPriceFamilyRows(form: VideoModelPricesForm, platform =
     .sort()
     .map((key) => ({ key, label: key }))
   return [...knownFamilies(platform), ...extra]
+}
+
+// The relay also exposes Dreamina models that aren't in the native Kling catalog.
+export function klingModelCandidates(models: string[], form: VideoModelPricesForm) {
+  const ids = new Set(models)
+  for (const { key } of videoModelPriceFamilyRows(form, 'kling')) {
+    if (!models.some(id => normalizeFamily(id) === key)) ids.add(key)
+  }
+  return [...ids]
+}
+
+function matchesFamily(id: string, family: string) {
+  if (!id.includes('*')) return normalizeFamily(id) === family
+  const parts = id.toLowerCase().split('*')
+  const first = parts.shift()!
+  const last = parts.pop()!
+  if (!family.startsWith(first) || !family.endsWith(last)) return false
+  let offset = first.length
+  for (const part of parts) {
+    const index = family.indexOf(part, offset)
+    if (index < 0) return false
+    offset = index + part.length
+  }
+  return offset <= family.length - last.length
+}
+
+export function visibleVideoPriceRows(form: VideoModelPricesForm, platform: string, state: ModelAllowlistState, showAll: boolean) {
+  const rows = videoModelPriceFamilyRows(form, platform)
+  if (platform !== 'kling') return rows
+  if (!state.enabled) {
+    // Cleared fields are '' until save; keep the editor mounted while retyping a price.
+    return showAll ? rows : rows.filter(({ key }) => Object.values(form[key] ?? {}).some(value => value != null))
+  }
+  const selected = state.items.length ? state.items.filter(item => item.selected).map(item => item.id) : state.savedModels
+  return rows.filter(({ key }) => selected.some(id => matchesFamily(id, key)))
+}
+
+export function klingFamilyUsesWildcard(state: ModelAllowlistState, family: string) {
+  return state.enabled && state.items.some(item =>
+    item.selected && item.id.includes('*') && matchesFamily(item.id, family))
+}
+
+// Removing a model changes admission only. Keep its saved prices for re-enabling.
+export function removeKlingFamily(state: ModelAllowlistState, family: string) {
+  if (!state.items.length || klingFamilyUsesWildcard(state, family)) return
+  for (const item of state.items) {
+    if (!state.enabled) item.selected = !item.id.includes('*')
+    if (matchesFamily(item.id, family)) item.selected = false
+  }
+  state.enabled = true
 }

@@ -1066,53 +1066,21 @@ onMounted(() => {
   }
 }
 
-/* Signature Balance Pass: Apple Card / Cash inspired obsidian-ink pass */
 .dashboard-balance {
-  --client-panel: #17161f;
-  --client-elevated: #23222e;
-  --client-hover: #262533;
-  --client-line: #323042;
-  --client-line-strong: #45425a;
-  --client-ink: #f5f5f7;
-  --client-muted: #bdbcc8;
-  --client-accent: #cbbdff;
-  --client-accent-soft: #2b2442;
-  --client-on-accent: #140d26;
   align-self: stretch;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(125% 95% at 0% 0%, rgb(139 92 246 / 16%), transparent 58%),
-    linear-gradient(180deg, #1b1a24 0%, #14131b 100%);
   color: var(--client-ink);
-  box-shadow: 0 8px 24px -12px rgb(15 12 30 / 35%), inset 0 1px 0 rgb(255 255 255 / 9%);
-}
-:global(.dark) .dashboard-balance {
-  --client-panel: #191c2e;
-  --client-elevated: #232740;
-  --client-hover: #282c48;
-  --client-line: #303554;
-  --client-line-strong: #434972;
-  --client-ink: #f0f1fa;
-  --client-muted: #aeb4d4;
-  --client-accent: #a5b4fc;
-  --client-accent-soft: #252a54;
-  --client-on-accent: #0f1126;
-  --client-cta: #575be6;
-  --client-cta-hover: #5f63eb;
-  --client-on-cta: #ffffff;
-  background:
-    radial-gradient(125% 95% at 0% 0%, rgb(99 102 241 / 24%), transparent 60%),
-    linear-gradient(180deg, #1d2138 0%, #151829 100%);
-  box-shadow: 0 12px 30px -14px rgb(4 5 16 / 68%), inset 0 1px 0 rgb(210 218 255 / 10%);
+  background: linear-gradient(125deg, var(--cloud-toolbar), var(--cloud-horizon));
+  border-color: var(--cloud-control-line);
 }
 .dashboard-balance .dashboard-button:not(.is-primary) {
-  background: rgb(255 255 255 / 6%);
-  border-color: rgb(255 255 255 / 14%);
+  background: var(--cloud-control);
+  border-color: var(--cloud-control-line);
 }
 .dashboard-balance .dashboard-button:not(.is-primary):hover:not([disabled]) {
-  background: rgb(255 255 255 / 12%);
-  border-color: rgb(255 255 255 / 24%);
+  background: var(--cloud-control-hover);
+  border-color: var(--client-line-strong);
 }
 .dashboard-balance .dashboard-section-head {
   min-height: 28px;

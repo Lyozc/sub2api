@@ -9,6 +9,8 @@ export interface StudioTopbarBinding {
   newDisabled?: () => boolean
 }
 
+export const studioHomeRequest = ref(0)
+
 export const studioTopbarBindings = reactive<Partial<Record<StudioMode, StudioTopbarBinding>>>({})
 
 export const studioModeDoneFlags = reactive<Record<StudioMode, boolean>>({

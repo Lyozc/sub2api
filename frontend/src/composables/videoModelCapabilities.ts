@@ -4,11 +4,14 @@ import catalog from '../../../backend/internal/service/video_capabilities.json'
 // text/image-to-video schemas. A newer model does not imply a higher resolution.
 export const GROK_VIDEO_RESOLUTIONS = ['480p', '720p', '1080p'] as const
 export const KLING_VIDEO_RESOLUTIONS = ['', '720p', '1080p', '4k'] as const
-export type VideoResolution = typeof GROK_VIDEO_RESOLUTIONS[number] | typeof KLING_VIDEO_RESOLUTIONS[number]
+export type VideoResolution = typeof GROK_VIDEO_RESOLUTIONS[number] | typeof KLING_VIDEO_RESOLUTIONS[number] | '360p'
 
 export function videoModelResolutions(model: string): readonly VideoResolution[] {
   const id = model.trim().toLowerCase().replace(/_/g, '-')
   if (/^grok-imagine-video-1\.5(?:-preview|-lite)?$/.test(id)) return GROK_VIDEO_RESOLUTIONS
+  if (id === 'omni-1.2-flash') return ['720p', '360p']
+  if (/^veo-3\.1-(lite|fast|quality)$/.test(id)) return ['720p']
+  if (id === 'muse-video' || id === 'muse-video-2.0') return ['720p', '1080p']
   if (id === 'grok-imagine-video') return ['480p', '720p']
   if (/^kling-(?:video-)?v?4[.-]5-preview$/.test(id)) return ['480p', '1080p']
   if (/^kling-(?:video-)?v?4(?:[.-]0)?-flash$/.test(id)) return ['', '720p']
@@ -63,9 +66,10 @@ export interface VideoCapabilities {
   reference_counts?: number[]
   references?: VideoReferenceLimits
 }
-export type VideoCapabilitySet = Partial<Record<'t2v' | 'i2v' | 'reference', VideoCapabilities>>
+export type VideoCapabilitySet = Partial<Record<'t2v' | 'i2v' | 'reference' | 'extend', VideoCapabilities>>
 function capabilityID(model: string) {
   let id = model.trim().toLowerCase().replace(/_/g, '-')
+  if (id === 'muse-video-2.0') return 'muse-video'
   if (!id.startsWith('kling-')) return id
   id = id.replace(/^kling-(?:video-)?v?/, '').replace(/\./g, '-')
   if (id === '3' || id === '4') id += '-0'

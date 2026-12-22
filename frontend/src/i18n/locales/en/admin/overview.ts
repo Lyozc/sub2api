@@ -1109,8 +1109,13 @@ export default {
         afterMultiplier: "After multiplier: {price} / sec",
         unsupportedResolution: "Not supported",
         inheritPrice: "Use shared rate",
+        museDescription: "Prices are in USD per second at the requested resolution and duration. Successful videos are billed once.",
+        flowDescription: 'Set a price per second by model and resolution. Unpriced tiers are disabled. Extensions use the base model rate for added seconds only.',
+        flowOverride: 'Allow both the base model and its -extend variant to enable extensions.',
         klingDescription: "Configure Kling prices in USD per second. Set shared 720p / 1080p rates, then override each model below. Configure 4K on supported model rows. Empty cells retain the existing pricing fallback; they do not mean free.",
-        klingOverridesDescription: "Enter the per-second price for 720p, 1080p or 4K inside the matching model card. Gray fields marked “Not supported” need no price. Aliases share one rate. A matching entry in “Per-model group pricing” still takes precedence.",
+        klingOverridesDescription: "Only price overrides are shown by default. With the allowlist on, only selected video models appear. Removing a model enables the allowlist and keeps its prices.",
+        showAllPrices: "Show all pricing rows",
+        selectedVideoCount: "{count} video models selected",
         klingModeHint: "Cost = per-second price × billable duration × effective multiplier. Billable duration includes output video and server-verified input video duration. Uses the group multiplier by default, or the independent video multiplier when enabled.",
         title: 'Video Generation Pricing',
         description:
@@ -1172,6 +1177,13 @@ export default {
         sumTooHigh: 'Min gross margin plus safety buffer must be less than 100%, otherwise every account would be excluded'
       },
       modelAllowlist: {
+        klingTitle: 'Client models (allowlist)',
+        klingPlaceholder: 'Model ID or wildcard, e.g. kling-v3*',
+        klingHint: 'Off: all available models are accessible. On: clients can only see and use selected models, including Dreamina and image models.',
+        chooseModels: 'Choose client models',
+        clearAll: 'Clear selection',
+        removeModel: 'Remove {model} from the group and keep its pricing',
+        wildcardRemoval: '{model} is enabled by a wildcard. Edit that rule in the allowlist first.',
         title: 'Model Allowlist',
         hint: 'When enabled, models outside the allowlist are rejected with 404 model_not_found, and model listing endpoints only show allowlisted models. Entries support exact model IDs and * wildcards anywhere (e.g., gpt-*-codex). Note: Claude Code probes with haiku-family models for titles/summaries and /messages/count_tokens is also allowlist-controlled, so make sure the small models you need are selected too.',
         loading: 'Loading candidate models...',

@@ -488,6 +488,7 @@ export default {
   },
   cyberOs: {
     rail: {
+      status: 'Status',
       dashboard: 'Dashboard',
       studio: 'Studio',
       plaza: 'Models',

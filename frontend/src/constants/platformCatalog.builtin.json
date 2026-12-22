@@ -313,6 +313,35 @@
           }
         ]
       }
+    },
+    {
+      "id": "muse",
+      "display_name": "Muse",
+      "gateway": "openai",
+      "cn_provider": false,
+      "multi_protocol": {
+        "default_mode": "payg",
+        "routing": "by_inbound",
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {
+              "chat_completions": ""
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "flow",
+      "display_name": "Google Flow",
+      "gateway": "openai",
+      "cn_provider": false,
+      "multi_protocol": {
+        "default_mode": "payg",
+        "routing": "by_inbound",
+        "modes": [{ "mode": "payg", "base_urls": { "chat_completions": "" } }]
+      }
     }
   ],
   "composite_precedence": [
@@ -330,6 +359,8 @@
     "typesafe",
     "command_code",
     "cline",
-    "ollama_cloud"
+    "ollama_cloud",
+    "muse",
+    "flow"
   ]
 }

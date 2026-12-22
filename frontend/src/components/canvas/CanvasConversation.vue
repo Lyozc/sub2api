@@ -10,7 +10,7 @@
     </Teleport>
     <main
       class="studio-panel text-chat-main"
-      :class="{ 'is-pollo-hero': isHeroEmpty }"
+      :class="{ 'is-pollo-hero': isHeroEmpty, 'has-chat-sky': !isHeroEmpty && cloud?.enabled.value && !focusReading }"
       @dragenter.prevent="onDragEnter"
       @dragover.prevent="onDragOver"
       @dragleave="onDragLeave"
@@ -24,18 +24,33 @@
         <div class="chat-head-identity">
           <div class="chat-head-text"><h1 :title="activeChat?.title || t('studioChat.untitled')">{{ activeChat?.title || t('studioChat.untitled') }}</h1><p role="status"><span class="studio-dot" :class="{ 'studio-dot--ok': chatReady && !chatActiveBusy && !chatOptionsError && !chatStorageError }" aria-hidden="true"></span>{{ t(chatActiveBusy ? 'studioChat.replying' : chatOptionsLoading ? 'studioChat.loadingModels' : chatReady ? 'studioChat.ready' : 'studioChat.loading') }}</p></div>
         </div>
-        <button
-          v-if="activeChat?.messages.length"
-          type="button"
-          class="studio-btn studio-btn--ghost studio-btn--sm"
-          data-testid="chat-export-md"
-          :aria-label="t('studioChat.exportMarkdown')"
-          :title="t('studioChat.exportMarkdown')"
-          @click="exportActiveMarkdown"
-        >
-          <Icon name="download" size="xs" aria-hidden="true" />
-          <span class="hidden sm:inline">{{ t('studioChat.exportMarkdown') }}</span>
-        </button>
+        <div class="chat-head-tools">
+          <button
+            v-if="cloud?.enabled.value"
+            type="button"
+            class="studio-btn studio-btn--ghost studio-btn--sm"
+            data-testid="chat-focus-reading"
+            :aria-pressed="focusReading"
+            :aria-label="t('studioChat.focusReading')"
+            :title="t('studioChat.focusReading')"
+            @click="focusReading = !focusReading"
+          >
+            <Icon name="book" size="sm" aria-hidden="true" />
+            <span class="hidden sm:inline">{{ t('studioChat.focusReading') }}</span>
+          </button>
+          <button
+            v-if="activeChat?.messages.length"
+            type="button"
+            class="studio-btn studio-btn--ghost studio-btn--sm"
+            data-testid="chat-export-md"
+            :aria-label="t('studioChat.exportMarkdown')"
+            :title="t('studioChat.exportMarkdown')"
+            @click="exportActiveMarkdown"
+          >
+            <Icon name="download" size="xs" aria-hidden="true" />
+            <span class="hidden sm:inline">{{ t('studioChat.exportMarkdown') }}</span>
+          </button>
+        </div>
       </header>
       <div v-if="chatOptionsError" role="alert" class="studio-alert text-chat-alert">{{ chatOptionsError }}<button type="button" class="underline" @click="refreshChatOptions">{{ t('common.retry') }}</button></div>
       <div v-if="chatStorageError" role="alert" class="studio-alert text-chat-alert"><span>{{ chatStorageError }}</span><button type="button" class="underline" :disabled="chatBusy" @click="retryChatSave">{{ t('studioChat.retrySave') }}</button><button type="button" class="underline" :disabled="chatBusy" @click="reloadHistory">{{ t('studioChat.reloadHistory') }}</button></div>
@@ -98,6 +113,12 @@
               <RouterLink class="studio-btn studio-btn--ghost" to="/keys">{{ t('studioChat.manageKeys') }}</RouterLink>
             </div>
           </div>
+          <div v-else-if="chatReady && !chatOptionsLoading && chatKeys.length && !chatModels.length" class="chat-no-key chat-model-recovery mb-4" role="alert">
+            <p>{{ t('studioChat.noModelsRecovery') }}</p>
+            <button type="button" class="studio-btn studio-btn--ghost studio-btn--sm min-h-[32px]" :disabled="chatOptionsLoading" @click="refreshChatOptions">
+              <Icon name="refresh" size="xs" aria-hidden="true" />{{ t('studioChat.retryModels') }}
+            </button>
+          </div>
           <StudioChatRoles
             v-if="activeChat && !isHeroEmpty"
             :key="activeChat.id"
@@ -109,6 +130,7 @@
             @example="applyRoleExample"
           />
           <form class="chat-input-box pollo-omni-box" @submit.prevent="sendChat()">
+            <StudioCloudTabs v-if="isHeroEmpty" />
             <StudioSlashMenu
               ref="slashMenu"
               :model-value="draft"
@@ -228,6 +250,7 @@
         </div>
       </div>
 
+      <StudioCloudGallery v-if="isHeroEmpty && cloud?.enabled.value && activeTab === 'conversation'" mode="conversation" @skill="useSkill" />
       <StudioAgentHome
         v-if="isHeroEmpty"
         :role-id="activeChat?.roleId"
@@ -240,10 +263,14 @@
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
 import StudioPolloHeroHeader from './StudioPolloHeroHeader.vue'
+import StudioCloudTabs from './StudioCloudTabs.vue'
+import StudioCloudGallery from './StudioCloudGallery.vue'
+import { useCloud, useCloudStart } from './studioCloud'
 import StudioAgentHome from './StudioAgentHome.vue'
 import StudioChatHistory from './StudioChatHistory.vue'
 import StudioChatMessageRow from './StudioChatMessageRow.vue'
@@ -284,6 +311,8 @@ function toggleChatHistory() {
   else setSidebarCollapsed(!sidebarCollapsed.value)
 }
 const chatHistoryCount = computed(() => sortedChats.value.filter(chat => chat.messages.length > 0).length)
+const cloud = useCloud()
+const focusReading = useLocalStorage('studio-chat-focus-reading', false)
 const isHeroEmpty = computed(() => chatReady.value && !chatStorageError.value && !activeChat.value?.messages.length)
 const showContextMeter = computed(() =>
   !isHeroEmpty.value && (chatContextUsage.value.ratio >= 0.55 || chatOptionsError.value === t('studioChat.contextTooLong'))
@@ -528,6 +557,11 @@ onMounted(() => {
   messageResize = new ResizeObserver(() => { if (atBottom.value) scrollToBottom() })
   if (scroller.value) messageResize.observe(scroller.value)
 })
+useCloudStart('conversation', chatReady, () => {
+  const chat = activeChat.value
+  if (chat?.messages.length && !chatBusy.value && !chat.draft && !chat.draftAttachments?.length &&
+    !chatAttachmentsLoading.value && !chatStorageError.value) newChat()
+})
 onUnmounted(() => { unregisterTopbar?.(); messageResize?.disconnect(); window.clearTimeout(copyTimer) })
 </script>
 <style scoped>
@@ -538,6 +572,10 @@ onUnmounted(() => { unregisterTopbar?.(); messageResize?.disconnect(); window.cl
 .text-chat-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid var(--st-border); }
 .chat-head-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .chat-head-text { min-width: 0; }
+.chat-head-tools { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.chat-head-tools .studio-btn { min-width: 34px; min-height: 34px; }
+.chat-head-tools .studio-btn[aria-pressed="true"] { color: var(--st-accent-text); background: var(--st-accent-soft); }
+
 .chat-head-text h1 { margin: 0; max-width: min(32rem, 48vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; color: var(--st-text); }
 .chat-head-text p { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--st-muted); }
 .chat-new-button { flex-shrink: 0; }

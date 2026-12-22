@@ -15,7 +15,7 @@
     </div>
   </div>
 
-  <!-- Sub2API 2.0 Client Spatial Workstation Shell (68px Floating Rail + Dual-Mode OmniBar) -->
+  <!-- Shared client navigation -->
   <CyberClientShell v-else>
     <slot />
   </CyberClientShell>

@@ -1,65 +1,3 @@
-/* ============================================================================
- * Apple HIG Semantic Surface, Color & Liquid Glass Tokens
- * - Content layer: solid semantic base (--client-paper) & elevated cards (--client-panel), never glass.
- * - Functional layer: Regular Liquid Glass on floating bars, menus, and command sheets.
- * ========================================================================= */
-:is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
-  --client-paper: #f5f5f7;
-  --client-rail: var(--client-paper);
-  --client-panel: #ffffff;
-  --client-elevated: #efeff4;
-  --client-thumb: #ffffff;
-  --client-ink: #1d1d1f;
-  --client-muted: #56565c;
-  --client-line: #e2e2e8;
-  --client-line-strong: #cfcfd8;
-  --client-accent: #6d28d9;
-  --client-accent-soft: #f2edff;
-  --client-on-accent: #ffffff;
-  --client-cta: var(--client-accent);
-  --client-cta-hover: color-mix(in srgb, var(--client-accent) 88%, var(--client-ink));
-  --client-on-cta: var(--client-on-accent);
-  --client-signal: #0284c7;
-  --client-hover: #ebebf0;
-  --client-focus: #6d28d9;
-  --client-panel-radius: 14px;
-  --client-control-radius: 10px;
-  --client-segment-radius: 7px;
-  --client-card-shadow: 0 1px 2px rgb(15 15 20 / 4%), 0 4px 16px -8px rgb(15 15 20 / 6%);
-  --client-thumb-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 0.5px rgb(0 0 0 / 5%);
-  --client-chrome-shadow: 0 10px 30px -12px rgb(15 15 25 / 18%), 0 1px 3px rgb(15 15 25 / 6%);
-  --client-glass-bg: rgb(245 245 247 / 78%);
-  --client-glass-panel: rgb(255 255 255 / 82%);
-  --client-glass-border: rgb(255 255 255 / 65%);
-}
-
-.dark :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
-  --client-paper: #10111a;
-  --client-rail: #141622;
-  --client-panel: #181a28;
-  --client-elevated: #212437;
-  --client-thumb: #2e324d;
-  --client-ink: #f0f1fa;
-  --client-muted: #a3a9c8;
-  --client-line: #292d44;
-  --client-line-strong: #3b4061;
-  --client-accent: #9ba8ff;
-  --client-accent-soft: #22264a;
-  --client-on-accent: #0f1126;
-  --client-cta: #575be6;
-  --client-cta-hover: #5f63eb;
-  --client-on-cta: #ffffff;
-  --client-signal: #38bdf8;
-  --client-hover: #24283d;
-  --client-focus: #818cf8;
-  --client-card-shadow: 0 4px 18px -8px rgb(5 6 16 / 52%), inset 0 1px 0 rgb(210 218 255 / 6%);
-  --client-thumb-shadow: 0 2px 6px rgb(5 6 16 / 45%), inset 0 1px 0 rgb(224 231 255 / 11%);
-  --client-chrome-shadow: 0 16px 40px -12px rgb(4 5 14 / 76%), inset 0 1px 0 rgb(210 218 255 / 9%);
-  --client-glass-bg: rgb(18 20 31 / 82%);
-  --client-glass-panel: rgb(25 28 43 / 86%);
-  --client-glass-border: rgb(199 210 254 / 12%);
-}
-
 /* Increase Contrast & Reduce Transparency system adaptations (Apple HIG Accessibility & Liquid Glass) */
 @media (prefers-contrast: more) {
   :is(.client-shell--proof, .client-command--proof, .client-overlay--proof) {
@@ -76,7 +14,7 @@
 }
 
 /* ============================================================================
- * 用户端外框：顶部 Liquid Glass 通栏 + 左侧导航栏 + 手机底部 Liquid Glass 标签栏。
+ * 用户端共享顶栏、侧栏与手机悬浮底栏。
  * 高度变量供创作中心等全高页面计算可用空间。
  * ========================================================================= */
 .client-shell--proof {
@@ -295,8 +233,6 @@
   color: var(--client-ink);
   box-shadow: var(--client-thumb-shadow);
 }
-.client-shell--proof .client-menu-mobile-only { display: none; }
-@media (max-width: 1023px) { .client-shell--proof .client-menu-mobile-only { display: flex; } }
 .client-shell--proof .client-menu-theme { display: none; }
 @media (max-width: 639px) { .client-shell--proof .client-menu-theme { display: flex; } }
 .client-shell--proof .client-profile-menu .client-menu-admin { color: #b45309; }
@@ -360,20 +296,6 @@
   font-weight: 650;
 }
 .client-shell--proof .client-rail .client-nav-item[aria-current='page'] svg { color: var(--client-accent); opacity: 1; }
-.client-shell--proof .client-rail .client-nav-item--admin,
-.client-shell--proof .client-rail .client-nav-item--admin svg { color: #b45309; }
-.dark .client-shell--proof .client-rail .client-nav-item--admin,
-.dark .client-shell--proof .client-rail .client-nav-item--admin svg { color: #fbbf24; }
-.client-shell--proof .client-rail-divider { width: 32px; height: 1px; flex-shrink: 0; margin: 4px 0; background: var(--client-line); }
-.client-shell--proof .client-rail-footer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--client-line);
-}
-
 .client-shell--proof .client-workspace {
   display: flex;
   min-width: 0;
@@ -417,11 +339,46 @@
   box-shadow: var(--client-thumb-shadow);
 }
 
-/* 手机底部悬浮标签栏：iOS Tab Bar + Regular Liquid Glass */
+.client-shell.client-portal .client-topbar {
+  background: linear-gradient(var(--cloud-top), var(--cloud-toolbar));
+  border-color: var(--cloud-control-line);
+  color: var(--cloud-toolbar-ink);
+  padding-inline: 18px 24px;
+}
+.client-shell.client-portal .client-workspace-brand {
+  color: inherit;
+  font: italic bold 26px Georgia, serif;
+  letter-spacing: 0;
+}
+.client-shell.client-portal .client-logo { border-radius: 50%; background: none; }
+.client-portal .client-tools :is(.client-accent-link, .client-profile, .client-tool, .client-bell > button, .client-subscriptions > button) {
+  background: var(--cloud-control);
+  color: var(--cloud-toolbar-ink);
+  border-color: var(--cloud-control-line);
+}
+.client-portal .client-tools :is(.client-accent-link, .client-profile, .client-tool, .client-bell > button, .client-subscriptions > button):is(:hover, [aria-expanded=true]) {
+  background: var(--cloud-control-hover);
+}
+.client-portal .client-tools :is(.client-profile-name, .client-profile-caret, .client-accent-balance),
+.client-portal .client-tools .client-subscriptions > button :is(svg, .subscription-mini-count) { color: var(--cloud-toolbar-ink); }
+.client-shell.client-portal .client-tools-divider { display: none; }
+.client-portal .client-rail {
+  background: linear-gradient(var(--cloud-toolbar), var(--client-rail) 45%, color-mix(in srgb, var(--cloud-horizon) 36%, var(--client-rail)));
+}
+.client-portal:not(.is-studio) .client-workspace {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--cloud-toolbar) 48%, var(--client-paper)), transparent 52%),
+    linear-gradient(330deg, color-mix(in srgb, var(--cloud-horizon) 30%, var(--client-paper)), var(--client-paper) 52%);
+}
+
+.client-shell--proof .client-mobile-docs { display: none; }
+.client-portal .client-rail-nav { gap: 5px;width:100%; }
+.client-portal .client-rail .client-nav-item { min-height: 56px; }
+.client-portal .client-rail .client-nav-item[aria-current=page] { box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--client-accent) 10%,transparent); }
+
 .client-shell--proof .client-dock {
   position: fixed;
   inset-inline: 10px;
-  bottom: calc(8px + env(safe-area-inset-bottom));
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   z-index: 40;
   display: none;
   height: 60px;
@@ -439,7 +396,7 @@
 }
 .client-shell--proof .client-dock .client-nav-item {
   display: flex;
-  min-width: 0;
+  min-width: min-content;
   min-height: 48px;
   flex: 1;
   flex-direction: column;
@@ -455,16 +412,21 @@
 }
 .client-shell--proof .client-dock .client-nav-item:active { transform: scale(0.95); }
 .client-shell--proof .client-dock .client-nav-item[aria-current='page'] {
+  background: var(--client-accent-soft);
   color: var(--client-accent);
   font-weight: 660;
 }
 
 @media (max-width: 1023px) {
-  .client-shell--proof { --client-topbar-h: 54px; --client-dock-space: calc(76px + env(safe-area-inset-bottom)); }
+  .client-shell--proof { --client-topbar-h: 54px; --client-dock-space: calc(76px + env(safe-area-inset-bottom, 0px)); }
   .client-shell--proof .client-rail { display: none; }
   .client-shell--proof .client-dock { display: flex; }
   .client-shell--proof.is-studio:has(.pollo-omni-box textarea:focus) { --client-dock-space: 0px; }
   .client-shell--proof.is-studio:has(.pollo-omni-box textarea:focus) .client-dock { display: none; }
+  .client-shell--proof .client-mobile-docs { display: inline-grid; }
+  .client-shell.client-portal .client-topbar { padding-inline: 9px 12px; gap: 6px; }
+  .client-shell.client-portal .client-workspace-brand { font-size:22px; flex-shrink:1; }
+  .client-shell.client-portal .client-brand-name { display:inline; max-width:22vw; }
   .client-shell--proof:has(> .client-mobile-ticker) { --client-banner-h: 32px; }
   .client-shell--proof .client-topbar { gap: 8px; padding: 0 12px; }
   .client-shell--proof .client-topbar-ticker + .client-tools,
@@ -490,6 +452,9 @@
 }
 @media (max-width: 420px) {
   .client-shell--proof .client-brand-name { display: none; }
+}
+@media (max-width: 350px) {
+  .client-shell.client-portal .client-brand-name { display:none; }
 }
 
 .client-shell--proof .client-subscriptions > button {
@@ -544,7 +509,7 @@
 }
 
 /* 内容层卡片：绝不使用玻璃模糊（Apple HIG Liquid Glass Layer Discipline） */
-.client-shell--proof :is(.cyber-hero, .cyber-hud-card, .card) {
+.client-shell--proof :is(.cyber-hero, .cyber-hud-card, .card, .monitor-card) {
   border-color: var(--client-line);
   border-radius: var(--client-panel-radius);
   background: var(--client-panel);
@@ -553,7 +518,7 @@
   backdrop-filter: none;
 }
 
-.client-shell--proof .cyber-hud-card:hover {
+.client-shell--proof :is(.cyber-hud-card, .monitor-card):hover {
   border-color: var(--client-line-strong);
   box-shadow: var(--client-card-shadow);
 }
@@ -750,4 +715,18 @@
   .client-command--proof {
     transition: none;
   }
+}
+
+.client-shell--proof :is(.monitor-metric, .api-code-block, .api-language) {
+  background-color: var(--client-elevated);
+  border-color: var(--client-line);
+  color: var(--client-ink);
+}
+
+.client-shell--proof .api-code-block pre {
+  color: inherit;
+}
+
+.client-shell--proof .api-code-block button:hover {
+  background-color: var(--client-hover);
 }

@@ -487,6 +487,7 @@ export default {
   },
   cyberOs: {
     rail: {
+      status: '渠道状态',
       dashboard: '仪表盘',
       studio: '创作中心',
       plaza: '模型广场',

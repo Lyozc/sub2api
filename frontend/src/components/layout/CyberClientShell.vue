@@ -1,9 +1,10 @@
 <template>
-  <div class="client-shell client-shell--proof relative min-h-[100dvh]" :class="{ 'is-studio': isStudioRoute }">
+  <div class="client-shell client-shell--proof client-portal relative min-h-[100dvh]" :class="{ 'is-studio': isStudioRoute }">
     <header class="client-topbar">
       <router-link
         :to="homePath"
         class="client-workspace-brand"
+        @click.capture="onNavigate($event, homePath === USER_HOME_PATH)"
         :aria-label="`${siteName} · ${homeLabel}`"
         :title="siteName"
       >
@@ -28,7 +29,7 @@
         <LocaleSwitcher v-if="!user" class="client-locale" />
 
         <a
-          v-if="docUrl"
+          v-if="docUrl && (authStore.isSimpleMode || docUrl !== '/docs')"
           :href="docUrl"
           target="_blank"
           rel="noopener noreferrer"
@@ -38,6 +39,17 @@
           <Icon name="book" size="sm" aria-hidden="true" />
           <span>{{ t('nav.docs') }}</span>
         </a>
+
+        <router-link
+          v-else-if="mobileDocs"
+          class="client-tool client-mobile-docs"
+          :to="mobileDocs.to"
+          :aria-label="mobileDocs.label"
+          :title="mobileDocs.label"
+          :aria-current="mobileDocs.active ? 'page' : undefined"
+        >
+          <Icon :name="mobileDocs.icon" size="sm" aria-hidden="true" />
+        </router-link>
 
         <AnnouncementBell
           v-if="user"
@@ -99,6 +111,15 @@
                   <Icon name="user" size="sm" />
                   {{ t('nav.profile') }}
                 </router-link>
+                <router-link
+                  v-if="mobileDocs && docUrl !== '/docs'"
+                  :to="mobileDocs.to"
+                  class="dropdown-item lg:hidden"
+                  @click="dropdownOpen = false"
+                >
+                  <Icon :name="mobileDocs.icon" size="sm" />
+                  {{ mobileDocs.label }}
+                </router-link>
                 <button
                   type="button"
                   class="dropdown-item w-full justify-between"
@@ -115,10 +136,10 @@
                   v-for="page in customPages"
                   :key="`menu-custom-${page.id}`"
                   :to="page.to"
-                  class="dropdown-item client-menu-mobile-only"
+                  class="dropdown-item"
                   @click="dropdownOpen = false"
                 >
-                  <span v-if="page.iconSvg" class="rail-svg-icon rail-svg-icon--sm" aria-hidden="true" v-html="sanitizeSvg(page.iconSvg)"></span>
+                  <span v-if="page.iconSvg" class="rail-svg-icon" aria-hidden="true" v-html="sanitizeSvg(page.iconSvg)"></span>
                   <Icon v-else name="document" size="sm" />
                   <span class="truncate">{{ page.label }}</span>
                 </router-link>
@@ -177,12 +198,13 @@
     />
 
     <div class="client-frame">
-      <aside class="client-rail" :aria-label="t('nav.menu')">
+      <aside class="client-rail">
         <nav class="client-rail-nav scrollbar-hide" :aria-label="t('nav.menu')">
           <router-link
             v-for="item in railHubs"
             :key="item.key"
             :to="item.to"
+            @click.capture="onNavigate($event, item.key === 'studio')"
             :data-tour="item.key === 'keys' ? 'sidebar-my-keys' : undefined"
             class="client-nav-item"
             :title="item.label"
@@ -192,35 +214,7 @@
             <Icon :name="item.icon" size="md" aria-hidden="true" />
             <span class="client-nav-label">{{ item.shortLabel }}</span>
           </router-link>
-
-          <!-- 管理员配置的自定义页面（可见性规则与旧侧边栏一致） -->
-          <template v-if="customPages.length > 0">
-            <span class="client-rail-divider" aria-hidden="true"></span>
-            <router-link
-              v-for="page in customPages"
-              :key="`custom-${page.id}`"
-              :to="page.to"
-              class="client-nav-item"
-              :title="page.label"
-              :aria-current="page.active ? 'page' : undefined"
-            >
-              <span v-if="page.iconSvg" class="rail-svg-icon" aria-hidden="true" v-html="sanitizeSvg(page.iconSvg)"></span>
-              <Icon v-else name="document" size="md" aria-hidden="true" />
-              <span class="client-nav-label">{{ page.label }}</span>
-            </router-link>
-          </template>
         </nav>
-
-        <div v-if="isAdmin" class="client-rail-footer">
-          <router-link
-            to="/admin/dashboard"
-            class="client-nav-item client-nav-item--admin"
-            :title="t('cyberOs.rail.admin')"
-          >
-            <Icon name="shield" size="md" aria-hidden="true" />
-            <span class="client-nav-label">{{ t('cyberOs.rail.admin') }}</span>
-          </router-link>
-        </div>
       </aside>
 
       <div class="client-workspace">
@@ -244,15 +238,15 @@
       </div>
     </div>
 
-    <!-- 手机底部导航（顶栏已有余额/钱包直达，收拢至 5 项以保持充裕触控间距） -->
     <nav class="client-dock" :aria-label="t('nav.menu')">
       <router-link
         v-for="item in dockHubs"
-        :key="`mob-${item.key}`"
+        :key="item.key"
         :to="item.to"
         class="client-nav-item"
         :aria-current="item.active ? 'page' : undefined"
         :aria-label="item.label"
+        @click.capture="onNavigate($event, item.key === 'studio')"
       >
         <Icon :name="item.icon" size="sm" aria-hidden="true" />
         <span class="client-nav-label">{{ item.shortLabel }}</span>
@@ -280,6 +274,7 @@ import { sanitizeUrl } from '@/utils/url'
 import { sanitizeSvg } from '@/utils/sanitize'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { setStudioTheme } from '@/composables/useInfiniteCanvas'
+import { studioHomeRequest } from '@/composables/useStudioTopbar'
 import { useClientNav } from '@/composables/useClientNav'
 import { resolveUserHomePath, USER_HOME_PATH } from '@/router/homePath'
 import { resolvePreferredDarkMode, subscribeSystemThemeChange } from '@/utils/themePreference'
@@ -296,9 +291,9 @@ const announcementStore = useAnnouncementStore()
 const user = computed(() => authStore.user)
 const isAdmin = computed(() => authStore.isAdmin)
 const isStudioRoute = computed(() => route.path === '/studio' || route.path.startsWith('/studio/'))
-const siteName = computed(() => appStore.siteName || 'Sub2API')
+const siteName = computed(() => !appStore.siteName || appStore.siteName === 'Sub2API' ? 'Lyozc' : appStore.siteName)
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
-const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
+const docUrl = computed(() => sanitizeUrl(appStore.docUrl) || '/docs')
 const subscriptionEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
 const paymentEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.payment))
 const availableBalance = computed(() => Number(user.value?.balance || 0))
@@ -374,13 +369,15 @@ function toggleTheme() {
   setStudioTheme(mode)
 }
 
-// 侧栏、底部导航和 ⌘K 共用一份导航数据（含功能开关、简易模式和自定义页面）。
-const { hubs: railHubs, matrixLinks, customPages } = useClientNav()
-const dockHubs = computed(() =>
-  !authStore.isSimpleMode && railHubs.value.length > 5
-    ? railHubs.value.filter((item) => item.key !== 'wallet')
-    : railHubs.value
-)
+// Desktop and mobile share the same destinations and active state.
+const { railHubs, dockHubs, matrixLinks, customPages } = useClientNav()
+const mobileDocs = computed(() => railHubs.value.find(item => item.key === 'apiDocs'))
+
+function onNavigate(event: MouseEvent, studio: boolean) {
+  if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  // Vue Router skips duplicate navigations when a conversation already lives at /studio.
+  if (studio && isStudioRoute.value) studioHomeRequest.value++
+}
 const showMatrixTabs = computed(
   () => !isStudioRoute.value && matrixLinks.value.length > 1 && matrixLinks.value.some((link) => link.active)
 )
@@ -472,12 +469,8 @@ onBeforeUnmount(() => {
 
 .rail-svg-icon :deep(svg) {
   display: block;
-  width: 20px;
-  height: 20px;
-}
-
-.rail-svg-icon--sm :deep(svg) {
   width: 16px;
   height: 16px;
 }
+
 </style>

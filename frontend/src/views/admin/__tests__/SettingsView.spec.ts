@@ -750,6 +750,23 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("preserves line breaks when editing the site subtitle", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, site_subtitle: "First\nSecond" });
+    const wrapper = mountView();
+    await flushPromises();
+
+    const subtitle = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="admin.settings.site.siteSubtitle"]');
+    expect(subtitle.element.value).toBe("First\nSecond");
+    await subtitle.setValue("Updated\nSecond");
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ site_subtitle: "Updated\nSecond" }),
+    );
+    wrapper.unmount();
+  });
+
   it("submits the compact home page toggle", async () => {
     const wrapper = mountView();
     await flushPromises();

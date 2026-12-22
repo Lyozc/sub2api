@@ -15,7 +15,7 @@ vi.mock('@/composables/useVideoStudioEngine', async () => {
   const klingSettings = ref({ sound: 'off' })
   const activeKlingReferences = () => ({ ...klingReferences.value, images: klingReferences.value.mode === 'frames' ? klingReferences.value.frames : klingReferences.value.images, media: klingReferences.value.mode === 'reference' ? klingReferences.value.media : [] })
   const engine = {
-    klingReferences, model, klingSettings, preparingFirstFrame: ref(false), usesDreaminaVideo: ref(false),
+    klingReferences, model, klingSettings, preparingFirstFrame: ref(false), usesDreaminaVideo: ref(false), usesFlowVideo: ref(false),
     selectedReferenceError: (_refs: unknown, caps: ReturnType<typeof videoCapabilities>) => validateVideoReferences(activeKlingReferences(), caps.references, klingSettings.value.sound),
     klingReferenceCapabilities: () => ({ frames: videoCapabilities(model.value, 'i2v'), reference: videoCapabilities(model.value, 'reference') }),
     removeKlingReference: (name: string) => { klingReferences.value.media = klingReferences.value.media.filter(item => item.name !== name) },

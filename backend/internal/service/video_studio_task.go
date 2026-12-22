@@ -17,7 +17,7 @@ func (s *OpenAIGatewayService) ResolveVideoStudioTaskPlatform(ctx context.Contex
 	if err != nil || account == nil {
 		return "", ErrNoAvailableAccounts
 	}
-	if account.Platform != PlatformKling && account.Platform != PlatformGrok {
+	if account.Platform != PlatformMuse && account.Platform != PlatformKling && account.Platform != PlatformGrok {
 		return "", ErrNoAvailableAccounts
 	}
 	return account.Platform, nil

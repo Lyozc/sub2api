@@ -43,10 +43,21 @@ export const GIF_FRAMES_MIN = 2
 export const GIF_FRAMES_MAX = 16
 export const GIF_FRAME_MS_MIN = 80
 export const GIF_FRAME_MS_MAX = 2000
-export const CHAT_RESOLUTIONS = ['auto', '1k'] as const
+export const CHAT_RESOLUTIONS = ['auto', '1k', '2k', '4k'] as const
 export type ChatResolution = typeof CHAT_RESOLUTIONS[number]
-/** 分辨率基准:上游对 >1024 的尺寸会静默降档或间歇 502(2026-11-12 实测),只保留 auto/1K */
-const RESOLUTION_BASES: Record<Exclude<ChatResolution, 'auto'>, number> = { '1k': 1024 }
+// 与网关 4K 测试尺寸保持一致，16:9 对应 3840×2160。
+const RESOLUTION_BASES: Record<Exclude<ChatResolution, 'auto'>, number> = { '1k': 1024, '2k': 2048, '4k': 3840 }
+
+export function usesGrokGeometry(model: string, platform?: string): boolean {
+  return platform === 'grok' ||
+    ((!platform || platform === 'composite') && (isGrokImageModel(model) || /^grok/i.test(model)))
+}
+
+export function effectiveResolution(requested: ChatResolution, ratio: string, format: ChatFormat, grok: boolean): ChatResolution {
+  if (ratio === 'auto' || format === 'svg' || (grok && requested === '4k')) return 'auto'
+  return requested
+}
+
 /** 画幅预设:长边像素由分辨率档位决定 */
 export const CHAT_RATIOS = [
   { value: '1:1', w: 1, h: 1 },
@@ -91,7 +102,8 @@ export function resolveImageUnitPrice(
   fmt: ChatFormat = 'auto'
 ): number | null {
   if (fmt === 'svg' || !option?.unit_prices) return null
-  const unit = option.unit_prices[res] ?? option.unit_prices.auto ?? option.unit_prices['1k']
+  // 未配置高分辨率单价时由后端按模型定价，不能拿低档价格代替。
+  const unit = option.unit_prices[res] ?? (res === 'auto' ? option.unit_prices['1k'] : undefined)
   return typeof unit === 'number' && Number.isFinite(unit) && unit >= 0 ? unit : null
 }
 
@@ -138,7 +150,7 @@ export interface ChatTurn {
   /** SVG 输出:生成时使用的润色密钥与模型 */
   aiKeyId?: number
   aiModel?: string
-  /** 单张图片实付单价(来自接口 unit_prices;未配置时为空) */
+  /** 单张图片预估单价(来自接口 unit_prices;未配置时为空) */
   unitPrice?: number
   /** 来源操作:普通发送 / 重绘 / 变体 */
   origin?: 'redraw' | 'variant'
@@ -366,6 +378,7 @@ watch(draftText, (val) => {
 })
 
 function loadSettings(owner: string) {
+  ratio.value = '1:1'
   resolution.value = 'auto'
   format.value = 'auto'
   count.value = 1
@@ -1210,9 +1223,8 @@ async function generateOne(turn: ChatTurn, promptText: string, s: Session, outer
 async function generateRaster(turn: ChatTurn, promptText: string, s: Session, outer: AbortSignal, forcedFormat?: 'png' | 'gif'): Promise<GenResult> {
   const headers = authHeaders(s)
   if (turn.groupId && turn.groupId > 0) headers['X-Image-Studio-Group'] = String(turn.groupId)
-  // Grok(xAI) 上游只接受 model/prompt/n,带 size/quality/output_format 会 400(含 composite 分组中的 grok 模型)
-  const isGrok = turn.platform === 'grok' ||
-    ((!turn.platform || turn.platform === 'composite') && (isGrokImageModel(turn.model) || /^grok/i.test(turn.model)))
+  // 网关会将 size 转为 Grok 的 resolution 和 aspect_ratio，其他 OpenAI 专用参数仍需省略。
+  const isGrok = usesGrokGeometry(turn.model, turn.platform)
   // 旧记录/兜底模型或 composite 分组按模型前缀识别 OpenAI 图像模型
   const isOpenAI = turn.platform === 'openai' ||
     ((!turn.platform || turn.platform === 'composite') && /^(gpt-image-|dall-e-)/i.test(turn.model))
@@ -1239,8 +1251,8 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
       const form = new FormData()
       form.append('model', turn.model)
       form.append('prompt', promptText)
+      if (effectiveSize !== 'auto') form.append('size', effectiveSize)
       if (!isGrok) {
-        if (effectiveSize !== 'auto') form.append('size', effectiveSize)
         if (turn.quality !== 'auto') form.append('quality', turn.quality)
         if (outputFormat) form.append('output_format', outputFormat)
       }
@@ -1252,16 +1264,14 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
         method: 'POST', headers, body: form, signal: controller.signal
       })
     } else {
-      const payload: Record<string, unknown> = isGrok
-        ? { model: turn.model, prompt: promptText, n: 1 }
-        : {
-            model: turn.model,
-            prompt: promptText,
-            size: effectiveSize === 'auto' ? undefined : effectiveSize,
-            quality: turn.quality === 'auto' ? undefined : turn.quality,
-            ...(outputFormat ? { output_format: outputFormat } : {}),
-            n: 1
-          }
+      const payload = {
+        model: turn.model,
+        prompt: promptText,
+        size: effectiveSize === 'auto' ? undefined : effectiveSize,
+        quality: isGrok || turn.quality === 'auto' ? undefined : turn.quality,
+        output_format: outputFormat,
+        n: 1
+      }
       res = await fetch(`${window.location.origin}/api/v1/image-studio/generations`, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
@@ -1426,7 +1436,7 @@ export async function sendDraft(extraPromptSuffix = '') {
     refs: draftRefs.value.map(r => toRaw(r.blob)),
     option: { ...option },
     ratio: ratio.value,
-    resolution: resolution.value,
+    resolution: effectiveResolution(resolution.value, ratio.value, format.value, usesGrokGeometry(option.id, option.platform)),
     quality: quality.value,
     count: effCount,
     format: format.value,

@@ -1,10 +1,15 @@
 <template>
   <article class="chat-message" :class="`is-${message.role}`" :data-testid="`chat-${message.role}-message`">
-    <div class="chat-message-heading">
-      <span class="chat-avatar" aria-hidden="true"><Icon :name="assistant ? 'sparkles' : 'user'" size="xs" /></span>
-      <strong>{{ assistant ? message.model || t('studioChat.assistant') : t('studioChat.you') }}</strong>
+    <div v-if="assistant" class="chat-message-heading">
+      <span class="chat-avatar" aria-hidden="true">
+        <img v-if="modelAvatar" :src="modelAvatar" alt="" />
+        <Icon v-else name="sparkles" size="sm" />
+      </span>
+      <strong>{{ message.model || t('studioChat.assistant') }}</strong>
       <span v-if="streaming" class="chat-stream-dot" :aria-label="t('studioChat.replying')"></span>
     </div>
+
+    <span v-else class="sr-only">{{ t('studioChat.you') }}</span>
 
     <details v-if="assistant && message.reasoning" class="chat-reasoning" :open="waiting">
       <summary>
@@ -215,6 +220,7 @@ import { useI18n } from 'vue-i18n'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import Icon from '@/components/icons/Icon.vue'
+import { castFiles } from '@/components/home/welcomeCast'
 import StudioActionMenu from './StudioActionMenu.vue'
 import StudioChatAttachments from './StudioChatAttachments.vue'
 import type { StudioChatMessage } from '@/composables/studioChatStorage'
@@ -262,6 +268,11 @@ const compareCandidates = computed(() =>
   (props.availableModels || []).filter(modelName => modelName !== props.message.model)
 )
 const assistant = computed(() => props.message.role === 'assistant')
+// Use the model recorded on the reply, even after switching the composer to another model.
+const modelAvatar = computed(() => {
+  const family = props.message.model?.toLowerCase().match(/(?:^|[^a-z0-9])(claude|gpt|gemini|deepseek)(?![a-z])/)?.[1]
+  return family && castFiles['./cast/icon-' + (family === 'gpt' ? 'astra' : family) + '.webp']
+})
 const streaming = computed(() => props.message.status === 'streaming')
 const canCompare = computed(() =>
   assistant.value && !streaming.value && Boolean(props.message.content.trim()) && compareCandidates.value.length > 0
@@ -410,7 +421,10 @@ function decorateSanitizedHtml(sanitized: string): string {
       bar.className = 'chat-prompt-card-bar'
       const tag = doc.createElement('span')
       tag.className = 'chat-prompt-card-tag'
-      tag.textContent = t(isVideoPrompt ? 'studioChat.codeCardVideo' : 'studioChat.codeCardImage')
+      tag.innerHTML = isVideoPrompt
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 5-6 4 5"/></svg>'
+      tag.append(t(isVideoPrompt ? 'studioChat.codeCardVideo' : 'studioChat.codeCardImage'))
       const sendBtn = doc.createElement('button')
       sendBtn.type = 'button'
       sendBtn.className = 'chat-prompt-card-send'
@@ -480,16 +494,38 @@ function replayPreview() { previewRun.value++ }
 
 <style scoped>
 .chat-message { min-width: 0; }
-.chat-message-heading { display: flex; align-items: center; gap: 6px; min-height: 28px; margin-bottom: 6px; color: var(--st-muted); font-size: 11px; }
-.chat-message-heading strong { font-weight: 500; }
-.chat-avatar { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border: 1px solid var(--st-accent-border); border-radius: 50%; background: var(--st-pill-gradient, var(--st-panel)); color: var(--st-accent-text); }
-.chat-message.is-user { display: flex; flex-direction: column; align-items: flex-end; margin-left: auto; max-width: min(100%, 38rem); }
-.chat-message.is-user .chat-message-heading { flex-direction: row-reverse; }
-.chat-message.is-user .chat-avatar { border-color: var(--st-accent-border); background: var(--st-pill-gradient, var(--st-accent-soft)); color: var(--st-accent-text); }
-.chat-user-text { padding: 10px 15px; border: 1px solid var(--st-accent-border); border-radius: 18px 4px 18px 18px; background: var(--st-pill-gradient, var(--st-accent-soft)); color: var(--st-text); box-shadow: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.75; }
+.chat-message.is-assistant {
+  padding: 18px clamp(16px, 2vw, 26px);
+  border-radius: 8px 22px 22px;
+  border: 1px solid var(--st-border);
+  background: var(--st-panel-solid);
+  box-shadow: var(--client-card-shadow);
+}
+.chat-message-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--st-text); font-size: 14px; }
+.chat-message-heading strong { font-weight: 680; overflow-wrap: anywhere; }
+.chat-avatar { display: grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border: 1px solid var(--st-accent-border); border-radius: 50%; background: var(--st-accent-soft); color: var(--st-accent-text); }
+.chat-avatar img { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.chat-message.is-user { display: flex; flex-direction: column; align-items: flex-end; margin-left: auto; max-width: min(100%, 40rem); }
+.chat-user-text {
+  padding: 12px 18px;
+  border-radius: 20px 6px 20px 20px;
+  background: var(--st-accent);
+  color: var(--st-accent-on);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.75;
+}
 
 .chat-message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.chat-message.is-user .chat-message-actions { justify-content: flex-end; }
+.chat-message.is-user .chat-message-actions {
+  justify-content: flex-end;
+  border-radius: 12px;
+  gap: 2px;
+  padding-inline-start: 4px;
+  background: var(--client-glass-panel);
+}
+.chat-message.is-user :deep(.studio-action-menu > button) { border-color: transparent; }
 .chat-message-note, .chat-message-error { margin-top: 10px; font-size: 12px; overflow-wrap: anywhere; }
 .chat-message-note { color: var(--st-muted); }
 .chat-message-error { color: var(--st-danger); }
@@ -499,18 +535,25 @@ function replayPreview() { previewRun.value++ }
 .chat-reasoning summary { padding: 8px 13px; cursor: pointer; font-weight: 550; }
 .chat-reasoning summary span { margin-inline-start: 6px; color: var(--st-accent-text); font-size: 11px; font-weight: 500; }
 .chat-reasoning-text { max-height: 14rem; overflow: auto; padding: 0 13px 11px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
-.chat-markdown { font-size: 14px; line-height: 1.85; color: var(--st-text); overflow-wrap: anywhere; }
+.chat-markdown { font-size: 15px; line-height: 1.85; color: var(--st-text); overflow-wrap: anywhere; }
 .chat-markdown :deep(p), .chat-markdown :deep(ul), .chat-markdown :deep(ol), .chat-markdown :deep(blockquote) { margin: 0 0 12px; }
 .chat-markdown :deep(ul), .chat-markdown :deep(ol) { padding-left: 22px; list-style: revert; }
 .chat-markdown :deep(pre) { position: relative; max-width: 100%; overflow: auto; padding: 14px 40px 14px 14px; margin: 12px 0; background: var(--st-code-bg, var(--st-surface)); border: 1px solid var(--st-border); border-radius: 14px; white-space: pre; font-size: 12px; }
-.chat-markdown :deep(pre.is-prompt-card) { padding: 0; border-color: var(--st-accent-border); white-space: pre-wrap; }
-.chat-markdown :deep(pre.is-prompt-card code) { display: block; padding: 12px 14px 14px; line-height: 1.65; }
-.chat-markdown :deep(.chat-prompt-card-bar) { display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 14px; border-bottom: 1px solid var(--st-border); background: var(--st-accent-soft); }
-.chat-markdown :deep(.chat-prompt-card-tag) { font-size: 11px; font-weight: 700; color: var(--st-accent-text); margin-right: auto; }
-.chat-markdown :deep(.chat-prompt-card-send) { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--st-accent-border); background: var(--st-panel-solid); color: var(--st-accent-text); font-size: 11.5px; font-weight: 650; cursor: pointer; transition: background .15s ease, color .15s ease; }
-.chat-markdown :deep(.chat-prompt-card-send:hover) { background: var(--st-accent); color: var(--st-accent-on); }
+.chat-markdown :deep(pre.is-prompt-card) {
+  padding: 12px 14px 14px;
+  margin: 14px 0 22px;
+  font-family: inherit;
+  white-space: pre-wrap;
+  background: color-mix(in srgb, var(--st-surface) 72%, var(--st-panel-solid));
+}
+.chat-markdown :deep(pre.is-prompt-card code) { display: block; font-family: inherit; font-size: 14px; line-height: 1.7; background: transparent; }
+.chat-markdown :deep(.chat-prompt-card-bar) { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.chat-markdown :deep(.chat-prompt-card-tag) { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; color: var(--st-accent-text); margin-right: auto; }
+.chat-markdown :deep(.chat-prompt-card-send) { flex: none; min-height: 34px; padding: 0 12px; border-radius: 10px; background: var(--st-accent); color: var(--st-accent-on); font-size: 12px; font-weight: 650; cursor: pointer; }
+.chat-markdown :deep(.chat-prompt-card-send:hover) { background: var(--st-accent-hover); }
+.chat-markdown :deep(.chat-prompt-card-send:focus-visible) { outline: 2px solid var(--st-focus); outline-offset: 2px; }
 .chat-markdown :deep(.chat-code-copy) { position: absolute; top: 8px; right: 8px; display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--st-border); border-radius: 7px; background: var(--st-panel); color: var(--st-text-soft); opacity: .75; transition: opacity .15s ease, color .15s ease, border-color .15s ease; }
-.chat-markdown :deep(.chat-code-copy.is-inline) { position: static; opacity: 1; }
+.chat-markdown :deep(.chat-code-copy.is-inline) { position: static; flex: none; width: 34px; height: 34px; opacity: 1; }
 .chat-edit-form { display: flex; flex-direction: column; gap: 8px; width: min(100%, 38rem); }
 .chat-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .chat-compare-deck { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 10px; margin-top: 12px; }
@@ -543,4 +586,13 @@ function replayPreview() { previewRun.value++ }
 @keyframes pulse { 50% { opacity: .25; } }
 .chat-live-text { white-space: pre-wrap; }
 @media (prefers-reduced-motion: reduce) { .chat-stream-dot { animation: none; } }
+.chat-markdown :deep(h1), .chat-markdown :deep(h2) { font-size: 1.24em; }
+.chat-markdown :deep(h3) { font-size: 1.1em; }
+.chat-markdown :deep(> :first-child) { margin-top: 0; }
+@media (max-width: 639px) {
+  .chat-message.is-assistant { padding: 14px; border-radius: 6px 18px 18px; }
+  .chat-user-text { padding: 10px 14px; }
+  .chat-markdown :deep(pre.is-prompt-card) { padding: 10px; }
+  .chat-markdown :deep(.chat-prompt-card-bar) { flex-wrap: wrap; }
+}
 </style>

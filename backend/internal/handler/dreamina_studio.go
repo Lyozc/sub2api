@@ -275,11 +275,14 @@ func (h *OpenAIGatewayHandler) DreaminaQuote(c *gin.Context, media string) {
 		}
 		return
 	}
-	c.JSON(http.StatusOK, result.Data)
+	writeDreaminaTask(c, result.Data)
 }
 
 func (h *OpenAIGatewayHandler) dreaminaStudioLoad(c *gin.Context, key *service.APIKey, userID int64, media string) (*service.Account, *service.DreaminaStudioDraft, string) {
 	id := c.Param("request_id")
+	if c.GetBool(unifiedDreaminaKey) {
+		id = strings.TrimPrefix(id, dreaminaTaskPrefix)
+	}
 	if !service.IsDreaminaTaskID(id) {
 		dreaminaStudioError(c, 404, "DREAMINA_TASK_NOT_FOUND", "Dreamina task not found")
 		return nil, nil, ""
@@ -380,7 +383,7 @@ func (h *OpenAIGatewayHandler) DreaminaApprove(c *gin.Context, media string) {
 	if !h.dreaminaStudioRecordSuccess(c, key, account, draft, task) {
 		return
 	}
-	c.JSON(http.StatusOK, dreaminaStudioTaskResponse{task, draft.Total})
+	writeDreaminaTask(c, dreaminaStudioTaskResponse{task, draft.Total})
 }
 
 func writeDreaminaBillingError(c *gin.Context, err error) {
@@ -414,7 +417,7 @@ func (h *OpenAIGatewayHandler) DreaminaTask(c *gin.Context, media string, conten
 		return
 	}
 	if !content {
-		c.JSON(http.StatusOK, dreaminaStudioTaskResponse{task, draft.Total})
+		writeDreaminaTask(c, dreaminaStudioTaskResponse{task, draft.Total})
 		return
 	}
 	if task.Status != "succeeded" {

@@ -21,6 +21,10 @@ describe("groups image pricing platform support", () => {
   });
 
   it("enables video pricing controls for Grok and Kling", () => {
+    expect(supportsVideoPricingPlatform("muse")).toBe(true);
+    expect(supportsImagePricingPlatform("muse")).toBe(true);
+    expect(defaultAllowImageGenerationForPlatform("muse")).toBe(true);
+    expect(getImagePricePlaceholder("muse", "image_price_1k")).toBe("");
     expect(supportsVideoPricingPlatform("grok")).toBe(true);
     expect(supportsVideoPricingPlatform("kling")).toBe(true);
     expect(supportsVideoPricingPlatform("openai")).toBe(false);

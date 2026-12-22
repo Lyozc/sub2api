@@ -33,7 +33,7 @@ func (h *GatewayHandler) StudioChatTarget(c *gin.Context, apiKeyService *service
 	for i := range groups {
 		g := &groups[i]
 		switch g.Platform {
-		case service.PlatformOpenAI, service.PlatformAnthropic, service.PlatformGrok, service.PlatformComposite:
+		case service.PlatformOpenAI, service.PlatformAnthropic, service.PlatformGrok, service.PlatformMuse, service.PlatformComposite:
 		default:
 			continue
 		}

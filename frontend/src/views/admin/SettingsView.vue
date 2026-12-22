@@ -6613,10 +6613,11 @@
                   >
                     {{ t("admin.settings.site.siteSubtitle") }}
                   </label>
-                  <input
+                  <textarea
                     v-model="form.site_subtitle"
-                    type="text"
-                    class="input"
+                    rows="2"
+                    class="input h-auto min-h-20 resize-y"
+                    :aria-label="t('admin.settings.site.siteSubtitle')"
                     :placeholder="
                       t('admin.settings.site.siteSubtitlePlaceholder')
                     "

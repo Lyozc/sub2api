@@ -9,6 +9,9 @@ const fillPrompt = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useStudioPromptHandoff', () => ({
   useStudioPromptHandoff: () => ({ fillPrompt }), STUDIO_MEDIA_PROMPT_LIMIT: 4000
 }))
+vi.mock('@/components/home/welcomeCast', () => ({
+  castFiles: { './cast/icon-astra.webp': '/astra.webp', './cast/icon-claude.webp': '/claude.webp' }
+}))
 vi.mock('@/composables/useInfiniteCanvas', () => ({ studioTheme: 'dark' }))
 
 vi.mock('vue-i18n', () => ({
@@ -37,6 +40,18 @@ afterEach(() => {
 })
 
 describe('studio chat rendering', () => {
+  it('reflects the model on each reply and falls back when no portrait is available', async () => {
+    const message = { id: 'reply', role: 'assistant', content: 'Hello', status: 'done' } as const
+    const wrapper = row({ ...message, model: 'openai/gpt-6.2-astra' })
+    expect(wrapper.get('.chat-avatar img').attributes('src')).toBe('/astra.webp')
+    await wrapper.setProps({ message: { ...message, model: 'Claude Sonnet' } })
+    expect(wrapper.get('.chat-avatar img').attributes('src')).toBe('/claude.webp')
+    await wrapper.setProps({ message: { ...message, model: 'unlisted' } })
+    expect(wrapper.find('.chat-avatar img').exists()).toBe(false)
+    expect(wrapper.get('.chat-message-heading').text()).toContain('unlisted')
+    wrapper.unmount()
+  })
+
   it('passes one edited shot to a video draft and keeps edits if replacing the existing draft is declined', async () => {
     fillPrompt.mockReset().mockResolvedValueOnce(undefined).mockResolvedValueOnce(true)
     const content = 'Overview\n\n```video-prompt\nTracking shot\n```\n\n```video-prompt\nClose-up\n```\n\n```js\nOther code\n```'
@@ -277,7 +292,8 @@ describe('studio chat rendering', () => {
     await nextTick()
     expect(wrapper.find('.chat-streaming-markdown h2').text()).toBe('Live Title')
     expect(wrapper.find('.chat-streaming-markdown strong').text()).toBe('Bold')
-    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.find('.chat-streaming-markdown img').exists()).toBe(false)
+    expect(wrapper.find('[onerror]').exists()).toBe(false)
     wrapper.unmount()
 
     const pkWrap = mount(StudioChatMessageRow, {

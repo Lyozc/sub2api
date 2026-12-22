@@ -14,6 +14,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestBuildPlatformSections_KlingOnlyIncludesModelsFromVisibleGroups(t *testing.T) {
+	ch := service.AvailableChannel{
+		Groups: []service.AvailableGroupRef{
+			{ID: 1, Platform: "kling", ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"kling-v3*"}}},
+			{ID: 2, Platform: "kling"},
+		},
+		SupportedModels: []service.SupportedModel{{Platform: "kling", Name: "kling-v3-turbo"}, {Platform: "kling", Name: "kling-v4"}},
+	}
+	allowed := map[int64]struct{}{1: {}}
+	out := buildPlatformSections(ch, filterUserVisibleGroups(ch.Groups, allowed))
+	require.Len(t, out, 1)
+	require.Len(t, out[0].SupportedModels, 1)
+	require.Equal(t, "kling-v3-turbo", out[0].SupportedModels[0].Name)
+	allowed[2] = struct{}{}
+	out = buildPlatformSections(ch, filterUserVisibleGroups(ch.Groups, allowed))
+	require.Len(t, out[0].SupportedModels, 2)
+}
+
 func TestUserAvailableChannel_Unauthenticated401(t *testing.T) {
 	// 没有 AuthSubject 注入时，handler 应返回 401 且不触达 service 依赖。
 	gin.SetMode(gin.TestMode)

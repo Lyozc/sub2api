@@ -24,6 +24,8 @@ export const conversationTasks = computed(() => tasks.value
 let epoch = 0
 let loading: Promise<void> | null = null
 let writes: Promise<unknown> = Promise.resolve()
+let persistTimer: ReturnType<typeof setTimeout> | undefined
+const PERSIST_DEBOUNCE_MS = 180
 
 let observed = emptySnapshot()
 let failedWrites: SnapshotDelta[] = []
@@ -39,6 +41,10 @@ function captureSnapshot(): Snapshot {
 }
 
 export function persistConversations() {
+  if (persistTimer !== undefined) {
+    clearTimeout(persistTimer)
+    persistTimer = undefined
+  }
   if (!conversationsReady.value) return
   const owner = sessionOwnerKey()
   const version = epoch
@@ -63,7 +69,17 @@ export function persistConversations() {
   return writes
 }
 
-watch([tasks, conversations, activeConversationId], () => { void persistConversations() }, { deep: true })
+function schedulePersistConversations() {
+  if (persistTimer !== undefined) return
+  persistTimer = setTimeout(() => {
+    persistTimer = undefined
+    void persistConversations()
+  }, PERSIST_DEBOUNCE_MS)
+}
+
+// Generation progress changes several reactive fields per second. Coalesce
+// those changes into one snapshot write instead of serializing every tick.
+watch([tasks, conversations, activeConversationId], schedulePersistConversations, { deep: true })
 watch(prompt, value => {
   if (conversationsReady.value && activeConversation.value) activeConversation.value.draft = value
 }, { flush: 'sync' })
@@ -194,7 +210,7 @@ export function importVideoHistory() {
         conversations.value.push({ id, title: item.prompt.slice(0, 48), createdAt: item.ts, draft: '' })
       }
       tasks.value.push({
-        taskId: item.taskId || item.id, historyId: item.id, remoteId: '', conversationId: id,
+        taskId: item.taskId || item.id, historyId: item.id, remoteId: item.remoteId || '', canExtend: item.canExtend, conversationId: id,
         status: 'done', prompt: item.prompt, model: item.model, provider: item.provider, seconds: item.seconds,
         resolution: item.resolution, klingSettings: item.klingSettings, submittedAt: item.ts, videoUrl: URL.createObjectURL(item.blob),
         groupId: item.groupId, videoSize: item.videoSize, refImage: item.refImage, mode: item.mode, references: copyVideoReferences(item.references), billableDuration: item.billableDuration, billingNote: item.billingNote,
@@ -203,7 +219,14 @@ export function importVideoHistory() {
 }
 
 if (typeof window !== 'undefined') {
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void persistConversations()
+  })
   window.addEventListener('studio-session-ended', () => {
+    if (persistTimer !== undefined) {
+      clearTimeout(persistTimer)
+      persistTimer = undefined
+    }
     epoch++
     conversationsReady.value = false
     conversations.value = []

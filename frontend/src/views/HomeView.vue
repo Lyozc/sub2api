@@ -15,23 +15,43 @@
   <div
     v-else
     class="client-shell client-overlay--proof public-proof flex min-h-[100dvh] flex-col"
+    :class="{ 'orbit-home': orbit, 'orbit-photo': photo }"
+    @keydown.esc="photo = false"
     :data-testid="compactHomeEnabled ? 'compact-home' : undefined"
   >
     <header class="proof-header">
       <nav class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <div class="flex min-w-0 flex-1 items-center gap-3 font-semibold">
-          <img :src="siteLogo || '/logo.svg'" alt="" class="h-9 w-9 shrink-0 rounded-md object-contain" />
+        <div class="orbit-brand flex min-w-0 flex-1 items-center gap-3 font-semibold">
+          <a v-if="orbit && credits" :href="credits" :title="t('home.hero.credits')" :aria-label="t('home.hero.credits')" target="_blank" rel="noopener">
+            <img :src="siteLogo || '/logo.svg'" alt="" class="h-9 w-9 shrink-0 rounded-full object-contain" />
+          </a>
+          <img v-else :src="siteLogo || '/logo.svg'" alt="" class="h-9 w-9 shrink-0 rounded-md object-contain" />
           <span class="truncate">{{ siteName }}</span>
         </div>
         <div class="flex max-w-full flex-wrap items-center justify-end gap-1">
-          <LocaleSwitcher />
-          <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="proof-nav-control" :aria-label="t('home.viewDocs')" :title="t('home.viewDocs')">
+          <LocaleSwitcher v-if="!photo" />
+          <a v-if="!photo && docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="proof-nav-control" :aria-label="t('home.viewDocs')" :title="t('home.viewDocs')">
             <Icon name="book" size="sm" aria-hidden="true" />
           </a>
-          <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="proof-nav-control" :aria-label="t('nav.modelPlaza')" :title="t('nav.modelPlaza')">
+          <router-link v-if="!photo && showModelPlazaEntry" to="/model-plaza" class="proof-nav-control" :aria-label="t('nav.modelPlaza')" :title="t('nav.modelPlaza')">
             <Icon name="grid" size="sm" aria-hidden="true" />
             <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
           </router-link>
+          <template v-if="orbit && cast?.ready">
+            <button v-if="photo" type="button" class="proof-nav-control" :aria-label="t('home.hero.download')" :title="t('home.hero.download')" @click="downloadPhoto">
+              <Icon name="download" size="sm" aria-hidden="true" />
+            </button>
+            <button type="button" class="proof-nav-control orbit-camera" :aria-pressed="photo" :aria-label="photoLabel" :title="photoLabel" @click="photo = !photo">
+              <Icon :name="photo ? 'x' : 'camera'" size="sm" aria-hidden="true" />
+            </button>
+            <button v-if="!photo" type="button" class="proof-nav-control" :aria-label="t('home.hero.replay')" :title="t('home.hero.replay')" @click="cast.replay()">
+              <Icon name="refresh" size="sm" aria-hidden="true" />
+            </button>
+            <button type="button" class="proof-nav-control" :aria-label="motionLabel" :title="motionLabel" @click="cast.setPaused(!cast.paused)">
+              <Icon v-if="cast.paused" name="play" size="sm" aria-hidden="true" />
+              <i v-else class="orbit-pause" aria-hidden="true" />
+            </button>
+          </template>
           <button
             type="button"
             class="proof-nav-control"
@@ -41,7 +61,7 @@
           >
             <Icon :name="isDark ? 'sun' : 'moon'" size="sm" aria-hidden="true" />
           </button>
-          <router-link v-if="isAuthenticated || compactHomeEnabled" :to="isAuthenticated ? homePath : '/login'" class="btn btn-secondary min-h-10 px-3 text-sm">
+          <router-link v-if="!photo && (isAuthenticated || compactHomeEnabled)" :to="isAuthenticated ? homePath : '/login'" class="btn btn-secondary min-h-10 px-3 text-sm">
             {{ isAuthenticated ? homeNavLabel : t('home.login') }}
           </router-link>
         </div>
@@ -60,66 +80,9 @@
     <main v-else class="proof-home-main mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 lg:py-8">
       <div class="proof-home-grid">
         <figure class="proof-home-figure">
-          <div class="proof-home-preview relative overflow-hidden">
-            <HeroVideoBackground ref="heroBackground" v-model:active-index="activeThemeIndex" :themes="HOME_HERO_THEMES" />
-            <div class="proof-scene-title">
-              <h1 class="proof-home-title">{{ siteName }}</h1>
-              <p v-if="siteSubtitle" class="proof-scene-subtitle">{{ siteSubtitle }}</p>
-            </div>
-          </div>
-          <div v-if="!isAuthenticated" class="proof-studio-try" data-testid="home-trial-composer">
-            <div class="proof-trial-head">
-              <span class="proof-trial-label">{{ t('home.trial.label') }}</span>
-              <div class="proof-trial-modes" role="group" :aria-label="t('home.trial.modeGroup')">
-                <button
-                  v-for="option in trialModes"
-                  :key="option.kind"
-                  type="button"
-                  class="proof-trial-mode"
-                  :data-testid="`home-trial-mode-${option.kind}`"
-                  :aria-pressed="trialMode === option.kind"
-                  @click="trialMode = option.kind"
-                >
-                  {{ t(option.labelKey) }}
-                </button>
-              </div>
-            </div>
-            <form class="proof-trial-form" @submit.prevent="handleTrialSubmit">
-              <input
-                ref="trialInputEl"
-                v-model="trialPrompt"
-                type="text"
-                maxlength="4000"
-                data-testid="home-trial-input"
-                :aria-label="t('home.trial.label')"
-                :placeholder="trialPlaceholder"
-                class="proof-trial-input"
-              />
-              <button type="submit" data-testid="home-trial-submit" class="proof-trial-submit">
-                <span>{{ t('home.trial.submit') }}</span>
-                <Icon name="arrowRight" size="xs" aria-hidden="true" />
-              </button>
-            </form>
-            <button type="button" class="proof-trial-sample" @click="applyTrialSample">
-              <Icon name="sparkles" size="xs" aria-hidden="true" />
-              <span>{{ currentTrialSample }}</span>
-            </button>
-          </div>
-          <figcaption class="proof-scene-tools">
-            <div v-if="HOME_HERO_THEMES.length > 1" class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('home.hero.themeLabel')">
-              <button
-                v-for="(theme, index) in HOME_HERO_THEMES"
-                :key="theme.key"
-                type="button"
-                class="proof-theme-option"
-                :disabled="heroBackground?.isThemeFailed(index)"
-                :aria-pressed="index === activeThemeIndex"
-                @click="heroBackground?.selectTheme(index)"
-              >
-                {{ t(theme.labelKey) }}
-              </button>
-            </div>
-            <dl v-if="heroStats.length" class="proof-scene-stats">
+          <WelcomeCast ref="cast" :photo="photo" :name="siteName" :logo="siteLogo" :dark="isDark" :focus="castFocus" :mode="homeAuthMode" />
+          <figcaption v-if="heroStats.length" class="proof-scene-tools">
+            <dl class="proof-scene-stats">
               <div v-for="stat in heroStats" :key="stat.label" class="flex items-baseline gap-1.5">
                 <dt>{{ stat.label }}</dt>
                 <dd class="font-semibold">{{ stat.value }}</dd>
@@ -127,14 +90,12 @@
             </dl>
           </figcaption>
         </figure>
-        <section id="home-auth-card" class="proof-home-access min-w-0">
-          <h2 class="mb-4 text-xl font-semibold tracking-tight">
-            {{ isAuthenticated ? t('cyberOs.portal.signedIn') : t(homeAuthMode === 'login' ? 'auth.signIn' : 'auth.createAccount') }}
+        <section v-show="!photo" id="home-auth-card" class="proof-home-access min-w-0">
+          <h2 class="mb-2 text-xl font-bold">
+            {{ isAuthenticated ? t('cyberOs.portal.signedIn') : t(homeAuthMode === 'login' ? 'home.hero.welcome' : 'auth.createAccount') }}
           </h2>
+          <p class="welcome-subtitle proof-muted mb-5 whitespace-pre-line break-words text-sm">{{ welcomeSubtitle }}</p>
           <div v-if="!isAuthenticated">
-            <p v-if="pendingTrialNotice" role="status" data-testid="home-trial-saved" class="proof-trial-notice mb-4">
-              {{ pendingTrialNotice }}
-            </p>
             <div v-if="registrationEnabled" class="proof-auth-tabs mb-5 grid grid-cols-2 gap-1" role="group" :aria-label="t('cyberOs.portal.terminalTitle')">
               <button type="button" :aria-pressed="homeAuthMode === 'login'" @click="homeAuthMode = 'login'">{{ t('auth.signIn') }}</button>
               <button type="button" :aria-pressed="homeAuthMode === 'register'" @click="homeAuthMode = 'register'">{{ t('auth.signUp') }}</button>
@@ -150,6 +111,7 @@
                 <input
                   id="home-login-email"
                   v-model="loginEmail"
+                  @focus="castFocus = 'email'" @blur="castFocus = null"
                   type="email"
                   autocomplete="email"
                   :placeholder="t('auth.emailPlaceholder')"
@@ -162,6 +124,7 @@
                   <input
                     id="home-login-password"
                     v-model="loginPassword"
+                    @focus="castFocus = 'password'" @blur="castFocus = null"
                     :type="showLoginPassword ? 'text' : 'password'"
                     autocomplete="current-password"
                     :placeholder="t('auth.passwordPlaceholder')"
@@ -170,6 +133,7 @@
                   <button
                     type="button"
                     class="proof-field-toggle absolute inset-y-0 right-0 flex items-center px-3"
+                    @focus="castFocus = 'password'" @blur="castFocus = null"
                     :aria-label="showLoginPassword ? t('auth.hidePassword') : t('auth.showPassword')"
                     :aria-pressed="showLoginPassword"
                     @click="showLoginPassword = !showLoginPassword"
@@ -216,6 +180,7 @@
                 <input
                   id="home-register-email"
                   v-model="registerEmail"
+                  @focus="castFocus = 'email'" @blur="castFocus = null"
                   type="email"
                   autocomplete="email"
                   :placeholder="t('auth.emailPlaceholder')"
@@ -228,6 +193,7 @@
                   <input
                     id="home-register-password"
                     v-model="registerPassword"
+                    @focus="castFocus = 'password'" @blur="castFocus = null"
                     :type="showRegisterPassword ? 'text' : 'password'"
                     autocomplete="new-password"
                     :placeholder="t('auth.createPasswordPlaceholder')"
@@ -236,6 +202,7 @@
                   <button
                     type="button"
                     class="proof-field-toggle absolute inset-y-0 right-0 flex items-center px-3"
+                    @focus="castFocus = 'password'" @blur="castFocus = null"
                     :aria-label="showRegisterPassword ? t('auth.hidePassword') : t('auth.showPassword')"
                     :aria-pressed="showRegisterPassword"
                     @click="showRegisterPassword = !showRegisterPassword"
@@ -316,6 +283,7 @@
 
       </div>
 
+      <template v-if="!orbit">
       <div v-if="showcaseModelPills.length" class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <span v-for="pill in showcaseModelPills" :key="pill.name" class="flex min-w-0 items-center gap-2 text-xs">
           <span class="[overflow-wrap:anywhere]">{{ pill.name }}</span>
@@ -332,9 +300,10 @@
           <p class="proof-muted mt-2 text-sm leading-relaxed">{{ t(feature.description) }}</p>
         </section>
       </div>
+      </template>
     </main>
 
-    <footer class="proof-footer px-4 py-4 text-center text-xs [overflow-wrap:anywhere]">
+    <footer v-if="!orbit" class="proof-footer px-4 py-4 text-center text-xs [overflow-wrap:anywhere]">
       &copy; {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}
     </footer>
   </div>
@@ -349,8 +318,8 @@ import { useRouter } from 'vue-router'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
-import HeroVideoBackground from '@/components/home/HeroVideoBackground.vue'
-import { HOME_HERO_THEMES } from '@/config/homeThemes'
+import WelcomeCast from '@/components/home/WelcomeCast.vue'
+import { castFiles, type WelcomeFocus } from '@/components/home/welcomeCast'
 import { resolveSiteSubtitle } from '@/utils/siteSubtitle'
 import { modelPlazaAPI } from '@/api/modelPlaza'
 import { authAPI, isTotp2FARequired } from '@/api'
@@ -361,7 +330,7 @@ import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { cheapestPlazaModels } from '@/utils/modelPlazaRate'
 import { formatMultiplier } from '@/utils/formatters'
 import { resolveUserHomePath, USER_HOME_PATH } from '@/router/homePath'
-import { readPendingStudioPrompt, savePendingStudioPrompt, type StudioPromptKind } from '@/composables/useStudioPromptHandoff'
+import { readPendingStudioPrompt } from '@/composables/useStudioPromptHandoff'
 import { resolvePreferredDarkMode, subscribeSystemThemeChange } from '@/utils/themePreference'
 
 const { t } = useI18n()
@@ -373,13 +342,27 @@ const showcaseModelPills = ref<Array<{ name: string; badge: string }>>([])
 const appStore = useAppStore()
 
 // Site settings - directly from appStore (already initialized from injected config)
-const siteName = computed(() => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'Lyozc')
+const siteName = computed(() => {
+  const name = appStore.cachedPublicSettings?.site_name || appStore.siteName
+  return !name || name === 'Sub2API' ? 'Lyozc' : name
+})
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const siteSubtitle = computed(() => resolveSiteSubtitle(appStore.cachedPublicSettings?.site_subtitle, t('cyberOs.portal.heroTag')))
-const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
+const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || '') || '/docs')
 const homeContent = computed(() => appStore.cachedPublicSettings?.home_content || '')
 const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
 const compactHomeEnabled = computed(() => appStore.cachedPublicSettings?.compact_home_enabled === true)
+const orbit = computed(() => !compactHomeEnabled.value && !!castFiles['./cast/poster.webp'])
+const credits = castFiles['./cast/credits.txt']
+const cast = ref<InstanceType<typeof WelcomeCast>>()
+const photo = ref(false)
+const photoLabel = computed(() => t(photo.value ? 'home.hero.leavePhoto' : 'home.hero.photo'))
+const motionLabel = computed(() => t(cast.value?.paused ? 'home.hero.play' : 'home.hero.pause'))
+
+async function downloadPhoto() {
+  if (!await cast.value?.download().catch(() => false)) appStore.showError(t('home.hero.photoError'))
+}
+
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
 
 // Check if homeContent is a URL (for iframe display)
@@ -391,9 +374,6 @@ const isHomeContentUrl = computed(() => {
 // Theme
 const isDark = ref(document.documentElement.classList.contains('dark'))
 
-// Video hero
-const heroBackground = ref<InstanceType<typeof HeroVideoBackground> | null>(null)
-const activeThemeIndex = ref(0)
 const modelCount = ref<number | null>(null)
 const platformCount = ref<number | null>(null)
 
@@ -403,65 +383,8 @@ const homeFeatures = [
   { icon: 'terminal', title: 'cyberOs.portal.showcaseGatewayTitle', description: 'cyberOs.portal.showcaseGatewayDesc' }
 ] as const
 
-const trialModes: ReadonlyArray<{ kind: StudioPromptKind; labelKey: string }> = [
-  { kind: 'chat', labelKey: 'home.trial.modeChat' },
-  { kind: 'image', labelKey: 'home.trial.modeImage' },
-  { kind: 'video', labelKey: 'home.trial.modeVideo' }
-]
-const initialPendingTrial = readPendingStudioPrompt()
-const trialMode = ref<StudioPromptKind>(initialPendingTrial?.kind || 'chat')
-const trialPrompt = ref(initialPendingTrial?.text || '')
-const trialInputEl = ref<HTMLInputElement | null>(null)
-const pendingTrialSavedMode = ref<StudioPromptKind | null>(initialPendingTrial?.kind ?? null)
-
-const trialPlaceholder = computed(() => {
-  if (trialMode.value === 'image') return t('home.trial.placeholderImage')
-  if (trialMode.value === 'video') return t('home.trial.placeholderVideo')
-  return t('home.trial.placeholderChat')
-})
-
-const currentTrialSample = computed(() => {
-  if (trialMode.value === 'image') return t('home.trial.sampleImage')
-  if (trialMode.value === 'video') return t('home.trial.sampleVideo')
-  return t('home.trial.sampleChat')
-})
-
-const pendingTrialNotice = computed(() => {
-  if (!pendingTrialSavedMode.value) return ''
-  const modeLabel = t(
-    pendingTrialSavedMode.value === 'image'
-      ? 'home.trial.modeImage'
-      : pendingTrialSavedMode.value === 'video'
-        ? 'home.trial.modeVideo'
-        : 'home.trial.modeChat'
-  )
-  return t('home.trial.savedNotice', { mode: modeLabel })
-})
-
-function applyTrialSample() {
-  trialPrompt.value = currentTrialSample.value
-  trialInputEl.value?.focus()
-}
-
-function handleTrialSubmit() {
-  if (!trialPrompt.value.trim()) {
-    trialPrompt.value = currentTrialSample.value
-  }
-  if (savePendingStudioPrompt(trialMode.value, trialPrompt.value)) {
-    pendingTrialSavedMode.value = trialMode.value
-  }
-  const targetId = homeAuthMode.value === 'register' ? 'home-register-email' : 'home-login-email'
-  const field = document.getElementById(targetId) as HTMLInputElement | null
-  if (field) {
-    field.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-    field.focus()
-  }
-}
-
 function resolvePostAuthDestination() {
-  if (trialPrompt.value.trim()) {
-    savePendingStudioPrompt(trialMode.value, trialPrompt.value)
-  }
+  // Preserve drafts saved before the welcome page changed.
   const pending = readPendingStudioPrompt()
   if (homeIsStudio.value && pending) {
     const tab = pending.kind === 'image' ? 'chat' : pending.kind === 'video' ? 'video' : 'conversation'
@@ -501,7 +424,7 @@ async function loadModelCount() {
 // Auth state
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
-// 主页内嵌登录(视频背景可见;需要验证码/2FA 时跳转完整登录页)
+// 需要验证码或 2FA 时跳转完整登录页。
 const loginEmail = ref('')
 const loginPassword = ref('')
 const loginLoading = ref(false)
@@ -511,6 +434,10 @@ const showRegisterPassword = ref(false)
 
 // 主页内嵌注册(与登录同卡片切换;开启邮箱验证时增加验证码步骤)
 const homeAuthMode = ref<'login' | 'register'>('login')
+const castFocus = ref<WelcomeFocus>(null)
+const welcomeSubtitle = computed(() =>
+  resolveSiteSubtitle(appStore.cachedPublicSettings?.site_subtitle, t('home.hero.introduction'))
+)
 const registerEmail = ref('')
 const registerPassword = ref('')
 const registerInviteCode = ref('')
@@ -593,6 +520,7 @@ function resetCaptchaProof(widget: InstanceType<typeof CaptchaChallenge> | null)
 // 切换登录/注册页签时销毁对应组件但不触发 expire，清掉残留 token
 // 避免被另一个表单误用（token 一次性，串用只会校验失败）。
 watch(homeAuthMode, () => {
+  castFocus.value = null
   captchaToken.value = ''
   captchaRandstr.value = ''
 })
@@ -774,6 +702,6 @@ onMounted(() => {
     appStore.fetchPublicSettings()
   }
 
-  void loadModelCount()
+  if (!orbit.value && !compactHomeEnabled.value && !hasHomeContent.value) void loadModelCount()
 })
 </script>

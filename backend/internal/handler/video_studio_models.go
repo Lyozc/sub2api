@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,9 @@ import (
 var videoStudioModelPattern = regexp.MustCompile(`(?i)(video|imagine|seedance|veo|sora|kling)`)
 
 func isVideoStudioModel(id, platform string) bool {
+	if platform == service.PlatformFlow {
+		return service.IsFlowModel(id)
+	}
 	lower := strings.ToLower(id)
 	isGrokImage := (platform == service.PlatformGrok || platform == service.PlatformComposite) && xai.IsGrokImagineImageModel(id)
 	return videoStudioModelPattern.MatchString(id) && !strings.Contains(lower, "image") && !isGrokImage
@@ -43,6 +47,25 @@ func (h *GatewayHandler) VideoStudioModels(c *gin.Context, apiKeyService *servic
 		return
 	}
 
+	h.listVideoModels(c, groups, subject.UserID, dreamina, false)
+}
+
+// VideoAPIModels is scoped to the caller's key, never the other studio groups.
+func (h *GatewayHandler) VideoAPIModels(c *gin.Context, dreamina *OpenAIGatewayHandler) {
+	key, ok := middleware2.GetAPIKeyFromContext(c)
+	if !ok || key == nil || key.Group == nil || !key.Group.AllowImageGeneration {
+		c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"message": "A media-enabled group is required"}})
+		return
+	}
+	switch key.Group.Platform {
+	case service.PlatformKling, service.PlatformMuse, service.PlatformGrok, service.PlatformFlow:
+		h.listVideoModels(c, []service.Group{*key.Group}, key.UserID, dreamina, true)
+	default:
+		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"message": "Video catalog not available for this platform"}})
+	}
+}
+
+func (h *GatewayHandler) listVideoModels(c *gin.Context, groups []service.Group, userID int64, dreamina *OpenAIGatewayHandler, public bool) {
 	type modelItem struct {
 		ID            string                               `json:"id"`
 		GroupID       int64                                `json:"group_id"`
@@ -59,7 +82,7 @@ func (h *GatewayHandler) VideoStudioModels(c *gin.Context, apiKeyService *servic
 		g := &groups[i]
 		pricingGroup := *g
 		if !g.VideoRateIndependent {
-			pricingGroup.RateMultiplier = h.gatewayService.ResolveUserGroupRateMultiplier(c.Request.Context(), subject.UserID, g.ID, g.RateMultiplier)
+			pricingGroup.RateMultiplier = h.gatewayService.ResolveUserGroupRateMultiplier(c.Request.Context(), userID, g.ID, g.RateMultiplier)
 		}
 		ids := h.studioAvailableModels(c.Request.Context(), g)
 		if g.ModelAllowlistEnabled() {
@@ -72,6 +95,14 @@ func (h *GatewayHandler) VideoStudioModels(c *gin.Context, apiKeyService *servic
 				continue
 			}
 			seen[key] = true
+			if g.Platform == service.PlatformFlow {
+				caps := service.FlowCapabilities(id)
+				if !g.ModelAllowlist.Allows(id+"-extend") || !slices.Contains(ids, id+"-extend") {
+					delete(caps, "extend")
+				}
+				out = append(out, modelItem{ID: id, GroupID: g.ID, GroupName: g.Name, Platform: g.Platform, Provider: g.Platform, Capabilities: caps, UnitPrices: service.FlowPrices(id, &pricingGroup)})
+				continue
+			}
 			var proPrices map[string]float64
 			if g.Platform == service.PlatformKling || service.IsKlingVideoModel(id) {
 				proPrices = service.VideoStudioUnitPrices(id+"-pro", &pricingGroup)
@@ -95,7 +126,7 @@ func (h *GatewayHandler) VideoStudioModels(c *gin.Context, apiKeyService *servic
 				}
 				cancel()
 				pricingGroup := *g
-				pricingGroup.RateMultiplier = h.gatewayService.ResolveUserGroupRateMultiplier(c.Request.Context(), subject.UserID, g.ID, g.RateMultiplier)
+				pricingGroup.RateMultiplier = h.gatewayService.ResolveUserGroupRateMultiplier(c.Request.Context(), userID, g.ID, g.RateMultiplier)
 				for _, model := range models {
 					if model.ID == "" || !g.ModelAllowlist.Allows(model.ID) {
 						continue
@@ -108,6 +139,18 @@ func (h *GatewayHandler) VideoStudioModels(c *gin.Context, apiKeyService *servic
 				}
 			}
 		}
+	}
+	if public {
+		items := make([]gin.H, 0, len(out))
+		for _, item := range out {
+			provider := item.Provider
+			if provider == "" {
+				provider = item.Platform
+			}
+			items = append(items, gin.H{"id": item.ID, "provider": provider, "capabilities": item.Capabilities})
+		}
+		c.JSON(http.StatusOK, gin.H{"object": "list", "data": items})
+		return
 	}
 	c.JSON(http.StatusOK, gin.H{"object": "list", "data": out})
 }

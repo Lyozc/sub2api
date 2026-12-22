@@ -1106,8 +1106,13 @@ export default {
         afterMultiplier: "倍率后：{price} / 秒",
         unsupportedResolution: "不支持",
         inheritPrice: "留空沿用已有价",
+        museDescription: "按提交时选择的分辨率和时长计费，单价为美元/秒。视频成功后仅扣费一次。",
+        flowDescription: '按模型和分辨率设置每秒价格，未定价时无法生成。续写沿用原模型单价，按新增秒数计费。',
+        flowOverride: '在白名单中同时勾选基础模型和对应的 -extend 才能续写。',
         klingDescription: "配置 Kling 视频每秒单价（USD/秒）。可先设置通用 720p、1080p 单价，再按型号单独覆盖；4K 在下方支持的型号中配置。留空不代表免费，沿用现有计费回退。",
-        klingOverridesDescription: "在对应模型卡片内，按 720p、1080p、4K 分别填写每秒单价。灰色“不支持”的档位无需填写。同型号别名共用价格；若下方“分组逐模型定价”有匹配项，该项仍优先。",
+        klingOverridesDescription: "默认仅显示已单独定价的型号。开启白名单后，只显示所选视频型号。移除型号会启用白名单并保留原价。",
+        showAllPrices: "显示全部定价项",
+        selectedVideoCount: "已选 {count} 个视频型号",
         klingModeHint: "费用 = 每秒价格 × 计费时长 × 有效倍率。计费时长包含生成视频时长及服务端核验的参考视频时长；默认使用分组倍率，开启独立倍率后使用视频独立倍率。",
         title: '视频生成计费',
         description:
@@ -1169,6 +1174,13 @@ export default {
         sumTooHigh: '最低毛利率与安全缓冲之和必须小于 100%，否则将排除全部账号'
       },
       modelAllowlist: {
+        klingTitle: '客户端可用模型（白名单）',
+        klingPlaceholder: '模型名称或通配规则，如 kling-v3*',
+        klingHint: '关闭时开放全部可用模型。开启后，客户端只能看到和调用勾选的模型，包括即梦和图片模型。',
+        chooseModels: '选择客户端模型',
+        clearAll: '清空选择',
+        removeModel: '从分组移除 {model}，保留定价',
+        wildcardRemoval: '{model} 由通配规则开放，请先修改白名单中的通配规则',
         title: '模型白名单',
         hint: '开启后，不在白名单中的模型会被拒绝（404 model_not_found），模型列表接口也只展示白名单内的模型。条目支持精确模型 ID 与任意位置的 * 通配（如 gpt-*-codex）。注意：Claude Code 会用 haiku 系小模型做标题/摘要等探测，/messages/count_tokens 同样受白名单控制，请一并勾选所需的小模型。',
         loading: '正在加载候选模型...',

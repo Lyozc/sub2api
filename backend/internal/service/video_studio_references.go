@@ -65,7 +65,7 @@ func ValidateVideoReferences(body []byte) error {
 	if model == "" {
 		model = gjson.GetBytes(body, "model_name").String()
 	}
-	if !IsKlingVideoModel(model) {
+	if !IsKlingVideoModel(model) && !IsFlowModel(model) {
 		return fmt.Errorf("advanced references require a supported Kling model")
 	}
 	mode := gjson.GetBytes(body, "video_mode")

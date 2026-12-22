@@ -1,12 +1,26 @@
 import { describe, expect, it } from 'vitest'
+import { buildModelAllowlistConfig, hydrateModelAllowlistState, toggleModelAllowlistItem } from '../groupModelAllowlist'
 
 import {
   createVideoModelPricesForm,
+  klingModelCandidates,
+  removeKlingFamily,
+  visibleVideoPriceRows,
   serializeVideoModelPrices,
   videoPriceResolutions,
   videoModelSupportsResolution,
   videoModelPriceFamilyRows
 } from '../groupsVideoModelPricing'
+
+it('only prices base Flow models with supported resolutions', () => {
+  const form = createVideoModelPricesForm(undefined, 'flow')
+  expect(Object.keys(form)).toEqual(['omni-1.2-flash', 'veo-3.1-lite', 'veo-3.1-fast', 'veo-3.1-quality'])
+  expect(videoModelSupportsResolution('omni-1.2-flash', '360p', 'flow')).toBe(true)
+  expect(videoModelSupportsResolution('veo-3.1-lite', '360p', 'flow')).toBe(false)
+  expect(serializeVideoModelPrices(form)).toEqual({})
+  form['veo-3.1-lite']['720p'] = 0.1
+  expect(serializeVideoModelPrices(form)).toEqual({ 'veo-3.1-lite': { '720p': 0.1 } })
+})
 
 describe('Grok video model pricing form', () => {
   it('provides editable rows for both canonical Grok video families', () => {
@@ -50,6 +64,37 @@ describe('Grok video model pricing form', () => {
 
 
 describe('Kling video model pricing form', () => {
+  it('preserves aliases, images and Dreamina choices when narrowing an unrestricted group', () => {
+    const form = createVideoModelPricesForm({ 'kling-v4': { '720p': 0 } }, 'kling')
+    const candidates = klingModelCandidates(['kling-4.0', 'kolors'], form)
+    const state = hydrateModelAllowlistState(undefined, candidates)
+    expect(visibleVideoPriceRows(form, 'kling', state, false).map(row => row.key)).toEqual(['kling-v4'])
+    form['kling-v4']['720p'] = ''
+    expect(visibleVideoPriceRows(form, 'kling', state, false).map(row => row.key)).toEqual(['kling-v4'])
+    form['kling-v4']['720p'] = 0
+    removeKlingFamily(state, 'kling-v4')
+    const saved = buildModelAllowlistConfig(state)
+    expect(saved.enabled).toBe(true)
+    expect(saved.models).not.toContain('kling-4.0')
+    expect(saved.models).toEqual(expect.arrayContaining(['kolors', 'seedance_2.0']))
+    const reopened = hydrateModelAllowlistState(saved, candidates)
+    expect(visibleVideoPriceRows(form, 'kling', reopened, true).some(row => row.key === 'kling-v4')).toBe(false)
+    toggleModelAllowlistItem(reopened, 'kling-4.0')
+    expect(visibleVideoPriceRows(form, 'kling', reopened, false).some(row => row.key === 'kling-v4')).toBe(true)
+    expect(serializeVideoModelPrices(form)['kling-v4']).toEqual({ '720p': 0 })
+  })
+
+  it('does not silently remove or split wildcard rules', () => {
+    const form = createVideoModelPricesForm(undefined, 'kling')
+    const rule = { enabled: true, models: ['kling-*-flash', 'seedance_2.5*'] }
+    const state = hydrateModelAllowlistState(rule, klingModelCandidates([], form))
+    removeKlingFamily(state, 'kling-v4-flash')
+    expect(buildModelAllowlistConfig(state)).toEqual(rule)
+    expect(visibleVideoPriceRows(form, 'kling', state, false).map(row => row.key)).toEqual([
+      'kling-v4-flash', 'seedance_2.5', 'seedance_2.5_draft', 'seedance_2.5_flash'
+    ])
+  })
+
   it('provides Kling model rows and valid resolution tiers separately from Grok', () => {
     const form = createVideoModelPricesForm(undefined,'kling')
     expect(videoModelPriceFamilyRows(form,'kling').map(row=>row.key)).toEqual(expect.arrayContaining([

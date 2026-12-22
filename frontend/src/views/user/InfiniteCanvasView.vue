@@ -8,7 +8,7 @@
       class="studio-shell studio-frame studio-night relative flex flex-col overflow-hidden"
       :class="standalone ? 'studio-night--standalone' : 'studio-night--embedded'"
       :data-studio-theme="studioTheme"
-      @mousedown.capture="preservePromptFocus"
+      :style="cloudBackground"
     >
       <header class="studio-topbar studio-modebar shrink-0" :class="{ 'has-brand': standalone }">
         <div class="studio-modebar-lead">
@@ -54,6 +54,7 @@
           </span>
         </div>
 
+        <StudioCloudControls />
         <!-- 对话 / 生图 / 视频：创作中心最主要的切换，放在正中间 -->
         <StudioModeSwitch
           class="studio-modebar-center"
@@ -119,17 +120,21 @@ import StudioTemplateFillDialog from '@/components/canvas/StudioTemplateFillDial
 import { studioSections, type StudioMode, type StudioTab } from '@/components/canvas/studioSections'
 import { activeTab, requestStudioModel, setStudioTheme, studioTheme, toggleStudioThemeMode } from '@/composables/useInfiniteCanvas'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
-import { consumePendingStudioPrompt, useStudioPromptHandoff } from '@/composables/useStudioPromptHandoff'
+import { consumePendingStudioPrompt, readPendingStudioPrompt, useStudioPromptHandoff } from '@/composables/useStudioPromptHandoff'
 import { chatComparingMessageIds, chatKeys, chatReady, chatRunningIds, initStudioChat, newChat } from '@/composables/useStudioChat'
 import { newSession, runningSessionIds, sessionNotices } from '@/composables/useChatDrawEngine'
 import { initError as imageInitError, models as imageModels } from '@/composables/useImageStudioEngine'
 import { initError as videoInitError, models as videoModels, tasks as videoTasks } from '@/composables/useVideoStudioEngine'
 import { initVideoConversations, newVideoConversation } from '@/composables/useVideoStudioConversations'
 import { notifyStudioCompletion, studioPreferences } from '@/composables/useStudioPreferences'
-import { clearStudioModeDone, markStudioModeDone, studioModeDoneFlags, studioTopbarBindings } from '@/composables/useStudioTopbar'
+import { clearStudioModeDone, markStudioModeDone, studioModeDoneFlags, studioHomeRequest, studioTopbarBindings } from '@/composables/useStudioTopbar'
 import { useAuthStore } from '@/stores/auth'
 import '@/components/canvas/studio-shell.css'
 import '@/components/canvas/studio-night.css'
+import '@/components/canvas/studio-cloud.css'
+import { castFiles } from '@/components/home/welcomeCast'
+import StudioCloudControls from '@/components/canvas/StudioCloudControls.vue'
+import { provideCloud } from '@/components/canvas/studioCloud'
 
 const tabComponents: Record<StudioTab, Component> = {
   conversation: defineAsyncComponent(() => import('@/components/canvas/CanvasConversation.vue')),
@@ -148,14 +153,12 @@ const authStore = useAuthStore()
 const { fillPrompt } = useStudioPromptHandoff()
 
 const standalone = computed(() => route.query.standalone === '1')
-// Restoring the dock between mousedown and click would move the target under the pointer.
-function preservePromptFocus(event: MouseEvent) {
-  if (standalone.value || event.button !== 0 || !window.matchMedia('(max-width: 1023px)').matches) return
-  if (document.activeElement?.matches('.pollo-omni-box textarea') && event.target instanceof Element &&
-    event.target.closest('.pollo-omni-box button')) event.preventDefault()
-}
 const { canUseBatchImage, batchImageAccessLoaded, refreshBatchImageAccess } = useBatchImageAccess()
 const studioIsDark = computed(() => studioTheme.value === 'dark')
+const cloudBackground = computed(() => {
+  const image = castFiles[studioIsDark.value ? './cast/sky0.webp' : './cast/sky1.webp']
+  return image ? { '--cloud-sky': 'url("' + image + '")' } : {}
+})
 const presetModelId = computed(() => (typeof route.query.model === 'string' ? route.query.model.trim() : ''))
 const activeCoreMode = computed<StudioMode | null>(() =>
   activeTab.value === 'conversation' || activeTab.value === 'chat' || activeTab.value === 'video' ? activeTab.value : null
@@ -203,6 +206,13 @@ const modeIndicators = computed<Partial<Record<StudioMode, StudioModeIndicator>>
   chat: { running: imageRunningCount.value, done: studioModeDoneFlags.chat || hasUnseenImageDone.value },
   video: { running: videoRunningCount.value, done: studioModeDoneFlags.video }
 }))
+
+const cloud = provideCloud(standalone, modeIndicators,
+  !Object.keys(route.query).length && !readPendingStudioPrompt() ? studioPreferences.defaultMode : null)
+
+watch(studioHomeRequest, () => {
+  if (cloud.enabled.value) cloud.showStart(studioPreferences.defaultMode)
+})
 
 let balanceRefreshTimer: ReturnType<typeof setTimeout> | null = null
 let lastBalanceRefreshAt = 0
@@ -275,7 +285,7 @@ function onStudioShortcuts(event: KeyboardEvent) {
 
 function inferTabForModel(modelId: string): StudioTab {
   const m = modelId.toLowerCase()
-  if (/(veo|kling|sora|hailuo|wan|seedance|vidu|luma|runway|pika|video)/.test(m)) return 'video'
+  if (/(omni-1\.2-flash|veo|kling|sora|hailuo|wan|seedance|vidu|luma|runway|pika|video)/.test(m)) return 'video'
   if (/(imagen|flux|midjourney|mj|ideogram|recraft|dall-e|gpt-image|image|draw)/.test(m)) return 'chat'
   return 'conversation'
 }

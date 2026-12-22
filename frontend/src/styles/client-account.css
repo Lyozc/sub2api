@@ -6,7 +6,7 @@
   color: var(--client-muted);
 }
 
-.client-shell--proof .client-account :is(.card, .client-account-option-list, .table-scroll-container) {
+.client-shell--proof .client-account :is(.card, .table-mobile-card, .client-account-option-list, .table-scroll-container) {
   border-color: var(--client-line);
   border-radius: var(--client-panel-radius);
   background: var(--client-panel);
@@ -177,4 +177,15 @@
     backdrop-filter: none;
     background: var(--client-panel);
   }
+}
+
+.client-shell--proof .client-account :is(button.date-picker-trigger, div.date-picker-dropdown) {
+  color: var(--client-ink);
+  background-color: var(--client-panel);
+  border-color: var(--client-line);
+}
+
+.client-shell--proof .client-account button.date-picker-trigger:is(:focus, .date-picker-trigger-open) {
+  border-color: var(--client-focus);
+  --tw-ring-color: var(--client-accent-soft);
 }

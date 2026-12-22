@@ -385,7 +385,7 @@ const descriptionHtml = computed(() => {
 function classifyModelCategory(m: PlazaModel): 'reasoning' | 'video' | 'image' | 'general' {
   const mode = m.pricing?.billing_mode
   const id = m.name.toLowerCase()
-  if (mode === BILLING_MODE_VIDEO || /(veo|kling|sora|hailuo|wan|seedance|vidu|luma|runway|pika|video)/.test(id)) {
+  if (mode === BILLING_MODE_VIDEO || /(omni-1\.2-flash|veo|kling|sora|hailuo|wan|seedance|vidu|luma|runway|pika|video)/.test(id)) {
     return 'video'
   }
   if (mode === BILLING_MODE_IMAGE || /(imagen|flux|midjourney|ideogram|recraft|dall-e|gpt-image|image|draw)/.test(id)) {

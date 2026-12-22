@@ -64,6 +64,28 @@ func videoStudioModelsForTest(h *GatewayHandler, c *gin.Context, keys *service.A
 	h.VideoStudioModels(c, keys, nil)
 }
 
+func TestStudioModels_PublicCatalogOnlyListsBoundGroup(t *testing.T) {
+	group := studioGroupForTest(10, "Kling", service.PlatformKling)
+	group.ModelAllowlist = service.GroupModelAllowlist{Enabled: true, Models: []string{"kling-v3", "kolors"}}
+	h := newGatewayModelsHandlerForTest(&gatewayModelsAccountRepoStub{byGroup: map[int64][]service.Account{
+		10: {{ID: 1, Platform: service.PlatformKling}},
+		11: {{ID: 2, Platform: service.PlatformMuse}},
+	}})
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/video-models", nil)
+	c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{UserID: 7, GroupID: &group.ID, Group: &group})
+	h.VideoAPIModels(c, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var reply struct{ Data []map[string]any }
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &reply))
+	require.Len(t, reply.Data, 1)
+	require.Equal(t, "kling-v3", reply.Data[0]["id"])
+	require.Equal(t, "kling", reply.Data[0]["provider"])
+	require.NotNil(t, reply.Data[0]["capabilities"])
+	require.NotContains(t, reply.Data[0], "group_id")
+}
+
 func TestStudioModels_KlingVideoCatalogExcludesImageModels(t *testing.T) {
 	endpoint := studioModelsEndpointsForTest[len(studioModelsEndpointsForTest)-1]
 	group := studioGroupForTest(10, "Kling", service.PlatformKling)

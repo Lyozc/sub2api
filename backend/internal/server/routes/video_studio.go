@@ -46,6 +46,10 @@ func RegisterVideoStudioRoutes(
 
 	// 工作台单独按分组平台分发,不改变对外 /v1/videos 的平台约束。
 	videoTarget := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformFlow {
+			h.OpenAIGateway.FlowCreate(c)
+			return
+		}
 		platform := getGroupPlatform(c)
 		if platform == service.PlatformKling {
 			h.OpenAIGateway.KlingStudioGeneration(c)
@@ -61,7 +65,7 @@ func RegisterVideoStudioRoutes(
 				}
 			}
 		}
-		if platform == service.PlatformGrok || platform == service.PlatformComposite {
+		if platform == service.PlatformGrok || platform == service.PlatformMuse || platform == service.PlatformComposite {
 			h.OpenAIGateway.GrokVideoGeneration(c)
 			return
 		}
@@ -74,6 +78,10 @@ func RegisterVideoStudioRoutes(
 		})
 	}
 	videoStatusTarget := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformFlow {
+			h.OpenAIGateway.FlowLookup(c, false)
+			return
+		}
 		if getGroupPlatform(c) == service.PlatformComposite {
 			h.OpenAIGateway.VideoStudioCompositeQuery(c, false)
 			return
@@ -82,7 +90,7 @@ func RegisterVideoStudioRoutes(
 			h.OpenAIGateway.KlingStudioStatus(c)
 			return
 		}
-		if platform := getGroupPlatform(c); platform == service.PlatformGrok || platform == service.PlatformComposite {
+		if platform := getGroupPlatform(c); platform == service.PlatformGrok || platform == service.PlatformMuse || platform == service.PlatformComposite {
 			h.OpenAIGateway.GrokVideoStatus(c)
 			return
 		}
@@ -94,6 +102,10 @@ func RegisterVideoStudioRoutes(
 		})
 	}
 	videoContentTarget := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformFlow {
+			h.OpenAIGateway.FlowLookup(c, true)
+			return
+		}
 		if getGroupPlatform(c) == service.PlatformComposite {
 			h.OpenAIGateway.VideoStudioCompositeQuery(c, true)
 			return
@@ -102,7 +114,7 @@ func RegisterVideoStudioRoutes(
 			h.OpenAIGateway.KlingStudioContent(c)
 			return
 		}
-		if platform := getGroupPlatform(c); platform == service.PlatformGrok || platform == service.PlatformComposite {
+		if platform := getGroupPlatform(c); platform == service.PlatformGrok || platform == service.PlatformMuse || platform == service.PlatformComposite {
 			h.OpenAIGateway.GrokVideoContent(c)
 			return
 		}
