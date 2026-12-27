@@ -17,7 +17,7 @@ type FlowTaskStore interface {
 	ReadFlowReceipt(context.Context, int64, int64, string) (envelope string, settled bool, err error)
 }
 
-var errFlowStorage = errors.New("Flow receipt storage unavailable")
+var errFlowStorage = errors.New("flow receipt storage unavailable")
 
 func (s *OpenAIGatewayService) encodeFlowReceipt(t FlowTask) (FlowTaskStore, string, error) {
 	repo, ok := s.usageLogRepo.(FlowTaskStore)

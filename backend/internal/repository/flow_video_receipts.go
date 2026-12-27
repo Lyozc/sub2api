@@ -46,7 +46,7 @@ func (r *usageLogRepository) AdvanceFlowReceipt(ctx context.Context, t service.F
 	}
 	n, err := result.RowsAffected()
 	if err == nil && n != 1 {
-		return errors.New("Flow receipt not found or already finalized")
+		return errors.New("flow receipt not found or already finalized")
 	}
 	return err
 }

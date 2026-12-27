@@ -4,11 +4,42 @@ package handler
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestBindKlingImageRejectsMissingOrInvalidModel(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value any
+	}{
+		{"missing", nil},
+		{"wrong type", "kling-image-v4_0"},
+		{"no price", mediaModel{ID: "kling-image-v4_0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+			if tc.value != nil {
+				c.Set(mediaModelKey, tc.value)
+			}
+			price := 1.0
+			key := &service.APIKey{Group: &service.Group{ImagePrice2K: &price}}
+			h := &OpenAIGatewayHandler{}
+			h.bindKlingImage(c, key, &service.Account{}, &service.KlingTaskResult{TaskID: "task-1"},
+				"kling-image-v4_0", nil, service.KlingRequestUsage{ImageInputSize: "2K"})
+			require.Equal(t, http.StatusBadGateway, rec.Code)
+			require.Contains(t, rec.Body.String(), "Unable to verify the image receipt")
+			require.NotContains(t, rec.Body.String(), "task-1")
+		})
+	}
+}
 
 func TestUnifiedImageRequestRetainsTierAndRatio(t *testing.T) {
 	item := mediaModel{ID: "kling-image-v4_0", Provider: service.PlatformKling, ImageCapabilities: service.KlingImageCapabilities("kling-image-v4_0")}

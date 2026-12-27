@@ -145,10 +145,11 @@ func (h *OpenAIGatewayHandler) UnifiedKlingImage(c *gin.Context) {
 }
 
 func (h *OpenAIGatewayHandler) bindKlingImage(c *gin.Context, key *service.APIKey, a *service.Account, result *service.KlingTaskResult, m string, body []byte, usage service.KlingRequestUsage) {
-	item := c.MustGet(mediaModelKey).(mediaModel)
+	value, _ := c.Get(mediaModelKey)
+	item, ok := value.(mediaModel)
 	price, priced := item.UnitPrices[strings.ToLower(usage.ImageInputSize)]
 	unit := key.Group.GetImagePrice(usage.ImageInputSize)
-	if !priced || !service.MediaPriceConfigured(unit) || !klingImageTaskID.MatchString(result.TaskID) {
+	if !ok || !priced || !service.MediaPriceConfigured(unit) || !klingImageTaskID.MatchString(result.TaskID) {
 		h.errorResponse(c, 502, "upstream_error", "Unable to verify the image receipt")
 		return
 	}

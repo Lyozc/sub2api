@@ -71,8 +71,8 @@ func (f *flowChatImages) observe(payload []byte, upstreamModel string, stream bo
 				return
 			}
 			target = strings.TrimSuffix(target, ")")
-			if !(strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "http://") ||
-				strings.HasPrefix(target, "data:image/")) {
+			if !strings.HasPrefix(target, "https://") && !strings.HasPrefix(target, "http://") &&
+				!strings.HasPrefix(target, "data:image/") {
 				return
 			}
 			count++
