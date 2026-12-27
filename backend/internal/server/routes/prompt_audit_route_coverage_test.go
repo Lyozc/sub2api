@@ -37,7 +37,7 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/alpha/search":             {"openai_alpha_search.go"},
 		"/live":                     {"openai_live.go"},
 		"/realtime/calls":           {"openai_live.go"},
-		"/images/generations":       {"openai_images.go", "grok_media.go"},
+		"/images/generations":       {"openai_images.go", "grok_media.go", "kling.go", "dreamina_studio.go"},
 		"/images/edits":             {"openai_images.go", "grok_media.go"},
 		"/images/generations/async": {"image_task_handler.go"},
 		"/images/edits/async":       {"image_task_handler.go"},
@@ -54,6 +54,8 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/x_search":                 {"gateway_web_search.go"},
 	}
 	excluded := map[string]string{
+		"/images/generations/:request_id/approve": "only the credit ceiling for the image quote audited in DreaminaQuote",
+		"/videos/assets":              "binary image, audio or video reference only. DreaminaQuote audits the generation prompt",
 		"/videos/:request_id/approve": "accepts only the credit ceiling for a stored Dreamina quote already audited at creation",
 		"/messages/count_tokens":      "tokenization only; it does not execute a model request",
 		"/images/batches/:id/cancel":  "control-plane cancellation with no user prompt",

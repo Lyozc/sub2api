@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,6 +30,7 @@ type StudioAssetBuffer struct {
 	buf         bytes.Buffer
 	status      int
 	passthrough bool
+	capture     func([]byte)
 }
 
 // InstallStudioAssetBuffer 用缓冲 writer 替换 c.Writer,返回缓冲供 Finalize 使用。
@@ -41,6 +43,13 @@ func InstallStudioAssetBuffer(c *gin.Context) *StudioAssetBuffer {
 // FinalizeStudioAssetInline 恢复原 writer,必要时内联图片后写出最终响应。
 func FinalizeStudioAssetInline(c *gin.Context, buf *StudioAssetBuffer) {
 	c.Writer = buf.ResponseWriter
+	if buf.capture != nil {
+		defer func() {
+			if buf.capture != nil {
+				buf.capture(nil)
+			}
+		}()
+	}
 	if buf.passthrough || buf.buf.Len() == 0 {
 		return
 	}
@@ -49,12 +58,25 @@ func FinalizeStudioAssetInline(c *gin.Context, buf *StudioAssetBuffer) {
 	if status == 0 {
 		status = http.StatusOK
 	}
+	// A leading heartbeat may have already sent HTTP 200. Preserve the final
+	// JSON failure in Ops without changing the status on the wire.
+	if status >= 400 && service.StopOpenAIImagesJSONKeepaliveCommitted(c) {
+		parsed := parseOpsErrorResponse(body)
+		service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
+			ErrType: parsed.ErrorType, Message: parsed.Message, Code: parsed.Code,
+			IntendedStatus: status, NonStream: true, CountTowardsSLA: true,
+		})
+	}
 
 	if final, changed := inlineGrokImageAssets(c, body); changed {
 		body = final
 		buf.Header().Del("Content-Length")
 	}
 
+	if buf.capture != nil && status >= 200 && status < 300 {
+		buf.capture(body)
+		buf.capture = nil
+	}
 	if !buf.ResponseWriter.Written() {
 		header := buf.Header()
 		if header.Get("Content-Type") == "" {
@@ -135,7 +157,7 @@ func (b *StudioAssetBuffer) WriteString(data string) (int, error) {
 }
 
 func (b *StudioAssetBuffer) WriteHeader(code int) {
-	if b.status == 0 {
+	if b.status == 0 || (code >= 400 && b.status == http.StatusOK && b.buf.Len() == 0 && b.ResponseWriter.Written()) {
 		b.status = code
 	}
 }

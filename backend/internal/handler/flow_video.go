@@ -29,6 +29,8 @@ func flowAuth(c *gin.Context) (*service.APIKey, middleware.AuthSubject, bool) {
 func flowResponse(t service.FlowTask) gin.H {
 	out := gin.H{"id": t.ID, "request_id": t.ID, "model": t.Model, "status": t.Status, "provider": "flow", "duration": t.Duration, "resolution": t.Resolution, "aspect_ratio": t.Ratio}
 	switch t.Status {
+	case "settling":
+		out["status"] = "processing"
 	case "completed":
 		path := "/v1/videos/" + t.ID + "/content"
 		out["url"] = path
@@ -39,6 +41,31 @@ func flowResponse(t service.FlowTask) gin.H {
 		out["error"] = gin.H{"message": "Flow generation or delivery failed"}
 	}
 	return out
+}
+
+// Capability checks must also apply to idempotent replays of completed
+// submissions, not just GET status responses.
+func (h *OpenAIGatewayHandler) authorizedFlowResponse(c *gin.Context, key *service.APIKey, t service.FlowTask) gin.H {
+	response := flowResponse(t)
+	if t.Status != "completed" || t.MediaID == "" {
+		return response
+	}
+	response["can_extend"] = false
+	if key == nil || key.Group == nil || key.GroupID == nil || !key.Group.ModelAllowlist.Allows(t.Model+"-extend") {
+		return response
+	}
+	if value, ok := c.Get(mediaEntryPolicyKey); ok {
+		policy, ok := value.(service.GroupModelAllowlist)
+		if !ok || !policy.Allows(t.Model+"-extend") {
+			return response
+		}
+	}
+	if _, priced := service.FlowPrices(t.Model, key.Group)[t.Resolution]; !priced {
+		return response
+	}
+	accounts, err := h.gatewayService.FlowAccounts(c.Request.Context(), *key.GroupID, t.Model, true, t.AccountID)
+	response["can_extend"] = err == nil && len(accounts) > 0
+	return response
 }
 
 func (h *OpenAIGatewayHandler) FlowLookup(c *gin.Context, content bool) {
@@ -52,12 +79,20 @@ func (h *OpenAIGatewayHandler) FlowLookup(c *gin.Context, content bool) {
 		h.errorResponse(c, 503, "api_error", "Video storage unavailable")
 		return
 	}
-	if !found || !key.Group.ModelAllowlist.Allows(t.Model) {
+	if !found || !t.AccessibleBy(key) || !key.Group.ModelAllowlist.Allows(t.Model) {
 		h.errorResponse(c, 404, "not_found_error", "Video not found")
 		return
 	}
+	if t.Status == "settling" {
+		t, err = h.gatewayService.RecoverFlowTask(ctx, t, key, h.apiKeyService)
+		if err != nil {
+			c.Header("Retry-After", "5")
+			h.errorResponse(c, 503, "api_error", "Video settlement pending. Retry this task.")
+			return
+		}
+	}
 	if !content {
-		c.JSON(200, flowResponse(t))
+		c.JSON(200, h.authorizedFlowResponse(c, key, t))
 		return
 	}
 	if t.Status != "completed" || t.URL == "" {
@@ -77,7 +112,7 @@ func (h *OpenAIGatewayHandler) FlowLookup(c *gin.Context, content bool) {
 			c.Header(name, v)
 		}
 	}
-	c.DataFromReader(resp.StatusCode, resp.ContentLength, "video/mp4", io.LimitReader(resp.Body, 128<<20), nil)
+	c.DataFromReader(resp.StatusCode, resp.ContentLength, "video/mp4", resp.Body, nil)
 }
 
 func (h *OpenAIGatewayHandler) FlowCreate(c *gin.Context) {
@@ -127,13 +162,13 @@ func (h *OpenAIGatewayHandler) FlowCreate(c *gin.Context) {
 			h.errorResponse(c, 409, "invalid_request_error", "Idempotency key already used")
 			return
 		}
-		c.JSON(200, flowResponse(prior))
+		c.JSON(200, h.authorizedFlowResponse(c, key, prior))
 		return
 	}
 	var source service.FlowTask
 	if p.SourceID != "" {
 		source, found, err = h.gatewayService.LoadFlowTask(ctx, gid, uid, p.SourceID)
-		if err != nil || !found || source.AccountID <= 0 || source.Model != t.Model || source.Status != "completed" || source.MediaID == "" || source.Ratio != t.Ratio || source.Resolution != t.Resolution {
+		if err != nil || !found || !source.AccessibleBy(key) || source.AccountID <= 0 || source.Model != t.Model || source.Status != "completed" || source.MediaID == "" || source.Ratio != t.Ratio || source.Resolution != t.Resolution {
 			h.errorResponse(c, 400, "invalid_request_error", "Use an extendable video from the same group, model, resolution and aspect ratio")
 			return
 		}
@@ -221,7 +256,13 @@ func (h *OpenAIGatewayHandler) FlowCreate(c *gin.Context) {
 	t.Status = "processing"
 	t.CreatedAt = time.Now()
 	t.AccountID = a.ID
-	claimed, err := h.gatewayService.ClaimFlowTask(ctx, gid, uid, t.ID)
+	t.UserID, t.GroupID, t.APIKeyID = uid, gid, key.ID
+	t.UpstreamModel, t.InboundEndpoint = p.UpstreamModel, c.FullPath()
+	t.TotalCost, t.ActualCost = cost.TotalCost, cost.ActualCost
+	if subscription != nil && key.Group.IsSubscriptionType() {
+		t.SubscriptionID = subscription.ID
+	}
+	claimed, err := h.gatewayService.BeginFlowTask(ctx, *t)
 	if err != nil {
 		h.errorResponse(c, 503, "api_error", "Video storage unavailable")
 		return
@@ -230,50 +271,72 @@ func (h *OpenAIGatewayHandler) FlowCreate(c *gin.Context) {
 		h.errorResponse(c, 409, "invalid_request_error", "Submission already in progress")
 		return
 	}
-	if err = h.gatewayService.SaveFlowTask(ctx, gid, uid, *t); err != nil {
-		h.errorResponse(c, 503, "api_error", "Video storage unavailable")
-		return
-	}
-	usage := &service.OpenAIRecordUsageInput{APIKey: key, User: key.User, Account: a, Subscription: subscription, InboundEndpoint: c.FullPath(), UpstreamEndpoint: "/v1/chat/completions", APIKeyService: h.apiKeyService, QuotaPlatform: service.PlatformFlow, RequestPayloadHash: t.Hash}
+	usage := &service.OpenAIRecordUsageInput{APIKey: key, User: key.User, Account: a, Subscription: subscription, APIKeyService: h.apiKeyService}
 	started = true
 	go func() {
 		defer release()
-		h.runFlow(p, source.MediaID, usage, cost)
+		h.runFlow(p, source.MediaID, usage)
 	}()
 	c.JSON(http.StatusOK, flowResponse(*t))
 }
 
-func (h *OpenAIGatewayHandler) runFlow(p service.FlowPlan, media string, usage *service.OpenAIRecordUsageInput, cost *service.CostBreakdown) {
+func (h *OpenAIGatewayHandler) runFlow(p service.FlowPlan, media string, usage *service.OpenAIRecordUsageInput) {
 	t := p.Task
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	log := logger.FromContext(ctx).With(zap.String("flow_task", t.ID))
-	t.Status = "failed"
 	defer func() {
 		if recover() != nil {
 			log.Error("Flow worker panic")
-		}
-		persist, done := context.WithTimeout(context.Background(), 10*time.Second)
-		defer done()
-		for i := 0; i < 3; i++ {
-			if h.gatewayService.SaveFlowTask(persist, *usage.APIKey.GroupID, usage.User.ID, t) == nil {
-				return
+			// Never overwrite a durable receipt after a possible debit.
+			if t.Status == "processing" {
+				t.Status = "failed"
+				_ = h.persistFlowTask(t)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
-		log.Error("Unable to persist Flow result")
 	}()
 	url, id, err := h.gatewayService.GenerateFlow(ctx, usage.Account, p, media)
 	if err != nil {
+		t.Status = "failed"
 		log.Warn("Flow submission failed", zap.Error(err))
+		if err = h.persistFlowTask(t); err != nil {
+			log.Error("Unable to persist failed Flow task", zap.Error(err))
+		}
 		return
 	}
-	usage.Result = &service.OpenAIForwardResult{Model: t.Model, BillingModel: t.Model, UpstreamModel: p.UpstreamModel, RequestID: t.ID, ResponseID: t.ID, Duration: time.Since(t.CreatedAt), VideoCount: 1, VideoResolution: t.Resolution, VideoDurationSeconds: t.Duration, DreaminaQuoteCost: cost}
-	if err = h.gatewayService.RecordUsage(ctx, usage); err != nil {
-		log.Warn("Flow settlement failed", zap.Error(err))
+	t.Status, t.GeneratedAt, t.URL, t.MediaID = "settling", time.Now(), url, id
+	if err = h.persistFlowTask(t); err != nil {
+		log.Error("Unable to persist Flow result before settlement", zap.Error(err))
 		return
 	}
-	t.Status = "completed"
-	t.URL = url
-	t.MediaID = id
+	// Only settlement can be retried, never GenerateFlow. A later authenticated
+	// lookup can finish this exact receipt across a worker or database restart.
+	for i := 0; i < 3; i++ {
+		attempt, done := context.WithTimeout(context.Background(), 20*time.Second)
+		_, err = h.gatewayService.SettleFlowTask(attempt, t, usage)
+		done()
+		if err == nil {
+			return
+		}
+		if i < 2 {
+			time.Sleep(time.Duration(i+1) * time.Second)
+		}
+	}
+	log.Warn("Flow receipt awaiting settlement retry", zap.Error(err))
+}
+
+func (h *OpenAIGatewayHandler) persistFlowTask(t service.FlowTask) error {
+	var err error
+	for i := 0; i < 3; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = h.gatewayService.SaveFlowTask(ctx, t)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if i < 2 {
+			time.Sleep(time.Duration(i+1) * time.Second)
+		}
+	}
+	return err
 }

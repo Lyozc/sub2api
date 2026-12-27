@@ -43,7 +43,8 @@ type OpenAIRecordUsageInput struct {
 	// NativeCompactionV2 is an orthogonal semantic flag captured by the
 	// Responses handler from stream=true + compaction_trigger. It never stores
 	// the request payload and does not replace the transport request type.
-	NativeCompactionV2 bool
+	NativeCompactionV2  bool
+	retryableSettlement bool
 	ChannelUsageFields
 }
 
@@ -649,6 +650,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}, s.billingDeps(), s.usageBillingRepo)
 
 	if billingErr != nil {
+		// A pending receipt retries with the same usage log key. A provisional
+		// zero-cost row would mask the eventual successful debit.
+		if input.retryableSettlement {
+			return billingErr
+		}
 		usageLog.ActualCost = 0
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 		return billingErr
@@ -789,9 +795,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	}
 
 	if result != nil && result.ImageCount > 0 {
-		// 分组显式开启按张计费且来自图片端点时强制走图片计费；否则渠道 token 定价优先。
+		// 专用图片端点及有出图凭据的纯图片 Chat 可由分组强制按张计费。
 		// 混合的 Responses/Chat/WS 请求即使产出了图片，也不能因开关丢失文本 token 费用。
-		if imageCountBillingApplies(apiKey, result.ImageEndpoint) {
+		if imageCountBillingApplies(apiKey, result.ImageEndpoint || result.flowChatImage) {
 			return s.calculateOpenAIImageCost(ctx, billingModel, apiKey, result, imageMultiplier), nil
 		}
 		if resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey); resolved == nil || resolved.Mode != BillingModeToken {
@@ -907,6 +913,26 @@ func isUsagePricingUnavailableError(err error) bool {
 	return strings.Contains(msg, "no pricing available") || strings.Contains(msg, "pricing not found")
 }
 
+// A raw chat relay may have no image meter. An output token in any turn
+// also rules out a measured zero, even if a different turn has more context.
+func (result *OpenAIForwardResult) measuredZeroImages(tokens UsageTokens) bool {
+	if tokens.ImageOutputTokens > 0 {
+		return false
+	}
+	if result == nil {
+		return true
+	}
+	if result.ImageCountUnmeasured || result.ImageCount > 0 || result.Usage.ImageOutputTokens > 0 {
+		return false
+	}
+	for _, turn := range result.TurnUsages {
+		if turn.ImageOutputTokens > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 	ctx context.Context,
 	result *OpenAIForwardResult,
@@ -920,22 +946,25 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 	longContextBillingGate *bool,
 	modelLongContextExempt bool,
 ) (*CostBreakdown, error) {
-	imageCount := 0
-	imageCountUnmeasured := false
-	if result != nil {
-		imageCount = result.ImageCount
-		imageCountUnmeasured = result.ImageCountUnmeasured
+	// A token-path response can still resolve to a fixed per-image price.
+	// Resolve once across all turns. No delivered images means no image units;
+	// the caller still adds independent search charges.
+	var resolved *ResolvedPricing
+	if s.resolver != nil && apiKey.Group != nil {
+		resolved = s.resolver.Resolve(ctx, PricingInput{Model: billingModel, GroupID: &apiKey.Group.ID, Group: apiKey.Group})
+		if resolved.Mode == BillingModeImage && result.measuredZeroImages(tokens) {
+			return &CostBreakdown{BillingMode: string(BillingModeImage)}, nil
+		}
 	}
 	if result == nil || len(result.TurnUsages) == 0 {
 		return s.calculateOpenAIRecordUsageTokenCost(
 			ctx,
 			apiKey,
 			billingModel,
+			resolved,
 			multiplier,
 			pricingAt,
 			tokens,
-			imageCount,
-			imageCountUnmeasured,
 			serviceTier,
 			reasoningEffort,
 			longContextBillingGate,
@@ -956,11 +985,10 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 			ctx,
 			apiKey,
 			billingModel,
+			resolved,
 			multiplier,
 			pricingAt,
 			turnTokens,
-			imageCount,
-			imageCountUnmeasured,
 			turnTier,
 			reasoningEffort,
 			longContextBillingGate,
@@ -975,11 +1003,10 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 				ctx,
 				apiKey,
 				billingModel,
+				resolved,
 				multiplier,
 				pricingAt,
 				bestTokens,
-				imageCount,
-				imageCountUnmeasured,
 				bestTier,
 				reasoningEffort,
 				longContextBillingGate,
@@ -1107,11 +1134,10 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCost(
 	ctx context.Context,
 	apiKey *APIKey,
 	billingModel string,
+	resolved *ResolvedPricing,
 	multiplier float64,
 	pricingAt time.Time,
 	tokens UsageTokens,
-	imageCount int,
-	imageCountUnmeasured bool,
 	serviceTier string,
 	reasoningEffort string,
 	longContextBillingGate *bool,
@@ -1127,10 +1153,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCost(
 		input.Group = apiKey.Group
 		input.ReasoningEffort = reasoningEffort
 		input.Resolver = s.resolver
-		input.Resolved = s.resolver.Resolve(ctx, PricingInput{Model: billingModel, GroupID: input.GroupID, Group: input.Group})
-		if imageCount == 0 && !imageCountUnmeasured && tokens.ImageOutputTokens == 0 && input.Resolved.Mode == BillingModeImage {
-			return &CostBreakdown{BillingMode: string(BillingModeImage)}, nil
-		}
+		input.Resolved = resolved
 	}
 	return s.billingService.CalculateCostUnified(input)
 }
@@ -1142,7 +1165,23 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 	result *OpenAIForwardResult,
 	multiplier float64,
 ) *CostBreakdown {
-	sizeTier := NormalizeImageBillingTierOrDefault(result.ImageSize)
+	// A batch may contain original images when only some upscales succeeded.
+	// Keep one usage row and one debit, but price each delivered tier separately.
+	if result.flowChatImage && len(result.ImageSizeBreakdown) > 1 {
+		total := &CostBreakdown{BillingMode: string(BillingModeImage)}
+		for _, tier := range SortedImageBillingBreakdownKeys(result.ImageSizeBreakdown) {
+			cost := s.calculateOpenAIImageTierCost(ctx, billingModel, apiKey, tier, result.ImageSizeBreakdown[tier], result.ReasoningEffort, multiplier)
+			total.TotalCost += cost.TotalCost
+			total.ActualCost += cost.ActualCost
+		}
+		return total
+	}
+	return s.calculateOpenAIImageTierCost(ctx, billingModel, apiKey, NormalizeImageBillingTierOrDefault(result.ImageSize), result.ImageCount, result.ReasoningEffort, multiplier)
+}
+
+func (s *OpenAIGatewayService) calculateOpenAIImageTierCost(
+	ctx context.Context, billingModel string, apiKey *APIKey, sizeTier string, count int, effort *string, multiplier float64,
+) *CostBreakdown {
 	resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey)
 	if billingModel == klingImage8KModel && sizeTier == ImageBillingSize8K {
 		sizeTier = klingImage8KPriceTier(apiKey, resolved)
@@ -1152,9 +1191,9 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 		gid := apiKey.Group.ID
 		cost, err := s.billingService.CalculateCostUnified(CostInput{
 			Ctx: ctx, Model: billingModel, GroupID: &gid, Group: apiKey.Group,
-			RequestCount: result.ImageCount, SizeTier: sizeTier,
+			RequestCount: count, SizeTier: sizeTier,
 			RateMultiplier: multiplier, Resolver: s.resolver, Resolved: resolved,
-			ReasoningEffort: optionalStringValue(result.ReasoningEffort),
+			ReasoningEffort: optionalStringValue(effort),
 		})
 		if err == nil {
 			return cost
@@ -1162,13 +1201,13 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 	}
 	groupConfig := imagePriceConfigFromAPIKey(apiKey)
 	if apiKeyHasConfiguredImagePrice(apiKey, sizeTier) {
-		return s.billingService.CalculateImageCost(billingModel, sizeTier, result.ImageCount, groupConfig, multiplier)
+		return s.billingService.CalculateImageCost(billingModel, sizeTier, count, groupConfig, multiplier)
 	}
 	if refreshed := s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey); refreshed != apiKey {
 		apiKey = refreshed
 		groupConfig = imagePriceConfigFromAPIKey(apiKey)
 		if apiKeyHasConfiguredImagePrice(apiKey, sizeTier) {
-			return s.billingService.CalculateImageCost(billingModel, sizeTier, result.ImageCount, groupConfig, multiplier)
+			return s.billingService.CalculateImageCost(billingModel, sizeTier, count, groupConfig, multiplier)
 		}
 	}
 	if resolved != nil && resolved.Source == PricingSourceChannel &&
@@ -1179,9 +1218,9 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 			Model:           billingModel,
 			GroupID:         &gid,
 			Group:           apiKey.Group,
-			RequestCount:    result.ImageCount,
+			RequestCount:    count,
 			SizeTier:        sizeTier,
-			ReasoningEffort: optionalStringValue(result.ReasoningEffort),
+			ReasoningEffort: optionalStringValue(effort),
 			RateMultiplier:  multiplier,
 			Resolver:        s.resolver,
 			Resolved:        resolved,
@@ -1192,7 +1231,7 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 		logger.LegacyPrintf("service.openai_gateway", "Calculate image channel cost failed: %v", err)
 	}
 
-	return s.billingService.CalculateImageCost(billingModel, sizeTier, result.ImageCount, groupConfig, multiplier)
+	return s.billingService.CalculateImageCost(billingModel, sizeTier, count, groupConfig, multiplier)
 }
 
 func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
@@ -1582,4 +1621,16 @@ func cloneImageSizeBreakdown(input map[string]int) map[string]int {
 		output[key] = value
 	}
 	return output
+}
+
+// RecordMediaReceipt uses a task-specific SQL debit key. A status refresh or
+// download may replay the same receipt, including after a cache restart.
+func (s *OpenAIGatewayService) RecordMediaReceipt(ctx context.Context, input *OpenAIRecordUsageInput) error {
+	if input == nil || input.Result == nil || s.usageBillingRepo == nil || !isForcedUsageBillingRequestID(input.Result.RequestID) {
+		return errors.New("durable media billing unavailable")
+	}
+	billing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	input.retryableSettlement = true
+	return s.RecordUsage(billing, input)
 }

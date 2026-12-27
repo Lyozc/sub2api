@@ -157,7 +157,7 @@ func writeDreaminaTask(c *gin.Context, value any) {
 		out["max_credits"] = *task.Relay.MaxCredits
 	}
 	if phase == "failed" {
-		out["error"] = gin.H{"message": "Dreamina video generation failed"}
+		out["error"] = gin.H{"message": "Dreamina generation failed"}
 	}
 	c.JSON(http.StatusOK, out)
 }

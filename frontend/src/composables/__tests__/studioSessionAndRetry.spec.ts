@@ -310,7 +310,7 @@ describe('studio session and task isolation', () => {
     const decoded = deferred<{ width: number; height: number; close: () => void }>()
     const bitmap = vi.fn().mockReturnValue(decoded.promise)
     vi.stubGlobal('createImageBitmap', bitmap)
-    const fetcher = vi.fn().mockResolvedValue(response({ data: [{ b64_json: 'aGVsbG8=' }] }))
+    const fetcher = vi.fn().mockResolvedValue(response({ data: [{ b64_json: 'R0lGODlhAQABAAAAACw=' }] }))
     vi.stubGlobal('fetch', fetcher)
     const images = await import('../useImageStudioEngine')
     images.prompt.value = 'test'

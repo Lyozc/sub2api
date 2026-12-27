@@ -185,6 +185,12 @@ func (s *OpenAIGatewayService) DreaminaContent(ctx context.Context, account *Acc
 		_ = resp.Body.Close()
 		return nil, errors.New("invalid media content from Dreamina")
 	}
+	if media != "images" {
+		if err := prepareVideoContent(resp, ""); err != nil {
+			_ = resp.Body.Close()
+			return nil, err
+		}
+	}
 	return resp, nil
 }
 

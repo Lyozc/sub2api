@@ -131,7 +131,10 @@ func ApplyOpenAIImageBillingResolution(result *OpenAIForwardResult) {
 	if len(outputSizes) == 0 && strings.TrimSpace(result.ImageOutputSize) != "" {
 		outputSizes = []string{result.ImageOutputSize}
 	}
-	resolved := ResolveImageBillingSize(inputSize, outputSizes)
+	resolved := ResolveImageBillingSize(firstNonEmpty(result.imageForwardedSize, inputSize), outputSizes)
+	if strings.TrimSpace(result.ImageInputSize) != "" {
+		resolved.InputSize = strings.TrimSpace(result.ImageInputSize)
+	}
 	applyImageBillingResolution(
 		&result.ImageSize,
 		&result.ImageInputSize,

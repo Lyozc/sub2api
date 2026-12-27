@@ -1,16 +1,23 @@
 import { computed, inject, onMounted, onScopeDispose, provide, ref, watch, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import { activeTab } from '@/composables/useInfiniteCanvas'
-import { castFiles, loadCast } from '@/components/home/welcomeCast'
+import { castFiles, characters, loadCast } from '@/components/home/welcomeCast'
 import type { StudioModeIndicator } from './StudioModeSwitch.vue'
 import type { StudioMode } from './studioSections'
 
 type Indicators = Partial<Record<StudioMode, StudioModeIndicator>>
 const key: InjectionKey<ReturnType<typeof provideCloud>> = Symbol('studio-cloud')
 
+export const studioCharacterIcons = ['claude', 'astra', 'gemini', 'deepseek'].map(name => castFiles['./cast/icon-' + name + '.webp'])
+
 export function provideCloud(standalone: ComputedRef<boolean>, indicators: ComputedRef<Indicators>, landing: StudioMode | null) {
   const enabled = computed(() => !standalone.value)
   const hasCast = ref(Boolean(castFiles['./cast/layers.json']))
   const selected = ref(0)
+  // Pick once per studio entry. All three modes share the same selection.
+  function randomizeCharacter() {
+    if (enabled.value && hasCast.value) selected.value = Math.floor(Math.random() * characters.length)
+  }
+  randomizeCharacter()
   const greeting = ref(0)
   const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
   const paused = ref(preference.matches)
@@ -45,7 +52,7 @@ export function provideCloud(standalone: ComputedRef<boolean>, indicators: Compu
     pendingStart.value = mode
     activeTab.value = mode
   }
-  const state = { enabled, hasCast, pendingStart, showStart, selected, paused, actors, choose, greeting, greet, indicators }
+  const state = { enabled, hasCast, pendingStart, showStart, selected, randomizeCharacter, paused, actors, choose, greeting, greet, indicators }
   provide(key, state)
   return state
 }

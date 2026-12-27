@@ -83,7 +83,7 @@ func TestForwardGrokMediaContentUsesUpstreamCredentialAndStreamsRange(t *testing
 					`attachment; filename="task-1.mp4"`,
 				},
 			},
-			Body: io.NopCloser(strings.NewReader("video-payload")),
+			Body: io.NopCloser(strings.NewReader(testMP4[:13])),
 		}},
 	}
 	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
@@ -99,7 +99,7 @@ func TestForwardGrokMediaContentUsesUpstreamCredentialAndStreamsRange(t *testing
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Equal(t, http.StatusPartialContent, recorder.Code)
-	require.Equal(t, "video-payload", recorder.Body.String())
+	require.Equal(t, testMP4[:13], recorder.Body.String())
 	require.Len(t, upstream.requests, 2)
 	require.Equal(t, "https://relay.example/v1/videos/task-1", upstream.requests[0].URL.String())
 	require.Equal(t, "Bearer upstream-key", upstream.requests[0].Header.Get("Authorization"))
@@ -120,7 +120,7 @@ func TestForwardGrokMediaContentStreamsFullResponseWithSafeDefaults(t *testing.T
 		responses: []*http.Response{grokMediaContentStatusResponse(`{"status":"completed"}`), {
 			StatusCode:    http.StatusOK,
 			Header:        http.Header{"Set-Cookie": []string{"secret=upstream"}, "X-Upstream-Secret": []string{"hidden"}},
-			Body:          io.NopCloser(strings.NewReader("full-video")),
+			Body:          io.NopCloser(strings.NewReader(testMP4)),
 			ContentLength: -1,
 		}},
 	}
@@ -134,7 +134,7 @@ func TestForwardGrokMediaContentStreamsFullResponseWithSafeDefaults(t *testing.T
 
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, recorder.Code)
-	require.Equal(t, "full-video", recorder.Body.String())
+	require.Equal(t, testMP4, recorder.Body.String())
 	require.Len(t, upstream.requests, 2)
 	require.Empty(t, upstream.requests[1].Header.Get("Range"))
 	require.Equal(t, "application/octet-stream", recorder.Header().Get("Content-Type"))
@@ -188,7 +188,7 @@ func TestForwardGrokMediaContentFetchesValidatedSignedURLWithoutCredentials(t *t
 					"Content-Length": []string{"13"},
 					"Content-Range":  []string{"bytes 0-12/100"},
 				},
-				Body: io.NopCloser(strings.NewReader("video-payload")),
+				Body: io.NopCloser(strings.NewReader(testMP4[:13])),
 			},
 		},
 	}
@@ -207,7 +207,7 @@ func TestForwardGrokMediaContentFetchesValidatedSignedURLWithoutCredentials(t *t
 
 	require.NoError(t, err)
 	require.Equal(t, http.StatusPartialContent, recorder.Code)
-	require.Equal(t, "video-payload", recorder.Body.String())
+	require.Equal(t, testMP4[:13], recorder.Body.String())
 	require.Len(t, upstream.requests, 2)
 	require.Equal(t, "https://relay.example/v1/videos/task-1", upstream.requests[0].URL.String())
 	require.Equal(t, "Bearer upstream-key", upstream.requests[0].Header.Get("Authorization"))
@@ -230,9 +230,9 @@ func TestForwardGrokMediaContentFollowsAuthenticatedSub2APIRelay(t *testing.T) {
 				responses: []*http.Response{
 					grokMediaContentStatusResponse(`{"status":"completed","video":{"url":"` + statusURL + `"}}`),
 					{
-						StatusCode: http.StatusOK,
-						Header:     http.Header{"Content-Type": []string{"video/mp4"}},
-						Body:       io.NopCloser(strings.NewReader("video-payload")),
+						StatusCode:    http.StatusOK,
+						Header:        http.Header{"Content-Type": []string{"video/mp4"}},
+						ContentLength: int64(len(testMP4)), Body: io.NopCloser(strings.NewReader(testMP4)),
 					},
 				},
 			}
@@ -246,7 +246,7 @@ func TestForwardGrokMediaContentFollowsAuthenticatedSub2APIRelay(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, http.StatusOK, recorder.Code)
-			require.Equal(t, "video-payload", recorder.Body.String())
+			require.Equal(t, testMP4, recorder.Body.String())
 			require.Len(t, upstream.requests, 2)
 			require.Equal(t, "https://relay.example/v1/videos/task-1/content", upstream.requests[1].URL.String())
 			require.Equal(t, "Bearer upstream-key", upstream.requests[1].Header.Get("Authorization"))
@@ -341,4 +341,27 @@ func TestRewriteGrokMediaVideoContentURLsRewritesSignedVideoURL(t *testing.T) {
 	require.Equal(t, "/v1/videos/request-1/content", gjson.GetBytes(rewritten, "video.url").String())
 	require.Equal(t, "8", gjson.GetBytes(rewritten, "video.duration").String())
 	require.Equal(t, "done", gjson.GetBytes(rewritten, "status").String())
+}
+
+func TestGrokImageBillingUsesForwardedTierUnlessOutputKnown(t *testing.T) {
+	for _, tc := range []struct{ param, output, sent, billed string }{
+		{`"resolution":"1k"`, "", "1k", "1K"},
+		{`"size":"3840x2160"`, "", "2k", "2K"},
+		{`"size":"1024x1024"`, "", "1k", "1K"},
+		{`"size":"2048x1152"`, "", "2k", "2K"},
+		{`"size":"2048x1152","resolution":"1K"`, "", "1k", "1K"},
+		{`"resolution":"2k"`, `,"size":"1024x1024"`, "2k", "1K"},
+	} {
+		t.Run(tc.param+tc.output, func(t *testing.T) {
+			up := &httpUpstreamRecorder{resp: grokMediaContentStatusResponse(`{"data":[{"url":"https://example.invalid/result"` + tc.output + `}]}`)}
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: up}
+			c, _ := grokMediaContentTestContext("POST", "https://example.invalid/v1/images/generations", nil)
+			result, err := svc.ForwardGrokMedia(context.Background(), c, grokMediaContentTestAccount(), GrokMediaEndpointImagesGenerations, "", []byte(`{"model":"grok-imagine-image","prompt":"test",`+tc.param+`}`), "application/json")
+			require.NoError(t, err)
+			ApplyOpenAIImageBillingResolution(result)
+			require.Equal(t, tc.sent, gjson.GetBytes(up.lastBody, "resolution").String())
+			require.Equal(t, tc.billed, result.ImageSize)
+			require.Equal(t, 1, result.ImageCount)
+		})
+	}
 }

@@ -1,10 +1,8 @@
 package routes
 
 import (
-	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -18,7 +16,7 @@ import (
 
 // RegisterVideoStudioRoutes 注册视频工作台的会话直通接口(/api/v1/video-studio/*)。
 //
-// 与 image_studio.go 同一桥接模式:JWT 鉴权后确保用户名下存在「视频工作台」密钥,
+// 与 image_studio.go 同一桥接模式:JWT 鉴权后复用用户的统一视频密钥,
 // 以该密钥身份重放网关中间件链,复用 Grok/Kling 媒体转发
 // (提交/状态/内容),调度计费与外部直连密钥口径一致。
 func RegisterVideoStudioRoutes(
@@ -126,47 +124,6 @@ func RegisterVideoStudioRoutes(
 		})
 	}
 
-	// resolveStudioKey 按 X-Video-Studio-Group 头选定视频分组并确保对应工作台密钥;
-	// 未带头时回落到第一个视频分组。密钥按分组绑定(网关限制单密钥同平台),
-	// 因此多个视频分组同台时由前端按模型所属分组传该头。
-	resolveStudioKey := func(c *gin.Context, userID int64, dreamina bool) (*service.APIKey, error) {
-		groups, err := apiKeyService.VideoStudioGroups(c.Request.Context(), userID)
-		if err != nil {
-			return nil, err
-		}
-		if len(groups) == 0 {
-			return nil, fmt.Errorf("no available video group")
-		}
-		chosen := groups[0]
-		idStr := strings.TrimSpace(c.GetHeader("X-Video-Studio-Group"))
-		if dreamina && idStr == "" {
-			idStr = strings.TrimSpace(c.Query("group_id"))
-		}
-		if dreamina && idStr == "" {
-			return nil, fmt.Errorf("a Kling video group is required")
-		}
-		if idStr != "" {
-			gid, parseErr := strconv.ParseInt(idStr, 10, 64)
-			found := false
-			if parseErr == nil {
-				for _, g := range groups {
-					if g.ID == gid {
-						chosen = g
-						found = true
-						break
-					}
-				}
-			}
-			if !found {
-				return nil, fmt.Errorf("requested video group is unavailable")
-			}
-		}
-		if dreamina && chosen.Platform != service.PlatformKling {
-			return nil, fmt.Errorf("requested group is not a Kling video group")
-		}
-		return apiKeyService.EnsureVideoStudioKeyForGroup(c.Request.Context(), userID, chosen.ID)
-	}
-
 	relayWithLimit := func(canonicalPath string, pathSuffix string, limit gin.HandlerFunc, target gin.HandlerFunc) []gin.HandlerFunc {
 		prepare := func(c *gin.Context) {
 			subject, ok := middleware.GetAuthSubjectFromContext(c)
@@ -174,7 +131,12 @@ func RegisterVideoStudioRoutes(
 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": "User not authenticated"})
 				return
 			}
-			apiKey, err := resolveStudioKey(c, subject.UserID, strings.HasPrefix(canonicalPath, "/dreamina/"))
+			dreamina := strings.HasPrefix(canonicalPath, "/dreamina/")
+			hint := strings.TrimSpace(c.GetHeader("X-Video-Studio-Group"))
+			if dreamina && hint == "" {
+				hint = c.Query("group_id")
+			}
+			apiKey, err := studioMediaKey(c, apiKeyService, subject.UserID, service.MediaVideo, hint, dreamina, h.Gateway.ResolveMediaGroup)
 			if err != nil {
 				c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 				return
@@ -211,9 +173,9 @@ func RegisterVideoStudioRoutes(
 	studio.Use(middleware.BackendModeUserGuard(settingService))
 	studio.Use(panelRateLimiter.Global())
 	{
-		studio.GET("/models", relay("/v1/models", "", func(c *gin.Context) {
+		studio.GET("/models", func(c *gin.Context) {
 			h.Gateway.VideoStudioModels(c, apiKeyService, h.OpenAIGateway)
-		})...)
+		})
 		studio.POST("/generations", relay(handler.EndpointVideos, "", func(c *gin.Context) { handler.VideoStudioGenerationOnce(c, videoTarget) })...)
 		studio.GET("/submissions/:submission_id", handler.VideoStudioSubmission)
 		studio.GET("/tasks/:request_id", relay("/v1/videos", "", videoStatusTarget)...)

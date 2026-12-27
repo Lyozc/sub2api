@@ -11,6 +11,8 @@ import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
 import { isGrokImageModel } from './studioModels'
 import { openStudioHistoryDb } from './studioHistory'
+import { catalogFailure, downloadedImage, finishImageTask, imageRequestFailure, isImageTaskID, rasterMime, recoverImageDelivery, type ImageCapabilities } from './imageDelivery'
+import { studioId } from './studioIdentity'
 
 const t = i18n.global.t
 
@@ -51,6 +53,8 @@ export interface ImageModelOption {
   group_name: string
   platform?: string
   unit_prices?: Record<string, number>
+  provider?: string
+  image_capabilities?: ImageCapabilities
 }
 
 function toOptions(ids: string[]): ImageModelOption[] {
@@ -61,6 +65,8 @@ function toOptions(ids: string[]): ImageModelOption[] {
 export interface PromptBox { id: number; text: string; status: 'draft' | 'done' }
 export interface BatchSlot {
   slotId: number
+  receiptId?: string
+  remoteId?: string
   status: 'queued' | 'running' | 'done' | 'failed' | 'blocked' | 'cancelled'
   prompt: string
   label?: string
@@ -293,11 +299,13 @@ export async function loadModels() {
     const body = await res.json().catch(() => null) as { message?: string; error?: { message?: string }; data?: ImageModelOption[] } | null
     if (!isCurrentSession(session)) return
     if (!res.ok) {
-      throw new Error(body?.message || body?.error?.message || `HTTP ${res.status}`)
+      throw new Error(catalogFailure(res.status, body))
     }
-    const options = (body?.data || []).filter(o => o && o.id &&
-      (IMAGE_MODEL_PATTERN.test(o.id) || ((o.platform === 'grok' || o.platform === 'composite') && isGrokImageModel(o.id))))
+    if (!Array.isArray(body?.data)) throw new Error(t('imageStudio.modelListUnavailable'))
+    const options = body.data.filter(o => o && o.id &&
+      (o.image_capabilities || IMAGE_MODEL_PATTERN.test(o.id) || ((o.platform === 'grok' || o.platform === 'composite') && isGrokImageModel(o.id))))
     if (!options.length) {
+      models.value = []
       initError.value = t('imageStudio.noImageModels')
       return
     }
@@ -309,8 +317,7 @@ export async function loadModels() {
       ? t('imageStudio.timeout')
       : (err instanceof Error ? err.message : t('imageStudio.noKeys'))
     initError.value = msg
-    models.value = toOptions(FALLBACK_MODELS)
-    model.value = FALLBACK_MODELS[0]
+    models.value = []
   }
 }
 
@@ -589,31 +596,27 @@ export async function onImportZipChange(event: Event) {
 }
 
 // ===== 生成 =====
-function sniffImageMime(bytes: Uint8Array): string {
-  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return 'image/gif'
-  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png'
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
-  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp'
-  return 'image/png'
-}
 export function blobFromB64(b64: string): Blob {
   const bin = atob(b64)
   const bytes = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-  return new Blob([bytes], { type: sniffImageMime(bytes) })
+  const type = rasterMime(bytes)
+  if (!type) throw new Error(t('imageStudio.invalidImage'))
+  return new Blob([bytes], { type })
 }
-async function blobFromUrl(url: string, session: StudioSession): Promise<Blob> {
+async function blobFromUrl(url: string, session: StudioSession, signal?: AbortSignal): Promise<Blob> {
   if (!isCurrentSession(session)) throw new StudioSessionChangedError()
   // 优先直连;上游 CDN 无 CORS 头(如 imgen.x.ai)时走后端代理下载
   try {
-    const res = await fetch(url)
-    if (res.ok) return await res.blob()
+    const blob = await downloadedImage(await fetch(url, { signal }))
+    if (blob) return blob
   } catch { /* CORS/网络错误,走代理 */ }
   const proxied = await fetch(`${gatewayBase()}/api/v1/image-studio/asset?u=${encodeURIComponent(url)}`, {
-    headers: sessionAuthHeader(session)
+    headers: sessionAuthHeader(session), signal
   })
-  if (!proxied.ok) throw new Error(`asset proxy HTTP ${proxied.status}`)
-  return await proxied.blob()
+  const blob = await downloadedImage(proxied)
+  if (!blob) throw new Error(t('imageStudio.invalidImage'))
+  return blob
 }
 
 // 解码图片 Blob 的真实像素尺寸(请求的清晰度只是参数,实际以输出为准)
@@ -628,10 +631,12 @@ async function imageSizeOf(blob: Blob): Promise<string> {
   }
 }
 
-async function generateOne(spec: BatchSpec, promptText: string, refList: File[]): Promise<{ blob: Blob | null; error?: string }> {
+async function generateOne(spec: BatchSpec, promptText: string, refList: File[], receiptId: string): Promise<{ blob: Blob | null; error?: string; uncertain?: boolean; remoteId?: string }> {
   // 按模型所属分组路由:工作台密钥每分组一把,X 头让 relay 选对应密钥/分组
   if (!isCurrentSession(spec)) return { blob: null }
   const headers = sessionAuthHeader(spec)
+  headers['X-Image-Submission-ID'] = receiptId
+  if (spec.platform === 'kling') headers['Idempotency-Key'] = receiptId
   if (spec.groupId && spec.groupId > 0) headers['X-Image-Studio-Group'] = String(spec.groupId)
   // Grok(xAI) 上游只接受 model/prompt/n,带 size/quality/output_format 会 400
   const isGrok = spec.platform === 'grok' ||
@@ -648,8 +653,8 @@ async function generateOne(spec: BatchSpec, promptText: string, refList: File[])
       const form = new FormData()
       form.append('model', spec.model)
       form.append('prompt', promptText)
+      if (spec.size !== 'auto') form.append('size', spec.size)
       if (!isGrok) {
-        if (spec.size !== 'auto') form.append('size', spec.size)
         if (spec.quality !== 'auto') form.append('quality', spec.quality)
         form.append('output_format', spec.format)
       }
@@ -661,8 +666,8 @@ async function generateOne(spec: BatchSpec, promptText: string, refList: File[])
         signal: controller.signal
       })
     } else {
-      const payload: Record<string, unknown> = isGrok
-        ? { model: spec.model, prompt: promptText, n: 1 }
+      const payload: Record<string, unknown> = isGrok || spec.platform === 'kling'
+        ? { model: spec.model, prompt: promptText, size: spec.size === 'auto' ? undefined : spec.size, n: 1 }
         : {
             model: spec.model,
             prompt: promptText,
@@ -685,25 +690,19 @@ async function generateOne(spec: BatchSpec, promptText: string, refList: File[])
     const body = await res.json().catch(err => {
       if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err
       return null
-    }) as { error?: { message?: string }; message?: string; data?: Array<{ b64_json?: string; url?: string }> } | null
+    }) as { id?: string; error?: { message?: string }; message?: string; data?: Array<{ b64_json?: string; url?: string }> } | null
     if (!isCurrentSession(spec)) return { blob: null }
-    if (!res.ok) {
-      const msg = body?.error?.message || body?.message || `HTTP ${res.status}`
-      return { blob: null, error: msg }
-    }
-    const data = body?.data || []
-    if (!data.length) return { blob: null, error: body?.error?.message || body?.message || t('imageStudio.generateFailed') }
-    const first = data[0]
+    if (!body) return { blob: null, uncertain: true }
+    if (res.ok && !body.error && spec.platform === 'kling' && isImageTaskID(body.id)) return { blob: null, remoteId: body.id }
+    if (!res.ok || body.error || !body.data?.length) return { blob: null, error: imageRequestFailure(res.status, body) }
+    const first = body.data[0]
     const blob = first?.b64_json
       ? blobFromB64(first.b64_json)
-      : (first?.url ? await blobFromUrl(first.url, spec) : null)
-    if (!blob) return { blob: null, error: t('imageStudio.generateFailed') }
+      : (first?.url ? await blobFromUrl(first.url, spec, controller.signal) : null)
+    if (!blob) return { blob: null, uncertain: true }
     return { blob }
-  } catch (err: unknown) {
-    if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      return { blob: null, error: t('imageStudio.timeout') }
-    }
-    return { blob: null, error: err instanceof Error ? err.message : t('imageStudio.generateFailed') }
+  } catch {
+    return { blob: null, uncertain: true }
   } finally {
     window.clearTimeout(timer)
   }
@@ -783,7 +782,7 @@ export function setRefFromSlot(slotId: number) {
   addRefFiles([file])
   appStore().showSuccess(t('imageStudio.refAdded'))
 }
-export async function retrySlot(slotId: number) {
+export async function retrySlot(slotId: number, regenerate = false) {
   const slot = batch.value.find(s => s.slotId === slotId)
   const context = taskContexts.get(slotId)
   if (!slot || !['failed', 'blocked', 'cancelled'].includes(slot.status) || generating.value || !context || !isCurrentSession(context.spec)) return
@@ -791,6 +790,7 @@ export async function retrySlot(slotId: number) {
     appStore().showError(t('imageStudio.overviewRequired'))
     return
   }
+  if (regenerate) { slot.receiptId = undefined; slot.remoteId = undefined }
   slot.status = 'queued'
   // Retrying the overview resumes only the detail tasks that never ran.
   const retry = [slot]
@@ -839,8 +839,32 @@ async function runImageSlot(slot: BatchSlot, context: ImageTaskContext) {
   slot.error = undefined
   batch.value = [...batch.value]
   const started = performance.now()
-  const result = await generateOne(spec, slot.prompt, context.refs)
+  const receiptId = slot.receiptId || studioId()
+  let result = slot.receiptId
+    ? { blob: null as Blob | null, uncertain: true, error: t('imageStudio.originalUnavailable') }
+    : await generateOne(spec, slot.prompt, context.refs, receiptId)
   if (!isCurrentSession(spec)) return
+  if (result.remoteId) slot.remoteId = result.remoteId
+  if (result.uncertain && !slot.remoteId) {
+    slot.receiptId = receiptId
+    const image = await recoverImageDelivery(receiptId, () => sessionAuthHeader(spec))
+    if (!isCurrentSession(spec)) return
+    try {
+      if (isImageTaskID(image?.id)) slot.remoteId = image.id
+      if (image?.b64_json) result.blob = blobFromB64(image.b64_json)
+      else if (image?.url) result.blob = await blobFromUrl(image.url, spec, AbortSignal.timeout(30000))
+    } catch { /* Preserve the receipt for later recovery. */ }
+    result.error = result.blob ? undefined : result.error || t('canvasChat.deliveryUnknownHint')
+    if (result.blob) slot.receiptId = undefined
+  }
+  if (!isCurrentSession(spec)) return
+  if (slot.remoteId) {
+    slot.receiptId = receiptId
+    const delivered = await finishImageTask(slot.remoteId, () => sessionAuthHeader(spec))
+    if (!isCurrentSession(spec)) return
+    result = { blob: delivered.blob || null, error: delivered.error || (delivered.deliveryUnknown ? t('canvasChat.deliveryUnknownHint') : undefined) }
+    if (!delivered.deliveryUnknown) { slot.receiptId = undefined; slot.remoteId = undefined }
+  }
   const actualSize = result.blob ? await imageSizeOf(result.blob) : undefined
   if (!isCurrentSession(spec)) return
   slot.ms = Math.round(performance.now() - started)
@@ -891,12 +915,17 @@ export async function generateBatch() {
   const box = activeBox.value
   if (!box || initError.value || !box.text.trim() || generating.value || !validImagePlan.value) return
   const selectedOption = models.value.find(o => o.id === model.value)
+  if (selectedOption?.image_capabilities && (mode.value !== 't2i' || imageSetEnabled.value || quantity.value !== 1 ||
+      Array.from(box.text.trim()).length > selectedOption.image_capabilities.prompt_max)) {
+    appStore().showError(t('imageStudio.textOnlyHint'))
+    return
+  }
   const spec: BatchSpec = {
     model: model.value,
     mode: mode.value,
     quality: quality.value,
     format: outputFormat.value,
-    size: computedSize.value,
+    size: selectedOption?.image_capabilities ? size.value : computedSize.value,
     owner: sessionOwnerKey(),
     sessionEpoch,
     groupId: selectedOption?.group_id,

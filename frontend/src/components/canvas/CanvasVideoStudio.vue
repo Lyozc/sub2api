@@ -402,8 +402,8 @@
             </template>
             <template #default="{ close }">
             <h3 class="pop-title" id="video-model">{{ t('imageStudio.model') }}</h3>
-            <p v-if="!modelOptions.length" class="settings-note">{{ t('videoStudio.chooseModel') }}</p>
-            <div v-else class="model-options" role="radiogroup" aria-labelledby="video-model">
+            <p v-if="!modelOptions.length || !selectedModel" class="settings-note" role="status">{{ t('videoStudio.chooseModel') }}</p>
+            <div v-if="modelOptions.length" class="model-options" role="radiogroup" aria-labelledby="video-model">
               <button
                 v-for="option in modelOptions"
                 :key="option.value"
@@ -415,7 +415,7 @@
                 :data-model-key="option.value"
                 @click="chooseModel(option.value, close)"
               >
-                <strong>{{ option.label }}</strong><small>{{ option.hint }}</small>
+                <strong>{{ option.label }}</strong>
               </button>
             </div>
             </template>
@@ -740,7 +740,6 @@ import {
   videoAudioAllowed
 } from '@/composables/videoModelCapabilities'
 import {
-  RESOLUTIONS,
   SECONDS,
   klingSettings,
   defaultKlingSettings,
@@ -880,9 +879,7 @@ const hasAdvancedSettings = computed(
 )
 const klingResolutionOptions = KLING_VIDEO_RESOLUTIONS
 const supportedResolutions = computed(() => capabilities.value.resolutions)
-const resolutionOptions = computed(() =>
-  usesFlowVideo.value ? supportedResolutions.value : isKling.value ? klingResolutionOptions : supportedResolutions.value.includes('') ? ['', ...RESOLUTIONS] : RESOLUTIONS
-)
+const resolutionOptions = supportedResolutions
 const durationValid = computed(() => videoDurationAllowed(seconds.value, capabilities.value))
 const cfgValid = computed(
   () =>
@@ -918,8 +915,7 @@ const selectedResolution = computed<string>({
     if (isKling.value) {
       if (klingResolutionOptions.includes(value as (typeof klingResolutionOptions)[number]))
         klingSettings.value.resolution = value as (typeof klingResolutionOptions)[number]
-    } else if (value === '' || (usesFlowVideo.value && value === '360p') || RESOLUTIONS.includes(value as (typeof RESOLUTIONS)[number]))
-      resolution.value = value as typeof resolution.value
+    } else resolution.value = value as typeof resolution.value
   }
 })
 const parameterLabels = computed(() => ({
@@ -957,8 +953,7 @@ const modelKey = (option: VideoModelOption) => `${option.group_id}:${option.id}`
 const modelOptions = computed(() =>
   models.value.map((option) => ({
     value: modelKey(option),
-    label: option.id,
-    hint: option.group_name
+    label: option.id
   }))
 )
 const selectedModel = computed({
@@ -993,7 +988,7 @@ const canSend = computed(
     !initError.value &&
     !!selectedModel.value &&
     !!prompt.value.trim() &&
-    prompt.value.trim().length <= capabilities.value.prompt_max
+    Array.from(prompt.value.trim()).length <= capabilities.value.prompt_max
 )
 const canPolish = computed(
   () =>
@@ -1093,7 +1088,7 @@ watch(
         if (validVideoDuration(saved.seconds)) seconds.value = saved.seconds
         if (validVideoQuantity(saved.quantity) && !usesDreaminaVideo.value) quantity.value = saved.quantity
         if (aspectOptions.value.some((option) => option.value === saved.size)) videoSize.value = saved.size
-        if (saved.resolution === '' || RESOLUTIONS.includes(saved.resolution)) resolution.value = saved.resolution
+        if (capabilities.value.resolutions.includes(saved.resolution)) resolution.value = saved.resolution
         const settings = defaultKlingSettings()
         if (saved.kling?.mode === 'pro') settings.mode = 'pro'
         if (klingResolutionOptions.includes(saved.kling?.resolution)) settings.resolution = saved.kling.resolution
@@ -1140,7 +1135,7 @@ watch(
     const caps = capabilities.value
     if (usesDreaminaVideo.value) quantity.value = 1
     if (!caps.resolutions.includes(selectedResolution.value))
-      selectedResolution.value = caps.resolutions.includes('720p') ? '720p' : caps.resolutions[0]
+      selectedResolution.value = caps.default_resolution || caps.resolutions[0] || ''
     if (!audioAllowed.value && klingSettings.value.sound === 'on') klingSettings.value.sound = 'off'
     if (!caps.modes.includes(klingSettings.value.mode)) klingSettings.value.mode = 'std'
     if (!caps.sound) klingSettings.value.sound = ''

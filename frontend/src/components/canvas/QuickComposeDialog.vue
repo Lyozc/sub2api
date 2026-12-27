@@ -40,7 +40,7 @@
           <div class="section-heading"><h3 :id="`${fieldId}-models`">{{ tr('models') }}</h3><button type="button" class="advanced-toggle" :aria-expanded="advanced" :aria-controls="`${fieldId}-advanced`" @click="advanced = !advanced">{{ tr('advanced') }} <span aria-hidden="true">{{ advanced ? '−' : '+' }}</span></button></div>
           <div :id="`${fieldId}-advanced`" class="model-grid" :class="{ 'compact-fields': !advanced, 'images-only': !counts.video }">
             <div class="model-block"><h4>{{ tr('imageModel') }}</h4><StudioGenerationFields v-model="draft.imageParams" kind="image" :models="uniqueImageModels" :disabled="locked" /></div>
-            <div v-if="counts.video" class="model-block"><h4>{{ tr('videoModel') }}</h4><StudioGenerationFields v-model="draft.videoParams" kind="video" :models="uniqueVideoModels" :disabled="locked" /></div>
+            <div v-if="counts.video" class="model-block"><h4>{{ tr('videoModel') }}</h4><StudioGenerationFields v-model="draft.videoParams" kind="video" first-frame :models="uniqueVideoModels" :disabled="locked" /></div>
             <div v-if="advanced" class="overview-field"><label :for="`${fieldId}-overview`">{{ tr('overview') }} <span>{{ tr('optional') }}</span></label><textarea :id="`${fieldId}-overview`" v-model="draft.overview" rows="2" maxlength="4000" :placeholder="tr('overviewPlaceholder')"></textarea></div>
           </div>
           <p v-if="!modelsReady" class="model-warning" role="status">{{ tr('missingModels') }}</p>
@@ -143,10 +143,17 @@ const validationError = computed(() => {
 })
 
 function initialParams(value: StudioParams | undefined, models: StudioModel[]): StudioParams {
-  if (value && available(value, models)) return { ...value }
-  const model = models.find(item => item.group_id > 0)
+  const saved = value && models.find(item => item.group_id === value.group_id && item.id === value.model)
+  const model = saved || models.find(item => item.group_id > 0)
   if (!model) return value ? { ...value } : baseParams()
-  return { ...baseParams(), model: model.id, group_id: model.group_id, platform: model.platform }
+  const next = saved && value ? { ...value } : { ...baseParams(), model: model.id, group_id: model.group_id, platform: model.platform }
+  const caps = model.capabilities?.i2v
+  if (caps) {
+    if (!caps.durations.includes(next.seconds)) next.seconds = caps.durations[0] ?? next.seconds
+    if (!caps.resolutions.includes(next.resolution)) next.resolution = caps.default_resolution || caps.resolutions.find(Boolean) || ''
+    if (!caps.ratios.includes(next.size)) next.size = 'auto'
+  }
+  return next
 }
 async function open() {
   if (props.busy) return

@@ -1,11 +1,13 @@
 import type { GroupPlatform } from '@/types'
 
-export type KeyGroupProvider = 'anthropic' | 'openai' | 'domestic' | 'other'
+export type KeyGroupProvider = 'anthropic' | 'openai' | 'domestic' | 'other' | 'media_image' | 'media_video'
 
-export const KEY_GROUP_PROVIDERS = ['anthropic', 'openai', 'domestic', 'other'] as const
+export const KEY_GROUP_PROVIDERS = ['anthropic', 'openai', 'domestic', 'other', 'media_image', 'media_video'] as const
 
 // Classify by the configured upstream platform, never by a group's display name.
 const PROVIDER_BY_PLATFORM: Record<GroupPlatform, KeyGroupProvider> = {
+  media_image: 'media_image',
+  media_video: 'media_video',
   anthropic: 'anthropic',
   openai: 'openai',
   kimi: 'domestic',
@@ -30,8 +32,14 @@ export function getKeyGroupProvider(platform: GroupPlatform): KeyGroupProvider {
 
 // Collections use representative provider marks rather than an invented brand logo.
 export const KEY_GROUP_PROVIDER_ICONS: Record<KeyGroupProvider, GroupPlatform[]> = {
+  media_image: [],
+  media_video: [],
   anthropic: ['anthropic'],
   openai: ['openai'],
   domestic: ['deepseek', 'kimi'],
   other: ['gemini', 'grok']
+}
+
+export function isMediaGroup(platform?: string | null): platform is 'media_image' | 'media_video' {
+  return platform === 'media_image' || platform === 'media_video'
 }

@@ -198,7 +198,7 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsAnthropic(
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
-	ccResp, usage, err := s.readCCUpstreamJSONResponse(c, resp, account, upstreamModel, writeAnthropicError)
+	ccResp, usage, images, err := s.readCCUpstreamJSONResponse(c, resp, account, upstreamModel, writeAnthropicError)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +209,7 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsAnthropic(
 	}
 	c.JSON(http.StatusOK, anthropicResp)
 
-	return &OpenAIForwardResult{
+	return images.apply(&OpenAIForwardResult{
 		RequestID:                     requestID,
 		UpstreamHeaders:               resp.Header,
 		Usage:                         usage,
@@ -223,8 +223,8 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsAnthropic(
 		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
 		Stream:                        false,
 		Duration:                      time.Since(startTime),
-		ImageCountUnmeasured:          true,
-	}, nil
+		ImageCountUnmeasured:          !isAPIKeyCompatibleImageModel(upstreamModel),
+	}), nil
 }
 
 func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
@@ -291,7 +291,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
 			ClientDisconnect:              clientDisconnected,
-			ImageCountUnmeasured:          true,
+			ImageCountUnmeasured:          !isAPIKeyCompatibleImageModel(upstreamModel),
 		}, fmt.Errorf("stream usage incomplete: %w", scan.Err)
 	}
 
@@ -315,7 +315,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 		logCCStreamMissingDoneSentinel("openai messages chat fallback", requestID)
 	}
 
-	return &OpenAIForwardResult{
+	return scan.images.apply(&OpenAIForwardResult{
 		RequestID:                     requestID,
 		UpstreamHeaders:               resp.Header,
 		Usage:                         usage,
@@ -331,6 +331,6 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  scan.FirstTokenMs,
 		ClientDisconnect:              clientDisconnected,
-		ImageCountUnmeasured:          true,
-	}, nil
+		ImageCountUnmeasured:          !isAPIKeyCompatibleImageModel(upstreamModel),
+	}), nil
 }

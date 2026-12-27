@@ -6,7 +6,7 @@ func imageCountBillingEnabled(apiKey *APIKey) bool {
 }
 
 // imageCountBillingApplies 判断分组按张计费开关是否作用于本次请求。
-// 开关只影响专用图片端点；混合的 Responses/Chat/WS 请求即使带图片工具，
+// 开关只影响专用图片端点和已确认的纯出图请求；混合的 Responses/Chat/WS 请求即使带图片工具，
 // 也必须保留 token 计费，避免整条请求被按图片单价结算而丢失文本 token 费用。
 func imageCountBillingApplies(apiKey *APIKey, imageEndpoint bool) bool {
 	return imageEndpoint && imageCountBillingEnabled(apiKey)

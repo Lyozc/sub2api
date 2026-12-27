@@ -1,23 +1,17 @@
-import catalog from '../../../backend/internal/service/video_capabilities.json'
+import catalog from '../../../backend/internal/pkg/videocaps/video_capabilities.json'
 
 // Verified against xAI's video generation docs and the Kling relay's paid
 // text/image-to-video schemas. A newer model does not imply a higher resolution.
 export const GROK_VIDEO_RESOLUTIONS = ['480p', '720p', '1080p'] as const
-export const KLING_VIDEO_RESOLUTIONS = ['', '720p', '1080p', '4k'] as const
-export type VideoResolution = typeof GROK_VIDEO_RESOLUTIONS[number] | typeof KLING_VIDEO_RESOLUTIONS[number] | '360p'
+export const KLING_VIDEO_RESOLUTIONS = ['', '480p', '720p', '1080p', '4k'] as const
+export type VideoResolution = typeof GROK_VIDEO_RESOLUTIONS[number] | typeof KLING_VIDEO_RESOLUTIONS[number] | '360p' | '2k'
 
 export function videoModelResolutions(model: string): readonly VideoResolution[] {
-  const id = model.trim().toLowerCase().replace(/_/g, '-')
-  if (/^grok-imagine-video-1\.5(?:-preview|-lite)?$/.test(id)) return GROK_VIDEO_RESOLUTIONS
+  const id = capabilityID(model)
+  const known = (catalog as Record<string, VideoCapabilitySet>)[id]?.t2v?.resolutions
+  if (known) return known as VideoResolution[]
   if (id === 'omni-1.2-flash') return ['720p', '360p']
   if (/^veo-3\.1-(lite|fast|quality)$/.test(id)) return ['720p']
-  if (id === 'muse-video' || id === 'muse-video-2.0') return ['720p', '1080p']
-  if (id === 'grok-imagine-video') return ['480p', '720p']
-  if (/^kling-(?:video-)?v?4[.-]5-preview$/.test(id)) return ['480p', '1080p']
-  if (/^kling-(?:video-)?v?4(?:[.-]0)?-flash$/.test(id)) return ['', '720p']
-  if (/^kling-(?:video-)?v?4(?:[.-]0)?$/.test(id)) return ['', '720p', '1080p']
-  if (/^kling-(?:video-)?v?3(?:[.-]0)?(?:-omni)?$/.test(id)) return KLING_VIDEO_RESOLUTIONS
-  if (/^kling-(?:video-)?(?:v?2[.-][56](?:-turbo)?|v?3(?:[.-]0)?-turbo|o1)$/.test(id)) return ['', '720p', '1080p']
   // Unrecognised models use their upstream default instead of advertising
   // unverified capabilities.
   return ['']
@@ -84,11 +78,16 @@ export function videoCapabilities(model: string, mode: 't2v' | 'i2v' | 'referenc
   const known = upstream || verified
   // Old model responses must not reopen durations removed from the catalog.
   // A narrower upstream declaration is still respected.
-  if (known) return {
-    ...known,
-    durations: verified && upstream
-      ? verified.durations.filter(value => upstream.durations.includes(value))
-      : known.durations
+  if (known) {
+    const resolutions = verified && upstream
+      ? verified.resolutions.filter(value => upstream.resolutions.includes(value))
+      : known.resolutions
+    return {
+      ...known, resolutions,
+      default_resolution: resolutions.includes(known.default_resolution) ? known.default_resolution : resolutions.find(Boolean) || '',
+      ratios: verified && upstream ? verified.ratios.filter(value => upstream.ratios.includes(value)) : known.ratios,
+      durations: verified && upstream ? verified.durations.filter(value => upstream.durations.includes(value)) : known.durations
+    }
   }
   return {
     durations: Array.from({ length: 30 }, (_, i) => i + 1),

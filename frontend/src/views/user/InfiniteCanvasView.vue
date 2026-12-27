@@ -208,7 +208,9 @@ const cloud = provideCloud(standalone, modeIndicators,
   !Object.keys(route.query).length && !readPendingStudioPrompt() ? studioPreferences.defaultMode : null)
 
 watch(studioHomeRequest, () => {
-  if (cloud.enabled.value) cloud.showStart(studioPreferences.defaultMode)
+  if (!cloud.enabled.value) return
+  cloud.randomizeCharacter()
+  cloud.showStart(studioPreferences.defaultMode)
 })
 
 let balanceRefreshTimer: ReturnType<typeof setTimeout> | null = null

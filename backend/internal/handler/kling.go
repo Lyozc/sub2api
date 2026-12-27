@@ -221,6 +221,10 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 	if result == nil || isResource {
 		return
 	}
+	if responseMode == "unified_image" && isCreation {
+		h.bindKlingImage(c, apiKey, account, result, model, body, usage)
+		return
+	}
 	if result.TaskID != "" && isCreation {
 		_ = h.gatewayService.BindGrokMediaVideoRequestAccount(ctx, apiKey.GroupID, result.TaskID, subject.UserID, apiKey.ID, account.ID)
 	}

@@ -8,7 +8,7 @@ import (
 )
 
 // VideoStudioKeyName 视频工作台专用密钥的名称标记。
-// 每个视频分组(grok/composite/kling/muse/flow)各一把,名字相同、按绑定分组区分。
+// 旧版按来源分组绑定的密钥仍然可用。
 const VideoStudioKeyName = "视频工作台"
 
 // ErrVideoStudioNoVideoGroup 用户没有可用的视频分组,无法自动创建工作台密钥。
@@ -18,7 +18,7 @@ var ErrVideoStudioNoVideoGroup = errors.New("没有可用的视频分组(需要 
 var ErrVideoStudioGroupNotFound = errors.New("分组不存在或未开启视频权限")
 
 // VideoStudioGroups 返回用户可用的视频分组(开启生图权限且平台为 grok/composite/kling/muse/flow),
-// 每个分组将各有一把工作台密钥。
+// 仅用于调度、授权和定价。
 func (s *APIKeyService) VideoStudioGroups(ctx context.Context, userID int64) ([]Group, error) {
 	groups, err := s.GetAvailableGroups(ctx, userID)
 	if err != nil {
@@ -27,10 +27,7 @@ func (s *APIKeyService) VideoStudioGroups(ctx context.Context, userID int64) ([]
 	out := make([]Group, 0, len(groups))
 	for i := range groups {
 		g := &groups[i]
-		if !g.AllowImageGeneration {
-			continue
-		}
-		if g.Platform != PlatformGrok && g.Platform != PlatformComposite && g.Platform != PlatformKling && g.Platform != PlatformMuse && g.Platform != PlatformFlow {
+		if !MediaSource(g, MediaVideo) {
 			continue
 		}
 		out = append(out, *g)

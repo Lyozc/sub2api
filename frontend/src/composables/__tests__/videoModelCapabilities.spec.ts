@@ -15,6 +15,7 @@ const durationCases = [
   ['kling-v3.0-omni', 3, 15],
   ['kling-video-v3_0_turbo', 3, 15],
   ['kling-v4', 3, 30],
+  ['kling-v4-5-preview', 3, 45],
   ['kling-v4-0', 3, 30],
   ['kling-4.0', 3, 30],
   ['kling-v4-flash', 3, 20],
@@ -27,7 +28,7 @@ describe('verified video duration limits', () => {
     for (const mode of ['t2v', 'i2v'] as const) {
       const caps = videoCapabilities(model, mode)
       const discrete = /^kling.*2[._-][56]/.test(model)
-      for (let seconds = 0; seconds <= 31; seconds++) {
+      for (let seconds = 0; seconds <= 46; seconds++) {
         expect(videoDurationAllowed(seconds, caps), `${mode}: ${seconds}`).toBe(
           discrete ? seconds === 5 || seconds === 10 : seconds >= min && seconds <= max
         )
@@ -62,7 +63,8 @@ describe('video model resolution limits', () => {
     ['kling-video-o1', ['', '720p', '1080p']],
     ['kling-v3', ['', '720p', '1080p', '4k']],
     ['kling-v3.0-omni', ['', '720p', '1080p', '4k']],
-    ['kling-video-v3_0_turbo', ['', '720p', '1080p']],
+    ['kling-video-v3_0_turbo', ['720p', '1080p']],
+    ['kling-v4-5-preview', ['480p', '1080p']],
     ['kling-v4', ['', '720p', '1080p']],
     ['kling-v4-0', ['', '720p', '1080p']],
     ['kling-4.0', ['', '720p', '1080p']],

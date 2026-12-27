@@ -33,7 +33,7 @@ func TestDreaminaTransportLifecycle(t *testing.T) {
 	const idempotencyKey = "studio:session:draft"
 	const model = "seedance_2.0_mini"
 	const plan = `{"model":"seedance_2.0_mini","content":[{"type":"text","text":"paper boat"}],"resolution":"720p","duration":4,"ratio":"16:9"}`
-	const video = "video-data"
+	const video = testMP4
 	account := &Account{
 		ID: 5, Platform: PlatformKling,
 		Credentials: map[string]any{"api_key": "access|secret", "base_url": "https://relay.example/relay/v1/models"},

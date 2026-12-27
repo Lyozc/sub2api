@@ -316,3 +316,27 @@ func TestOpenAICompatResponsesPaths_CountImageGenerationOutputs(t *testing.T) {
 		require.True(t, resStream.ImageCountUnmeasured)
 	})
 }
+
+func TestZeroImagesAcrossGatewaysAndMultipleTurns(t *testing.T) {
+	const model = "gpt-image-2.6-sunburst"
+	groupID := int64(9)
+	resolver := newOpenAIImageChannelPricingResolverForTest(t, groupID, model, 3)
+	key := &APIKey{Group: &Group{ID: groupID}, GroupID: &groupID}
+	ctx := context.Background()
+	gateway := &GatewayService{resolver: resolver, billingService: resolver.billingService}
+	cost := gateway.calculateRecordUsageCost(ctx, &ForwardResult{}, key, model, 1, 1, time.Time{})
+	require.Zero(t, cost.ActualCost)
+	require.Equal(t, string(BillingModeImage), cost.BillingMode)
+	oa := &OpenAIGatewayService{resolver: resolver, billingService: resolver.billingService}
+	result := &OpenAIForwardResult{TurnUsages: []OpenAIUsage{{InputTokens: 150}, {OutputTokens: 20}}}
+	cost, err := oa.calculateOpenAIRecordUsageCost(ctx, result, key, []string{model}, 1, 1, 1, 1, UsageTokens{}, "", nil, false, time.Time{})
+	require.NoError(t, err)
+	require.Zero(t, cost.ActualCost)
+	require.Equal(t, string(BillingModeImage), cost.BillingMode)
+
+	// A later, shorter turn may contain the only evidence of image output.
+	result.TurnUsages[1].ImageOutputTokens = 20
+	cost, err = oa.calculateOpenAIRecordUsageCost(ctx, result, key, []string{model}, 1, 1, 1, 1, UsageTokens{}, "", nil, false, time.Time{})
+	require.NoError(t, err)
+	require.InDelta(t, 3, cost.ActualCost, 1e-12)
+}

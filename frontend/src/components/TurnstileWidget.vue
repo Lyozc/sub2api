@@ -7,23 +7,22 @@
     >
       {{ t('auth.captchaLoading') }}
     </div>
-    <div ref="containerRef" class="turnstile-container"></div>
-    <div v-if="failed && !loading" class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs" role="alert">
-      <span>{{ t('auth.turnstileFailed') }}<span v-if="errorCode"> ({{ errorCode }})</span></span>
+    <div ref="containerRef" class="turnstile-container" :class="{ 'has-notice': message }"></div>
+    <div v-if="message && !loading" class="flex flex-wrap items-center justify-between gap-2 p-2 text-left text-xs" role="alert">
+      <span class="min-w-0 flex-1 break-words">{{ t(message) }}<span v-if="errorCode"> ({{ errorCode }})</span></span>
       <button type="button" class="btn btn-secondary min-h-9 px-3" @click="initialize">{{ t('common.retry') }}</button>
     </div>
   </div>
 </template>
 
-<script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
-
+<script lang="ts">
 interface TurnstileRenderOptions {
   sitekey: string
   callback: (token: string) => void
   'expired-callback'?: () => void
-  'error-callback'?: (code?: string) => void
+  'error-callback'?: (code?: string) => boolean
+  'before-interactive-callback'?: () => void
+  'timeout-callback'?: () => void
   theme?: 'light' | 'dark' | 'auto'
   size?: 'normal' | 'compact' | 'flexible'
 }
@@ -37,9 +36,42 @@ interface TurnstileAPI {
 declare global {
   interface Window {
     turnstile?: TurnstileAPI
-    onTurnstileLoad?: () => void
   }
 }
+
+// Login and registration can switch while the SDK is in flight. All mounts
+// share the same load attempt and can retry after either an error or a timeout.
+let pending: Promise<void> | undefined
+
+function loadScript(): Promise<void> {
+  if (pending) return pending
+  if (window.turnstile) return Promise.resolve()
+  pending = new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    script.async = true
+    const timer = window.setTimeout(() => finish(false), 15000)
+    function finish(ok: boolean) {
+      window.clearTimeout(timer)
+      script.onload = script.onerror = null
+      if (ok) {
+        resolve()
+      } else {
+        script.remove()
+        reject(new Error('Turnstile SDK unavailable'))
+      }
+    }
+    script.onload = () => finish(!!window.turnstile)
+    script.onerror = () => finish(false)
+    document.head.appendChild(script)
+  }).finally(() => { pending = undefined })
+  return pending
+}
+</script>
+
+<script setup lang="ts">
+import { ref, onBeforeUnmount, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(
   defineProps<{
@@ -61,135 +93,101 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const loading = ref(true)
-const failed = ref(false)
+const message = ref('')
 const errorCode = ref('')
-function fail(code?: string) {
-  failed.value = true
+const containerRef = ref<HTMLElement | null>(null)
+let widgetId: string | undefined
+let attempt = 0
+let slowTimer: number | undefined
+
+function clearNotice() {
+  window.clearTimeout(slowTimer)
+  message.value = ''
+  errorCode.value = ''
+}
+
+function watchProgress() {
+  clearNotice()
+  // A slow iframe may still complete. Offer a retry without resetting it
+  // automatically or interrupting someone doing an interactive challenge.
+  slowTimer = window.setTimeout(() => { message.value = 'auth.turnstileSlow' }, 15000)
+}
+
+function fail(key: string, code?: string) {
+  clearNotice()
+  message.value = key
   errorCode.value = code && /^\d{6}$/.test(code) ? code : ''
   emit('error')
 }
-const containerRef = ref<HTMLElement | null>(null)
-const widgetId = ref<string | null>(null)
-const scriptLoaded = ref(false)
 
-const loadScript = (): Promise<void> => {
-  return new Promise((resolve, reject) => {
-    if (window.turnstile) {
-      scriptLoaded.value = true
-      resolve()
-      return
-    }
-
-    // Check if script is already loading
-    const existingScript = document.querySelector('script[src*="turnstile"]')
-    if (existingScript) {
-      window.onTurnstileLoad = () => {
-        scriptLoaded.value = true
-        resolve()
-      }
-      return
-    }
-
-    const script = document.createElement('script')
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad'
-    script.async = true
-    script.defer = true
-
-    window.onTurnstileLoad = () => {
-      scriptLoaded.value = true
-      resolve()
-    }
-
-    script.onerror = () => {
-      script.remove()
-      reject(new Error('Failed to load Turnstile script'))
-    }
-
-    document.head.appendChild(script)
-  })
-}
-
-const renderWidget = () => {
-  if (!window.turnstile || !containerRef.value || !props.siteKey) {
-    return
-  }
-
-  // Remove existing widget if any
-  if (widgetId.value) {
+function dispose() {
+  attempt++
+  clearNotice()
+  if (widgetId) {
     try {
-      window.turnstile.remove(widgetId.value)
+      window.turnstile?.remove(widgetId)
     } catch {
-      // Ignore errors when removing
+      // A failed iframe may already have removed itself.
     }
-    widgetId.value = null
+    widgetId = undefined
   }
-
-  // Clear container
-  containerRef.value.innerHTML = ''
-
-  widgetId.value = window.turnstile.render(containerRef.value, {
-    sitekey: props.siteKey,
-    callback: (token: string) => {
-      failed.value = false
-      emit('verify', token)
-    },
-    'expired-callback': () => {
-      emit('expire')
-    },
-    'error-callback': fail,
-    theme: props.theme,
-    size: props.size
-  })
+  containerRef.value?.replaceChildren()
 }
-
-const reset = () => {
-  if (window.turnstile && widgetId.value) {
-    window.turnstile.reset(widgetId.value)
-  }
-}
-
-// Expose reset method to parent
-defineExpose({ reset })
 
 async function initialize() {
-  if (!props.siteKey) {
-    return
-  }
-
+  dispose()
+  if (!props.siteKey) return
+  const current = attempt
   loading.value = true
-  failed.value = false
   try {
     await loadScript()
-    renderWidget()
-  } catch (error) {
-    console.error('Failed to initialize Turnstile:', error)
-    fail()
+    if (current !== attempt || !containerRef.value || !window.turnstile) return
+    watchProgress()
+    widgetId = window.turnstile.render(containerRef.value, {
+      sitekey: props.siteKey,
+      callback(token) {
+        if (current !== attempt) return
+        clearNotice()
+        emit('verify', token)
+      },
+      'before-interactive-callback'() {
+        if (current === attempt) clearNotice()
+      },
+      'expired-callback'() {
+        if (current !== attempt) return
+        watchProgress()
+        emit('expire')
+      },
+      'timeout-callback'() {
+        if (current === attempt) fail('auth.turnstileExpired')
+      },
+      'error-callback'(code) {
+        if (current === attempt) fail(code === '200500' ? 'auth.turnstileFrameError' : 'auth.turnstileFailed', code)
+        return true
+      },
+      theme: props.theme,
+      size: props.size
+    })
+  } catch {
+    if (current === attempt) fail(window.turnstile ? 'auth.turnstileFailed' : 'auth.turnstileScriptError')
   } finally {
-    loading.value = false
+    if (current === attempt) loading.value = false
   }
 }
 
-onMounted(initialize)
-
-onUnmounted(() => {
-  if (window.turnstile && widgetId.value) {
-    try {
-      window.turnstile.remove(widgetId.value)
-    } catch {
-      // Ignore errors when removing
-    }
+function reset() {
+  if (window.turnstile && widgetId) {
+    watchProgress()
+    window.turnstile.reset(widgetId)
   }
-})
+}
 
-// Re-render when siteKey changes
-watch(
-  () => props.siteKey,
-  (newKey) => {
-    if (newKey && scriptLoaded.value) {
-      renderWidget()
-    }
-  }
-)
+defineExpose({ reset })
+onBeforeUnmount(dispose)
+watch(() => props.siteKey, (_key, previous) => {
+  if (previous) emit('expire')
+  void initialize()
+}, { immediate: true, flush: 'post' })
 </script>
 
 <style scoped>
@@ -200,6 +198,10 @@ watch(
 .turnstile-container {
   width: 100%;
   min-height: 65px;
+}
+
+.turnstile-container.has-notice:empty {
+  min-height: 0;
 }
 
 /* Make the Turnstile iframe fill the container width */

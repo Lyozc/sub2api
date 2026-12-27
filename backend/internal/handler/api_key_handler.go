@@ -334,7 +334,18 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 
 	out := make([]dto.Group, 0, len(groups))
 	for i := range groups {
-		out = append(out, *dto.GroupFromService(&groups[i]).Localized(c.GetHeader("Accept-Language")))
+		g := &groups[i]
+		item := dto.GroupFromService(g).Localized(c.GetHeader("Accept-Language"))
+		if service.IsMediaGroup(g.Platform) {
+			item.MediaKeyExists, err = h.apiKeyService.HasMediaKey(c.Request.Context(), subject.UserID, g.ID)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return
+			}
+		} else {
+			item.MediaSourceOnly = mediaOnlyGroup(g, groups)
+		}
+		out = append(out, *item)
 	}
 	response.Success(c, out)
 }

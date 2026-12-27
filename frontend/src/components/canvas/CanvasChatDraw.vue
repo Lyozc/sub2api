@@ -151,7 +151,7 @@
                         class="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--st-danger-border)] bg-[var(--st-danger-soft)] px-2.5 text-[11px] font-semibold text-[var(--st-danger)] transition-colors hover:border-[var(--st-danger)] disabled:opacity-40"
                         data-testid="image-retry-failed-all"
                         :disabled="busy"
-                        @click="retryFailedTurn(turn)"
+                        @click="requestRetry(turn)"
                       ><Icon name="refresh" size="xs" aria-hidden="true" /><span>{{ t('canvasChat.retryAllFailed', { n: failedCount(turn) }) }}</span></button>
                       <button type="button" class="studio-btn studio-btn--ghost min-h-9" :disabled="busy" @click="redrawTurn(turn)"><Icon name="refresh" size="xs" />{{ t('canvasChat.redraw') }}</button>
                     </template>
@@ -197,9 +197,10 @@
                       :style="{ aspectRatio: aspectOf(turn.ratio), minHeight: '8rem' }"
                     >
                       <Icon name="xCircle" size="md" class="text-[var(--st-danger)]" />
-                      <span class="text-xs font-medium text-[var(--st-danger)]">{{ t('canvasChat.imageFailed') }}</span>
-                      <span class="line-clamp-4 max-w-full select-text break-all text-[11px] text-[var(--st-danger)]/85">{{ img.error || t('imageStudio.generateFailed') }}</span>
-                      <button type="button" :disabled="busy" class="mt-0.5 rounded-full border border-[var(--st-danger-border)] bg-[var(--st-panel)] px-3 py-0.5 text-[11px] text-[var(--st-danger)] hover:border-[var(--st-danger)] disabled:opacity-50" @click="retryImage(turn, img)">{{ t('imageStudio.retry') }}</button>
+                      <span class="text-xs font-medium text-[var(--st-danger)]">{{ t(imageDeliveryUnknown(img) ? 'canvasChat.deliveryUnknown' : 'canvasChat.imageFailed') }}</span>
+                      <span class="line-clamp-4 max-w-full select-text break-words text-xs text-[var(--st-danger)]">{{ imageFailureMessage(img) }}</span>
+                      <button v-if="img.receiptId && imageDeliveryUnknown(img)" type="button" :disabled="busy" class="min-h-9 rounded-full bg-[var(--st-panel)] px-3 text-xs font-medium text-[var(--st-text)] disabled:opacity-50" @click="recoverOriginalImage(turn, img)">{{ t('imageStudio.recoverOriginal') }}</button>
+                      <button type="button" :disabled="busy" class="mt-0.5 min-h-9 rounded-full border border-[var(--st-danger-border)] bg-[var(--st-panel)] px-3 text-xs text-[var(--st-danger)] hover:border-[var(--st-danger)] disabled:opacity-50" @click="requestRetry(turn, img)">{{ t(imageDeliveryUnknown(img) ? 'imageStudio.generateAgain' : 'imageStudio.retry') }}</button>
                     </div>
                     <!-- 生成中:极光骨架屏 -->
                     <div
@@ -323,6 +324,7 @@ import {
   sessions, activeSessionId, activeSession, sessionNotices, runningSessionIds, totalImages,
   initChatDraw, loadOlderTurns, newSession, selectSession, renameSession, deleteSession, clearAllSessions,
   addDraftRefs, redrawTurn, variantOf, retryImage, retryFailedTurn, deleteTurn, clearConversation, toggleChatImageStar,
+  imageDeliveryUnknown, imageFailureMessage, recoverOriginalImage,
   downloadImage, copyImageToClipboard, blobUrl, elapsedOf, formatUsdAmount, listChatAssetTurns, chatAssetRevision,
   type ChatImage, type ChatTurn
 } from '@/composables/useChatDrawEngine'
@@ -499,6 +501,13 @@ function doneCount(turn: ChatTurn): number {
 }
 function failedCount(turn: ChatTurn): number {
   return turn.images.filter(i => i.status === 'failed').length
+}
+async function requestRetry(turn: ChatTurn, img?: ChatImage) {
+  if ((img ? imageDeliveryUnknown(img) : turn.images.some(imageDeliveryUnknown)) &&
+    !(await confirmStudio({ message: t('canvasChat.confirmRetryDelivery'), confirmText: t('imageStudio.retry') }))) return
+  if (!turns.value.includes(turn) || busy.value) return
+  if (img) await retryImage(turn, img)
+  else await retryFailedTurn(turn)
 }
 function turnEstimatedCost(turn: ChatTurn): string {
   if (typeof turn.unitPrice !== 'number' || !Number.isFinite(turn.unitPrice)) return ''

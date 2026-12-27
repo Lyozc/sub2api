@@ -1117,7 +1117,7 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 		}
 	}
 
-	return availableGroups, nil
+	return mediaAvailableGroups(availableGroups), nil
 }
 
 // canUserBindGroupInternal 内部方法，检查用户是否可以绑定分组（使用预加载的订阅数据）

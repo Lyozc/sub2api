@@ -48,7 +48,7 @@ web
 
 ## Evidence on Hand
 
-- 首页背景视频和兜底图：`frontend/public/landing/`（aurora、dawn、forest、morning、water 五段 mp4 和 `hero-fallback.webp`），由运营者提供。
+- 欢迎页使用四人互动立绘，授权素材保存在本地 `frontend/src/components/home/cast/`，不随仓库分发（layers.json、credits.txt、poster.webp、sky0.webp、sky1.webp、claude.webp、astra.webp、gemini.webp、deepseek.webp）；缺少素材时回退站点头像。独立登录页保留 `frontend/public/landing/hero-fallback.webp`。
 - 模型列表、价格、倍率、余额、用量、订阅额度都来自接口，是真实数据。
 - 没有用户评价、客户名单、用户数量、可用率、延迟承诺这类材料。界面不能编造这些数字，拿不到就不显示。
 

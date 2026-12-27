@@ -4,6 +4,7 @@
  * 优化请求经网关计费链路,费用按所选密钥的分组定价计入账户。
  */
 import { ref } from 'vue'
+import { isMediaGroup } from '@/utils/keyGroupProviders'
 import { i18n } from '@/i18n'
 import { keysAPI } from '@/api/keys'
 import { userGroupsAPI } from '@/api/groups'
@@ -49,11 +50,11 @@ export async function listStudioKeys(): Promise<StudioKeyOption[]> {
   for (let page = 1; page <= 5; page++) {
     const res = await fetch(`${window.location.origin}/api/v1/keys?page=${page}&page_size=${pageSize}`, { headers: authHeader() })
     const body = await res.json().catch(() => null) as {
-      data?: { total?: number; items?: Array<{ id: number; name: string; key: string; status: string; group_id?: number | null }> }
+      data?: { total?: number; items?: Array<{ id: number; name: string; key: string; status: string; group_id?: number | null; group?: { platform?: string } }> }
     } | null
     const items = body?.data?.items || []
     for (const k of items) {
-      if (k.status === 'active' && k.group_id && k.key && !SYSTEM_KEY_NAMES.has(k.name || '')) {
+      if (k.status === 'active' && k.group_id && k.key && !isMediaGroup(k.group?.platform) && !SYSTEM_KEY_NAMES.has(k.name || '')) {
         out.push({ id: k.id, name: k.name || `Key #${k.id}`, key: k.key, group_id: k.group_id })
       }
     }
@@ -173,11 +174,10 @@ export async function createStudioDefaultKey(): Promise<StudioKeyOption | null> 
   try {
     const groups = await userGroupsAPI.getAvailable().catch(() => [])
     if (requestEpoch !== sessionEpoch || owner !== sessionOwner()) return null
-    const activeGroups = groups.filter(g => !g.status || g.status === 'active')
+    const activeGroups = groups.filter(g => !isMediaGroup(g.platform) && !g.media_source_only && (!g.status || g.status === 'active'))
     const preferredGroup =
       activeGroups.find(g => !/(生图|视频|image|video)/i.test(g.name || '')) ||
-      activeGroups[0] ||
-      groups[0]
+      activeGroups[0]
     if (!preferredGroup) {
       appStore.showError(t('studioChat.noAvailableGroup'))
       return null

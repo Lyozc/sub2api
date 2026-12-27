@@ -320,6 +320,8 @@ func isForcedUsageBillingRequestID(requestID string) bool {
 	return strings.HasPrefix(id, "web_search:") ||
 		strings.HasPrefix(id, "grok-video:") ||
 		strings.HasPrefix(id, DreaminaStudioUsagePrefix) ||
+		strings.HasPrefix(id, "dreamina-image:") ||
+		strings.HasPrefix(id, "kling-image:") ||
 		strings.HasPrefix(id, "grok_audio:") ||
 		strings.HasPrefix(id, "grok_realtime:") ||
 		strings.HasPrefix(id, GeminiCachedContentUsageRequestIDPrefix)
@@ -1610,6 +1612,9 @@ func (s *GatewayService) calculateTokenCost(
 	if s.resolver != nil && apiKey.Group != nil {
 		gid := apiKey.Group.ID
 		resolved = s.resolver.Resolve(ctx, PricingInput{Model: billingModel, GroupID: &gid, Group: apiKey.Group})
+		if result.ImageCount <= 0 && resolved.Mode == BillingModeImage {
+			return &CostBreakdown{BillingMode: string(BillingModeImage)}
+		}
 	}
 
 	cost, err := s.billingService.CalculateTokenCostForRequest(TokenCostRequest{

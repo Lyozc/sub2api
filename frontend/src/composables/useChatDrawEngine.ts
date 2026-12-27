@@ -20,6 +20,8 @@
 import { computed, ref, toRaw, watch } from 'vue'
 import { notifyStudioChange, onStudioChange } from './studioBroadcast'
 import { imageFileExtension } from './studioMedia'
+import { studioId } from './studioIdentity'
+import { downloadedImage, finishImageTask, imageRequestFailure, isImageTaskID, recoverImageDelivery } from './imageDelivery'
 import { i18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
@@ -44,17 +46,19 @@ export const GIF_FRAMES_MAX = 16
 export const GIF_FRAME_MS_MIN = 80
 export const GIF_FRAME_MS_MAX = 2000
 export const CHAT_RESOLUTIONS = ['auto', '1k', '2k', '4k'] as const
-export type ChatResolution = typeof CHAT_RESOLUTIONS[number]
+export type ChatResolution = typeof CHAT_RESOLUTIONS[number] | '1.5k' | '8k'
 // 与网关 4K 测试尺寸保持一致，16:9 对应 3840×2160。
-const RESOLUTION_BASES: Record<Exclude<ChatResolution, 'auto'>, number> = { '1k': 1024, '2k': 2048, '4k': 3840 }
+const RESOLUTION_BASES: Record<Exclude<ChatResolution, 'auto'>, number> = { '1k': 1024, '1.5k': 1536, '2k': 2048, '4k': 3840, '8k': 7680 }
 
 export function usesGrokGeometry(model: string, platform?: string): boolean {
   return platform === 'grok' ||
     ((!platform || platform === 'composite') && (isGrokImageModel(model) || /^grok/i.test(model)))
 }
 
-export function effectiveResolution(requested: ChatResolution, ratio: string, format: ChatFormat, grok: boolean): ChatResolution {
+export function effectiveResolution(requested: ChatResolution, ratio: string, format: ChatFormat, grok: boolean, modelId = ''): ChatResolution {
   if (ratio === 'auto' || format === 'svg' || (grok && requested === '4k')) return 'auto'
+  // Fixed-ratio Gemini/Flow auto requests send 1K dimensions.
+  if (requested === 'auto' && /^(nano-banana|gemini-)/i.test(modelId)) return '1k'
   return requested
 }
 
@@ -84,7 +88,7 @@ export function sizeForRatio(ratio: string, resolution: ChatResolution = 'auto')
   if (resolution === 'auto') return 'auto'
   const r = CHAT_RATIOS.find(x => x.value === ratio)
   if (!r) return 'auto'
-  const snap = (v: number) => Math.max(256, Math.min(4096, Math.round(v / 16) * 16))
+  const snap = (v: number) => Math.max(256, Math.min(8192, Math.round(v / 16) * 16))
   const base = RESOLUTION_BASES[resolution]
   const w = r.w >= r.h ? base : base * r.w / r.h
   const h = r.w >= r.h ? base * r.h / r.w : base
@@ -121,6 +125,9 @@ export interface ChatImage {
   status: 'pending' | 'done' | 'failed'
   blob?: Blob
   error?: string
+  deliveryUnknown?: boolean
+  receiptId?: string
+  remoteId?: string
   actualSize?: string
   /** 该图由哪种操作产生:首轮生成 / 重绘 / 变体 */
   kind?: 'variant'
@@ -139,6 +146,7 @@ export interface ChatTurn {
   model: string
   groupId?: number
   platform?: string
+  relayResolution?: ChatResolution
   ratio: string
   size: string
   quality: ChatQuality
@@ -749,7 +757,7 @@ function ensureSessionLoaded(sid: string): Promise<void> {
         if (it.status !== 'running' || controllers.has(it.id)) continue
         it.status = 'cancelled'
         it.images.forEach(img => {
-          if (img.status === 'pending') { img.status = 'failed'; img.error = t('canvasChat.interrupted') }
+          if (img.status === 'pending') { img.status = 'failed'; img.error = t('canvasChat.interrupted'); img.deliveryUnknown = !!img.receiptId }
         })
         interrupted.push(it)
       }
@@ -1089,21 +1097,38 @@ export async function addImageAsRef(img: ChatImage) {
 }
 
 // ===== 请求 =====
-interface GenResult { blob?: Blob; error?: string }
+interface GenResult { blob?: Blob; error?: string; deliveryUnknown?: boolean; remoteId?: string }
+
+function isHTMLPage(text?: string) {
+  return /^\s*(?:<!doctype\s+html\b|<html\b|<head\b|<body\b)/i.test(text || '')
+}
+
+// Older IndexedDB records contain the first 300 characters of the proxy page.
+export function imageDeliveryUnknown(img: ChatImage) {
+  return img.status === 'failed' && (img.deliveryUnknown || isHTMLPage(img.error))
+}
+
+export function imageFailureMessage(img: ChatImage): string {
+  if (!imageDeliveryUnknown(img)) return img.error || t('imageStudio.generateFailed')
+  const code = /^HTTP \d{3}$/.test(img.error || '') ? ` (${img.error})` : ''
+  return t('canvasChat.deliveryUnknownHint') + code
+}
 
 async function fetchAsset(url: string, s: Session, signal: AbortSignal): Promise<Blob> {
   // 优先直连;上游 CDN 无 CORS 头时走后端代理(与生图工作台一致)
   try {
     const res = await fetch(url, { signal })
-    if (res.ok) return await res.blob()
+    const image = await downloadedImage(res)
+    if (image) return image
   } catch (err) {
     if (signal.aborted) throw err
   }
   const proxied = await fetch(`${window.location.origin}/api/v1/image-studio/asset?u=${encodeURIComponent(url)}`, {
     headers: authHeaders(s), signal
   })
-  if (!proxied.ok) throw new Error(`asset proxy HTTP ${proxied.status}`)
-  return await proxied.blob()
+  const image = await downloadedImage(proxied)
+  if (!image) throw new Error(t('imageStudio.invalidImage'))
+  return image
 }
 
 // ===== SVG 输出:走对话模型生成矢量代码(与参照项目一致的提取+校验) =====
@@ -1206,32 +1231,33 @@ async function generateSvg(turn: ChatTurn, promptText: string, s: Session, outer
 
 // ===== GIF 输出:上游 gif 模型原生生成动图,透传 output_format(与参照项目一致) =====
 
-async function generateGif(turn: ChatTurn, promptText: string, s: Session, outer: AbortSignal): Promise<GenResult> {
+async function generateGif(turn: ChatTurn, promptText: string, s: Session, outer: AbortSignal, receiptId: string): Promise<GenResult> {
   // 参照项目 build_image_prompt:帧数/帧间隔不进请求体,而是作为提示词约束模型
   const frames = clampGifFrames(turn.gifFrames)
   const frameMs = clampGifFrameMs(turn.gifFrameMs)
   const hint = `\n\n生成格式为 gif。frame_count: ${frames}; frame_duration_ms: ${frameMs}。请输出 ${frames} 帧连贯循环的动画,每帧约 ${frameMs} 毫秒。`
-  return generateRaster(turn, promptText + hint, s, outer, 'gif')
+  return generateRaster(turn, promptText + hint, s, outer, receiptId, 'gif')
 }
 
-async function generateOne(turn: ChatTurn, promptText: string, s: Session, outer: AbortSignal): Promise<GenResult> {
+async function generateOne(turn: ChatTurn, promptText: string, s: Session, outer: AbortSignal, receiptId: string): Promise<GenResult> {
   if (turn.format === 'svg') return generateSvg(turn, promptText, s, outer)
-  if (turn.format === 'gif') return generateGif(turn, promptText, s, outer)
-  return generateRaster(turn, promptText, s, outer)
+  if (turn.format === 'gif') return generateGif(turn, promptText, s, outer, receiptId)
+  return generateRaster(turn, promptText, s, outer, receiptId)
 }
 
-async function generateRaster(turn: ChatTurn, promptText: string, s: Session, outer: AbortSignal, forcedFormat?: 'png' | 'gif'): Promise<GenResult> {
+async function generateRaster(turn: ChatTurn, promptText: string, s: Session, outer: AbortSignal, receiptId: string, forcedFormat?: 'png' | 'gif'): Promise<GenResult> {
   const headers = authHeaders(s)
+  headers['X-Image-Submission-ID'] = receiptId
+  if (turn.platform === 'kling') headers['Idempotency-Key'] = receiptId
   if (turn.groupId && turn.groupId > 0) headers['X-Image-Studio-Group'] = String(turn.groupId)
   // 网关会将 size 转为 Grok 的 resolution 和 aspect_ratio，其他 OpenAI 专用参数仍需省略。
   const isGrok = usesGrokGeometry(turn.model, turn.platform)
   // 旧记录/兜底模型或 composite 分组按模型前缀识别 OpenAI 图像模型
   const isOpenAI = turn.platform === 'openai' ||
     ((!turn.platform || turn.platform === 'composite') && /^(gpt-image-|dall-e-)/i.test(turn.model))
-  const isGeminiFlow = /^(nano-banana|gemini-)/i.test(turn.model)
-  // Gemini/Flow 模型在分辨率选 auto 时仍按用户选定的非 auto 画幅对齐到 1K 基准尺寸,避免画幅选择被静默忽略
-  const effectiveSize = turn.size === 'auto' && isGeminiFlow && turn.ratio !== 'auto'
-    ? sizeForRatio(turn.ratio, '1k')
+  // Older drafts may predate the resolved size saved on new turns.
+  const effectiveSize = turn.size === 'auto'
+    ? sizeForRatio(turn.ratio, effectiveResolution('auto', turn.ratio, turn.format, false, turn.model))
     : turn.size
   // GIF 由上游模型原生输出;普通模式透传用户选择的非 auto 格式(两者都仅 OpenAI 路径支持)
   const chosenFormat = forcedFormat ?? (turn.format !== 'auto' ? turn.format : undefined)
@@ -1267,8 +1293,10 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
       const payload = {
         model: turn.model,
         prompt: promptText,
-        size: effectiveSize === 'auto' ? undefined : effectiveSize,
-        quality: isGrok || turn.quality === 'auto' ? undefined : turn.quality,
+        size: turn.relayResolution || effectiveSize === 'auto' ? undefined : effectiveSize,
+        resolution: turn.relayResolution,
+        quality: isGrok || turn.platform === 'kling' || turn.quality === 'auto' ? undefined : turn.quality,
+        aspect_ratio: turn.platform === 'kling' && turn.ratio !== 'auto' ? turn.ratio : undefined,
         output_format: outputFormat,
         n: 1
       }
@@ -1280,17 +1308,19 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
       })
     }
     if (!controller.signal.aborted) resetTimeout()
-    // 非 JSON 错误体(网关 502 页等)也要把真实文本显示出来;但超时/手动停止触发的读取中断必须外抛
-    const text = await res.text().catch(err => {
-      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err
-      return ''
-    })
-    let body: { error?: { message?: string } | string; message?: string; data?: Array<{ b64_json?: string; url?: string }> } | null = null
+    // A proxy can close the connection after the upstream has accepted the work.
+    // Never persist its HTML as an error message or automatically repeat the POST.
+    const text = await res.text()
+    let body: { id?: string; error?: { message?: string } | string; message?: string; data?: Array<{ b64_json?: string; url?: string }> } | null = null
     try { body = text ? JSON.parse(text) : null } catch { body = null }
     const errMsg = (typeof body?.error === 'string' ? body.error : body?.error?.message) || body?.message
-    if (!res.ok) return { error: errMsg || text.slice(0, 300) || `HTTP ${res.status}` }
+    if (isHTMLPage(errMsg) || (!body && (isHTMLPage(text) || !text.trim() || res.ok || res.status >= 500))) {
+      return { deliveryUnknown: true, error: res.ok ? undefined : `HTTP ${res.status}` }
+    }
+    if (!res.ok || body?.error) return { error: imageRequestFailure(res.status, body) }
+    if (turn.platform === 'kling' && isImageTaskID(body?.id)) return { remoteId: body.id }
     const first = body?.data?.[0]
-    if (!first) return { error: errMsg || t('imageStudio.generateFailed') }
+    if (!first) return { error: imageRequestFailure(res.status, body) }
     const blob = first.b64_json
       ? blobFromB64(first.b64_json)
       : (first.url ? await fetchAsset(first.url, s, controller.signal) : undefined)
@@ -1298,8 +1328,9 @@ async function generateRaster(turn: ChatTurn, promptText: string, s: Session, ou
   } catch (err) {
     if (err instanceof StudioSessionChangedError) throw err
     if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      return { error: timedOut ? t('imageStudio.timeout') : t('canvasChat.stopped') }
+      return { deliveryUnknown: true, error: timedOut ? undefined : t('canvasChat.stopped') }
     }
+    if (err instanceof TypeError || (err instanceof Error && err.message === t('imageStudio.invalidImage'))) return { deliveryUnknown: true }
     return { error: err instanceof Error ? err.message : t('imageStudio.generateFailed') }
   } finally {
     window.clearTimeout(timer)
@@ -1323,7 +1354,7 @@ function findTurn(sid: string, turnId: string): ChatTurn | undefined {
 }
 
 /** 为某轮生成指定的待定图片(并发 PARALLEL),每张完成即回填并落盘 */
-async function runImages(turnId: string, imageIds: string[], run: Run) {
+async function runImages(turnId: string, imageIds: string[], run: Run, recoverOnly = false) {
   if (!isLive(run)) return
   const turn = findTurn(run.sid, turnId)
   if (!turn) return
@@ -1347,11 +1378,39 @@ async function runImages(turnId: string, imageIds: string[], run: Run) {
         img.error = t('canvasChat.stopped')
         continue
       }
-      const result = await generateOne(turn, promptText, run, controller.signal)
+      if (!recoverOnly && turn.format !== 'svg') {
+        img.receiptId = studioId()
+        img.remoteId = undefined
+        persist(turn, run)
+      }
+      let result: GenResult = recoverOnly
+        ? { deliveryUnknown: true, error: img.error }
+        : await generateOne(turn, promptText, run, controller.signal, img.receiptId || '')
+      if (result.deliveryUnknown && !img.remoteId && img.receiptId && isLive(run) && !controller.signal.aborted) {
+        const image = await recoverImageDelivery(img.receiptId, () => authHeaders(run), controller.signal)
+        if (image && isLive(run) && !controller.signal.aborted) {
+          try {
+            if (isImageTaskID(image.id)) result = { remoteId: image.id }
+            const blob = image.b64_json ? blobFromB64(image.b64_json) : image.url ? await fetchAsset(image.url, run, controller.signal) : null
+            if (blob) result = { blob }
+          } catch { /* Leave the original receipt available for another lookup. */ }
+        }
+      }
+      if (!isLive(run)) return
+      if (result.remoteId) {
+        img.remoteId = result.remoteId
+        persist(turn, run)
+      }
+      if (img.remoteId && controller.signal.aborted) result = { deliveryUnknown: true }
+      if (img.remoteId && isLive(run) && !controller.signal.aborted) {
+        result = await finishImageTask(img.remoteId, () => authHeaders(run), controller.signal)
+      }
       // 请求返回时会话已清空/删除或账号已切换:结果作废,不改状态、不写库
       if (!isLive(run)) return
       const actualSize = result.blob ? await imageSizeOf(result.blob) : undefined
       if (!isLive(run)) return
+      img.deliveryUnknown = result.deliveryUnknown
+      if (!result.deliveryUnknown) img.receiptId = undefined
       if (result.blob) {
         img.actualSize = actualSize
         img.blob = result.blob
@@ -1416,6 +1475,19 @@ export async function sendDraft(extraPromptSuffix = '') {
     appStore().showError(initError.value || t('imageStudio.noImageModels'))
     return
   }
+  if (option.image_capabilities) {
+    const caps = option.image_capabilities
+    if (draftRefs.value.length || pendingRefs || format.value !== 'auto' || count.value !== 1 ||
+        Array.from(text).length > caps.prompt_max || (ratio.value !== 'auto' && !caps.ratios.includes(ratio.value)) ||
+        (resolution.value !== 'auto' && !caps.resolutions.includes(resolution.value))) {
+      appStore().showError(t('imageStudio.textOnlyHint'))
+      return
+    }
+  }
+  if (!option.image_capabilities && !CHAT_RESOLUTIONS.some(tier => tier === resolution.value)) {
+    appStore().showError(t('imageStudio.invalidParameters'))
+    return
+  }
   // SVG 由对话模型生成,提前拦截未配置润色密钥的情况(此时草稿尚未清空)
   if (format.value === 'svg' && !aiKeyId.value) {
     appStore().showError(t('canvasChat.svgNeedKey'))
@@ -1436,7 +1508,7 @@ export async function sendDraft(extraPromptSuffix = '') {
     refs: draftRefs.value.map(r => toRaw(r.blob)),
     option: { ...option },
     ratio: ratio.value,
-    resolution: effectiveResolution(resolution.value, ratio.value, format.value, usesGrokGeometry(option.id, option.platform)),
+    resolution: option.image_capabilities ? resolution.value : effectiveResolution(resolution.value, ratio.value, format.value, usesGrokGeometry(option.id, option.platform), option.id),
     quality: quality.value,
     count: effCount,
     format: format.value,
@@ -1450,8 +1522,6 @@ export async function sendDraft(extraPromptSuffix = '') {
   if (!lockDraftRefs.value) clearDraftRefs()
   const run = runFor(activeSessionId.value)
 
-
-
   const turn: ChatTurn = {
     id: uid(),
     sessionId: run.sid,
@@ -1461,6 +1531,7 @@ export async function sendDraft(extraPromptSuffix = '') {
     model: snapshot.option.id,
     groupId: snapshot.option.group_id,
     platform: snapshot.option.platform,
+    relayResolution: snapshot.option.image_capabilities ? snapshot.resolution : undefined,
     ratio: snapshot.ratio,
     size: sizeForRatio(snapshot.ratio, snapshot.resolution),
     quality: snapshot.quality,
@@ -1507,11 +1578,19 @@ export async function variantOf(turn: ChatTurn) {
   await runImages(turn.id, extra.map(i => i.id), run)
 }
 
+export async function recoverOriginalImage(turn: ChatTurn, img: ChatImage) {
+  if (!img.receiptId || sessionBusy(turn.sessionId) || !imageDeliveryUnknown(img)) return
+  img.status = 'pending'
+  await runImages(turn.id, [img.id], runFor(turn.sessionId), true)
+  if (imageDeliveryUnknown(img)) appStore().showError(t('imageStudio.originalUnavailable'))
+}
+
 /** 失败图重试:原位重新生成 */
 export async function retryImage(turn: ChatTurn, img: ChatImage) {
   if (sessionBusy(turn.sessionId) || img.status !== 'failed') return
   img.status = 'pending'
   img.error = undefined
+  img.deliveryUnknown = undefined
   await runImages(turn.id, [img.id], runFor(turn.sessionId))
 }
 
@@ -1523,6 +1602,7 @@ export async function retryFailedTurn(turn: ChatTurn) {
   for (const img of failed) {
     img.status = 'pending'
     img.error = undefined
+    img.deliveryUnknown = undefined
   }
   await runImages(turn.id, failed.map(img => img.id), runFor(turn.sessionId))
 }

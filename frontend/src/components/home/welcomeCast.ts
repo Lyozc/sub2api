@@ -44,16 +44,18 @@ const files = [
 
 // Keep the path fixed and same-origin. The server checks the persistent pack
 // before rendering the document. A partial local build must not enable controls.
-export function resolveCastFiles(embedded: Record<string, string>, installed: boolean): Record<string, string> {
-  if (installed) return Object.fromEntries(files.map(name => ['./cast/' + name, '/studio-cast/v1/' + name]))
+export function resolveCastFiles(embedded: Record<string, string>, installed: boolean, revision = ''): Record<string, string> {
+  if (installed) {
+    const base = '/studio-cast/v1/' + (/^[a-f0-9]{24}$/.test(revision) ? revision + '/' : '')
+    return Object.fromEntries(files.map(name => ['./cast/' + name, base + name]))
+  }
   return files.every(name => embedded['./cast/' + name]) ? embedded : {}
 }
 
-export const castFiles = resolveCastFiles(bundled,
-  typeof document !== 'undefined' && !!document.querySelector('meta[name="studio-cast"][content="v1"]'))
+const pack = typeof document !== 'undefined' && document.querySelector<HTMLMetaElement>('meta[name="studio-cast"][content="v1"]')
+export const castFiles = resolveCastFiles(bundled, !!pack, pack ? pack.dataset.revision : undefined)
 
-export async function loadCast(signal: AbortSignal) {
-  if (!castFiles['./cast/layers.json']) throw new Error('No studio artwork installed')
+async function loadLayers(signal: AbortSignal): Promise<Actor[]> {
   const response = await fetch(castFiles['./cast/layers.json'], { signal })
   if (!response.ok) throw new Error('Welcome layers unavailable')
   const actors: Actor[] = await response.json()
@@ -61,19 +63,31 @@ export async function loadCast(signal: AbortSignal) {
     actors.some((actor, index) => actor?.name !== actorNames[index] || !Array.isArray(actor.parts) || !actor.parts.length)) {
     throw new Error('Invalid studio artwork')
   }
-  await Promise.all(
-    actors.map(async (a) => {
+  return actors
+}
+
+export async function loadCast(signal: AbortSignal) {
+  if (!castFiles['./cast/layers.json']) throw new Error('No studio artwork installed')
+  signal.throwIfAborted()
+  // The pack fixes the actor order, so decoding can overlap the manifest request.
+  const [actors, images] = await Promise.all([
+    loadLayers(signal),
+    Promise.all(actorNames.map(async name => {
       const img = new Image()
-      img.src = castFiles['./cast/' + a.name + '.webp']
+      img.src = castFiles['./cast/' + name + '.webp']
       await img.decode()
-      for (const part of a.parts) part.bitmap = img
-      a.by = Object.fromEntries(a.parts.map((p) => [p.id, p]))
-      a.start = -10000
-      a.u = 0
-      a.v = 0
-      a.shy = 0
-    }),
-  )
+      return img
+    })),
+  ])
+  signal.throwIfAborted()
+  actors.forEach((a, index) => {
+    for (const part of a.parts) part.bitmap = images[index]
+    a.by = Object.fromEntries(a.parts.map((p) => [p.id, p]))
+    a.start = -10000
+    a.u = 0
+    a.v = 0
+    a.shy = 0
+  })
   return actors
 }
 

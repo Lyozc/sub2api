@@ -108,7 +108,7 @@
       <!-- Pollo 顶部:左侧虚线 + 参考图槽 + 右侧无框提示词输入 -->
       <div class="pollo-omni-top">
         <button
-          v-if="!draftRefs.length"
+          v-if="!draftRefs.length && !imageCaps"
           type="button"
           class="pollo-ref-slot"
           :disabled="draftRefs.length >= MAX_REFS"
@@ -121,7 +121,7 @@
           ref="inputEl"
           v-model="draftText"
           rows="2"
-          maxlength="4000"
+          :maxlength="Math.min(4000, imageCaps?.prompt_max || 4000)"
           :aria-label="t('imageStudio.prompt')"
           :placeholder="draftRefs.length ? t('canvasChat.placeholderWithRefs') : t('canvasChat.placeholder')"
           class="max-h-[9rem] min-h-[3.5rem] w-full flex-1 resize-none overflow-y-hidden bg-transparent px-0.5 py-1 text-[14.5px] leading-[1.55] text-[var(--st-text)] outline-none placeholder:text-[var(--st-muted)] max-sm:text-base"
@@ -140,6 +140,7 @@
         <button
           type="button"
           class="pollo-mode-pill image-mode"
+          :disabled="!!imageCaps"
           :class="{ 'is-active': draftRefs.length > 0 }"
           :title="t('canvasChat.addRef')"
           @click="pickFiles"
@@ -216,11 +217,11 @@
                       :key="option.value"
                       type="button"
                       class="min-h-9 rounded-lg border px-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--st-focus)] disabled:cursor-not-allowed disabled:opacity-50"
-                      :class="selectedResolution === option.value
+                      :class="displayResolution === option.value
                         ? 'border-[var(--st-accent-border)] [background:var(--st-cta-gradient)] text-[var(--st-accent-on)] shadow-sm'
                         : 'border-[var(--st-border)] bg-[var(--st-panel)] text-[var(--st-text-soft)] hover:border-[var(--st-border-strong)]'"
                       :disabled="isGrok && option.value === '4k'"
-                      :aria-pressed="selectedResolution === option.value"
+                      :aria-pressed="displayResolution === option.value"
                       @click="setResolution(option.value)"
                     >{{ option.label }}</button>
                   </div>
@@ -228,7 +229,8 @@
                   <p v-if="isGrok" class="mt-1.5 text-xs text-[var(--st-muted)]">{{ t('canvasChat.grokResolutionLimit') }}</p>
                   <p v-else-if="selectedResolution === '2k' || selectedResolution === '4k'" class="mt-1.5 text-xs text-[var(--st-muted)]">{{ t('canvasChat.resolutionHint') }}</p>
                 </div>
-                <div>
+                <p v-if="imageCaps" class="text-xs text-[var(--st-muted)]">{{ t('imageStudio.textOnlyHint') }}</p>
+                <div v-else>
                   <div class="mb-1.5 text-[11px] font-semibold text-[var(--st-muted)]">{{ t('imageStudio.quality') }}</div>
                   <div class="grid grid-cols-4 gap-1.5">
                     <button
@@ -244,7 +246,7 @@
                     >{{ option.label }}</button>
                   </div>
                 </div>
-                <div v-if="!singleOutput">
+                <div v-if="!singleOutput && !imageCaps">
                   <div class="mb-1.5 text-[11px] font-semibold text-[var(--st-muted)]">{{ t('canvasChat.count') }}</div>
                   <div class="grid grid-cols-4 gap-1.5">
                     <button
@@ -276,7 +278,7 @@
                   </label>
                   <p class="mt-1 text-[10px] text-[var(--st-muted)]">{{ t('canvasChat.customCountHint', { max: MAX_CHAT_COUNT }) }}</p>
                 </div>
-                <div>
+                <div v-if="!imageCaps">
                   <div class="mb-1.5 text-[11px] font-semibold text-[var(--st-muted)]">{{ t('canvasChat.outputFormat') }}</div>
                   <div class="grid grid-cols-4 gap-1.5">
                     <button
@@ -410,11 +412,11 @@
             type="submit"
             class="night-image-send pollo-send-pill tabular-nums"
             :disabled="!canSend"
-            :aria-label="[t('canvasChat.send'), estimatedImageLabel].filter(Boolean).join(' · ')"
+            :aria-label="[t(imageCaps?.approval ? 'imageStudio.requestQuote' : 'canvasChat.send'), estimatedImageLabel].filter(Boolean).join(' · ')"
             :title="sendDisabledReason || imageCostBreakdown || estimatedImageLabel || t('canvasChat.send')"
           >
             <Icon name="arrowUp" size="sm" class="hidden sm:block" aria-hidden="true" />
-            <span>{{ t('canvasChat.generateBtn') }}<template v-if="plannedCount > 1"> ×{{ plannedCount }}</template></span>
+            <span>{{ t(imageCaps?.approval ? 'imageStudio.requestQuote' : 'canvasChat.generateBtn') }}<template v-if="plannedCount > 1"> ×{{ plannedCount }}</template></span>
             <span v-if="estimatedImageLabel" class="sm:hidden">· {{ estimatedImageLabel }}</span>
           </button>
         </div>
@@ -522,26 +524,48 @@ const sendDisabledReason = computed(() => {
 
 const selectedModel = computed(() => `${modelGroupId.value ?? 0}:${model.value}`)
 const modelOptions = computed<ToolbarOption[]>(() => models.value.map(option => ({
-  value: `${option.group_id}:${option.id}`, label: option.id, hint: option.group_name || undefined,
+  value: `${option.group_id}:${option.id}`, label: option.id,
 })))
 const activeModelOption = computed(() =>
   models.value.find(o => o.id === model.value && o.group_id === modelGroupId.value) ||
   models.value.find(o => o.id === model.value)
 )
+const imageCaps = computed(() => activeModelOption.value?.image_capabilities)
+watch(imageCaps, caps => {
+  if (!caps) {
+    if (!CHAT_RESOLUTIONS.some(value => value === resolution.value)) resolution.value = 'auto'
+    return
+  }
+  if (!caps.ratios.includes(ratio.value)) ratio.value = 'auto'
+  if (!caps.resolutions.includes(resolution.value)) resolution.value = 'auto'
+  count.value = 1
+  format.value = 'auto'
+  quality.value = 'auto'
+}, { immediate: true })
 const ratioOptions = computed<ToolbarOption[]>(() => [
   { value: 'auto', label: t('canvasChat.ratioAuto') },
-  ...CHAT_RATIOS.map(r => ({ value: r.value, label: r.value }))
+  ...CHAT_RATIOS.filter(r => !imageCaps.value || imageCaps.value.ratios.includes(r.value)).map(r => ({ value: r.value, label: r.value }))
 ])
 const RESOLUTION_LABELS: Record<ChatResolution, string> = {
   auto: 'resolutionAuto',
   '1k': 'resolution1K',
+  '1.5k': 'resolution15K',
+  '8k': 'resolution8K',
   '2k': 'resolution2K',
   '4k': 'resolution4K'
 }
 const isGrok = computed(() => usesGrokGeometry(model.value, activeModelOption.value?.platform))
-const selectedResolution = computed(() => effectiveResolution(resolution.value, ratio.value, format.value, isGrok.value))
+const selectedResolution = computed(() => imageCaps.value ? resolution.value : effectiveResolution(resolution.value, ratio.value, format.value, isGrok.value, activeModelOption.value?.id))
+// Keep “Auto” selected while showing and pricing the actual 1K dimensions.
+const displayResolution = computed(() => resolution.value === 'auto' ? 'auto' : selectedResolution.value)
 const requestedSize = computed(() => sizeForRatio(ratio.value, selectedResolution.value))
-const resolutionOptions = computed(() => CHAT_RESOLUTIONS.map(value => ({ value, label: t(`canvasChat.${RESOLUTION_LABELS[value]}`) })))
+const resolutionOptions = computed(() => {
+  const caps = imageCaps.value
+  const tiers: readonly ChatResolution[] = caps ? ['auto', '1k', '1.5k', '2k', '4k', '8k'] : CHAT_RESOLUTIONS
+  return tiers
+    .filter(value => value === 'auto' || !caps || caps.resolutions.includes(value))
+    .map(value => ({ value, label: t('canvasChat.' + RESOLUTION_LABELS[value]) }))
+})
 const qualityOptions = computed<{ value: string; label: string }[]>(() => QUALITIES.map(q => ({ value: q, label: qualityLabelOf(t, q) })))
 const formatOptions = computed(() => [
   { value: 'auto' as const, label: t('canvasChat.formatAuto') },

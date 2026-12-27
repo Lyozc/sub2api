@@ -14,7 +14,7 @@
         <path fill="#fff7d8" d="M117 61q0 14 13 14-13 0-13 14 0-14-13-14 13 0 13-14M422 70q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9M74 203q0 11 10 11-10 0-10 11 0-11-10-11 10 0 10-11M467 263q0 14 12 14-12 0-12 14 0-14-12-14 12 0 12-14"/>
       </svg>
       <div v-if="cloud.hasCast.value" class="cloud-portrait">
-        <img v-if="!ready" :src="castFiles['./cast/studio-poster.webp']" alt="" />
+        <img v-if="!ready" :src="poster" :class="{ 'cloud-preview-icon': cloud.selected.value !== 0 }" alt="" />
         <canvas ref="canvas" aria-hidden="true" />
         <button v-if="ready" type="button" :aria-label="label" :title="label" @mousedown.prevent @click="cloud.greet" />
       </div>
@@ -29,12 +29,16 @@ import { useI18n } from 'vue-i18n'
 import { animateCast, castFiles, characters } from '@/components/home/welcomeCast'
 import { useAuthStore } from '@/stores/auth'
 import Icon from '@/components/icons/Icon.vue'
-import { useCloud } from './studioCloud'
+import { studioCharacterIcons, useCloud } from './studioCloud'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const name = computed(() => auth.user?.username || auth.user?.email?.split('@')[0] || t('nav.profile'))
 const cloud = useCloud()!
+// The pack only includes a full-size loading poster for Claude.
+const poster = computed(() => cloud.selected.value === 0
+  ? castFiles['./cast/studio-poster.webp']
+  : studioCharacterIcons[cloud.selected.value])
 const label = computed(() => t('home.hero.greet', { name: characters[cloud.selected.value] }))
 const canvas = ref<HTMLCanvasElement>()
 const ready = ref(false)

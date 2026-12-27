@@ -83,7 +83,7 @@
             </label>
             <template v-if="selected.type !== 'text' && selectedParams">
               <label>{{ tr('parameterSource') }}<select :value="selected.data.paramsMode || 'custom'" @change="setParamsMode(selected!.id, ($event.target as HTMLSelectElement).value as 'project' | 'custom')"><option value="project">{{ tr('followProject') }}</option><option value="custom">{{ tr('customParameters') }}</option></select></label>
-              <StudioGenerationFields :model-value="selectedParams" :kind="selected.type" :models="selectedModels" :disabled="selected.data.paramsMode === 'project' || saveState === 'conflict'" @update:model-value="selected!.data.params = $event" />
+              <StudioGenerationFields :model-value="selectedParams" :kind="selected.type" :models="selectedModels" :first-frame="references.some(node => node.type === 'image')" :disabled="selected.data.paramsMode === 'project' || saveState === 'conflict'" @update:model-value="selected!.data.params = $event" />
               <p v-if="selected.data.paramsMode === 'project'" class="muted">{{ tr('inheritedHint') }}</p>
               <h3>{{ tr('refs') }}</h3>
               <p v-if="!references.length" class="muted">{{ tr('noRefs') }}</p>

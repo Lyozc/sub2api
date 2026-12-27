@@ -3,7 +3,7 @@
     <label>{{ tr('model') }}
       <select :value="modelKey(modelValue)" :disabled="disabled" @change="chooseModel(($event.target as HTMLSelectElement).value)">
         <option v-if="!models.some(m => modelKey(m) === modelKey(modelValue))" :value="modelKey(modelValue)">{{ modelValue.model || tr('noModel') }}</option>
-        <option v-for="m in models" :key="modelKey(m)" :value="modelKey(m)">{{ m.id }} · {{ m.group_name }}</option>
+        <option v-for="m in models" :key="modelKey(m)" :value="modelKey(m)">{{ m.id }}</option>
       </select>
     </label>
     <p v-if="!models.length" class="warning">{{ tr('noModel') }}</p>
@@ -12,18 +12,18 @@
     <div v-if="capability" class="field-grid">
       <label v-if="capability.sizes.length || capability.custom_size">{{ tr('size') }}
         <input v-if="capability.custom_size" :value="modelValue.size" :disabled="disabled" :list="`${fieldId}-sizes`" @change="set('size', ($event.target as HTMLInputElement).value)" />
-        <select v-else :value="modelValue.size" :disabled="disabled" @change="set('size', ($event.target as HTMLSelectElement).value)"><option v-for="v in values(capability.sizes, modelValue.size)" :key="v" :value="v">{{ v === 'auto' ? tr('auto') : v }}</option></select>
+        <select v-else :value="modelValue.size" :disabled="disabled" @change="set('size', ($event.target as HTMLSelectElement).value)"><option v-for="v in kind === 'video' ? capability.sizes : values(capability.sizes, modelValue.size)" :key="v" :value="v">{{ v === 'auto' ? tr('auto') : v }}</option></select>
         <datalist :id="`${fieldId}-sizes`"><option v-for="v in capability.sizes" :key="v" :value="v" /></datalist>
       </label>
       <label v-if="kind === 'image' && (capability.qualities.length || capability.custom_quality)">{{ tr('quality') }}<input v-if="capability.custom_quality" :value="modelValue.quality" :disabled="disabled" @change="set('quality', ($event.target as HTMLInputElement).value)" /><select v-else :value="modelValue.quality" :disabled="disabled" @change="set('quality', ($event.target as HTMLSelectElement).value)"><option v-for="v in values(capability.qualities, modelValue.quality)" :key="v" :value="v">{{ ['auto','high','medium','low'].includes(v) ? tr(v) : v }}</option></select></label>
-      <label v-if="kind === 'image' && (capability.formats.length || capability.custom_format)">{{ tr('format') }}<input v-if="capability.custom_format" :value="modelValue.format" :disabled="disabled" @change="set('format', ($event.target as HTMLInputElement).value)" /><select v-else :value="modelValue.format" :disabled="disabled" @change="set('format', ($event.target as HTMLSelectElement).value)"><option v-for="v in values(capability.formats, modelValue.format)" :key="v">{{ v }}</option></select></label>
+      <label v-if="kind === 'image' && (capability.formats.length || capability.custom_format)">{{ tr('format') }}<input v-if="capability.custom_format" :value="modelValue.format" :disabled="disabled" @change="set('format', ($event.target as HTMLInputElement).value)" /><select v-else :value="modelValue.format" :disabled="disabled" @change="set('format', ($event.target as HTMLSelectElement).value)"><option v-for="v in values(capability.formats, modelValue.format)" :key="v" :value="v">{{ v }}</option></select></label>
       <label v-if="kind === 'video'">{{ tr('seconds') }}
         <input v-if="capability.custom_seconds" :value="modelValue.seconds" type="number" min="1" :max="capability.max_seconds || 30" step="1" :disabled="disabled" @change="set('seconds', Number(($event.target as HTMLInputElement).value))" />
-        <select v-else :value="modelValue.seconds" :disabled="disabled" @change="set('seconds', Number(($event.target as HTMLSelectElement).value))"><option v-for="v in values(capability.seconds, modelValue.seconds)" :key="v" :value="v">{{ v }}</option></select>
+        <select v-else :value="modelValue.seconds" :disabled="disabled" @change="set('seconds', Number(($event.target as HTMLSelectElement).value))"><option v-for="v in capability.seconds" :key="v" :value="v">{{ v }}</option></select>
       </label>
       <label v-if="kind === 'video' && (capability.resolutions.length || capability.custom_resolution)">{{ tr('resolution') }}
         <input v-if="capability.custom_resolution" :value="modelValue.resolution" :disabled="disabled" :list="`${fieldId}-resolutions`" @change="set('resolution', ($event.target as HTMLInputElement).value)" />
-        <select v-else :value="modelValue.resolution" :disabled="disabled" @change="set('resolution', ($event.target as HTMLSelectElement).value)"><option v-for="v in values(capability.resolutions, modelValue.resolution)" :key="v">{{ v }}</option></select>
+        <select v-else :value="modelValue.resolution" :disabled="disabled" @change="set('resolution', ($event.target as HTMLSelectElement).value)"><option v-for="v in capability.resolutions" :key="v" :value="v">{{ v }}</option></select>
         <datalist :id="`${fieldId}-resolutions`"><option v-for="v in capability.resolutions" :key="v" :value="v" /></datalist>
       </label>
     </div>
@@ -36,7 +36,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { creativeStudioAPI, type StudioParams, type StudioModel, type StudioCapabilities } from '@/api/creativeStudio'
 import { creativeStudioMessages } from './creativeStudioMessages'
-const props = withDefaults(defineProps<{ modelValue: StudioParams; kind: 'image' | 'video'; models: StudioModel[]; disabled?: boolean }>(), { disabled: false })
+const props = withDefaults(defineProps<{ modelValue: StudioParams; kind: 'image' | 'video'; models: StudioModel[]; disabled?: boolean; firstFrame?: boolean }>(), { disabled: false, firstFrame: false })
 const emit = defineEmits<{ 'update:modelValue': [value: StudioParams] }>()
 const { t: tr } = useI18n({ useScope: 'local', messages: creativeStudioMessages })
 const fieldId = `generation-${Math.random().toString(36).slice(2)}`
@@ -54,18 +54,27 @@ function chooseModel(key: string) {
   normalizeNext = true
   emit('update:modelValue', { ...props.modelValue, model: model.id, group_id: model.group_id, platform: model.platform })
 }
-watch(() => [props.kind, props.modelValue.model, props.modelValue.platform], async () => {
+watch(() => [props.kind, props.modelValue.model, props.modelValue.group_id, props.modelValue.platform, props.firstFrame], async (_, previous) => {
   controller?.abort()
   controller = new AbortController()
   const request = controller
-  const normalize = normalizeNext
+  const normalize = normalizeNext || (!!previous && previous[4] !== props.firstFrame && props.kind === 'video' && !props.disabled)
   normalizeNext = false
   capability.value = undefined; loadError.value = false
   if (!props.modelValue.model) { loading.value = false; return }
   loading.value = true
   try {
-    const result = await creativeStudioAPI.capabilities(props.kind, props.modelValue.model, props.modelValue.platform, request.signal)
+    const result = await creativeStudioAPI.capabilities(props.kind, props.modelValue.model, props.modelValue.platform, request.signal, props.firstFrame)
     if (request.signal.aborted) return
+    const option = props.models.find(m => modelKey(m) === modelKey(props.modelValue))
+    const verified = option?.capabilities?.[props.firstFrame ? 'i2v' : 't2v']
+    if (props.kind === 'video' && verified) {
+      result.resolutions = verified.resolutions.filter(res => res && (result.custom_resolution || result.resolutions.includes(res)))
+      if (result.resolutions.includes(verified.default_resolution)) result.resolutions = [verified.default_resolution, ...result.resolutions.filter(res => res !== verified.default_resolution)]
+      result.seconds = verified.durations.filter(sec => result.custom_seconds || result.seconds.includes(sec))
+      result.sizes = ['auto', ...verified.ratios.filter(ratio => ratio && ratio !== 'auto' && (result.custom_size || result.sizes.includes(ratio)))]
+      result.custom_resolution = result.custom_size = result.custom_seconds = false
+    }
     capability.value = result
     if (normalize) {
       const next = { ...props.modelValue }

@@ -6,7 +6,8 @@
     ]"
   >
     <!-- Platform logo -->
-    <PlatformIcon v-if="platform" :platform="platform" size="sm" />
+    <Icon v-if="isMediaGroup(platform)" :name="platform === 'media_image' ? 'camera' : 'film'" size="sm" />
+    <PlatformIcon v-else-if="platform" :platform="platform" size="sm" />
     <!-- Group name -->
     <span :class="truncate ? 'truncate' : 'min-w-0 whitespace-normal [overflow-wrap:anywhere]'">{{ name }}</span>
     <!-- Right side label -->
@@ -33,6 +34,8 @@ import type { SubscriptionType, GroupPlatform } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import PlatformIcon from './PlatformIcon.vue'
+import Icon from '@/components/icons/Icon.vue'
+import { isMediaGroup } from '@/utils/keyGroupProviders'
 
 interface Props {
   name: string
@@ -104,7 +107,7 @@ const peakRateTitle = computed(() => {
 
 // 是否显示右侧标签
 const showLabel = computed(() => {
-  if (!props.showRate) return false
+  if (!props.showRate || isMediaGroup(props.platform)) return false
   // 订阅类型：显示天数或"订阅"
   if (isSubscription.value) return true
   // 标准类型：显示倍率（包括专属倍率）

@@ -10,7 +10,7 @@ import (
 )
 
 // ImageStudioKeyName 生图工作台专用密钥的名称标记。
-// 每个生图分组(openai/grok)各一把,名字相同、按绑定分组区分。
+// 旧版按来源分组绑定的密钥仍然可用。
 const ImageStudioKeyName = "生图工作台"
 
 // ErrImageStudioNoImageGroup 用户没有开启生图权限的可用分组,无法自动创建工作台密钥。
@@ -24,7 +24,7 @@ var ErrImageStudioGroupNotFound = errors.New("分组不存在或未开启生图�
 var studioKeyMu sync.Map // map[int64]*sync.Mutex
 
 // ImageStudioGroups 返回用户可用的生图分组(开启生图权限且平台为 openai/grok,
-// 与网关 /v1/images 的平台路由一致),并确保每个分组都有对应的工作台密钥。
+// 与网关 /v1/images 的平台路由一致)，不创建密钥。
 func (s *APIKeyService) ImageStudioGroups(ctx context.Context, userID int64) ([]Group, error) {
 	groups, err := s.GetAvailableGroups(ctx, userID)
 	if err != nil {
@@ -33,11 +33,7 @@ func (s *APIKeyService) ImageStudioGroups(ctx context.Context, userID int64) ([]
 	out := make([]Group, 0, len(groups))
 	for i := range groups {
 		g := &groups[i]
-		if !g.AllowImageGeneration {
-			continue
-		}
-		// 网关 /v1/images 路由 openai/grok 平台及通过合成路由转发到上述平台的 composite 分组
-		if g.Platform != PlatformMuse && g.Platform != PlatformOpenAI && g.Platform != PlatformGrok && g.Platform != PlatformComposite {
+		if !MediaSource(g, MediaImage) {
 			continue
 		}
 		out = append(out, *g)

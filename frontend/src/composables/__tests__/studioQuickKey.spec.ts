@@ -37,6 +37,16 @@ describe('Studio one-click key creation & pricing helpers', () => {
     resetAIPromptSession()
   })
 
+  it('does not use a media key for chat when no chat group is available', async () => {
+    getAvailableGroupsMock.mockResolvedValue([
+      { id: 90, name: 'A', platform: 'media_image', status: 'active' },
+      { id: 91, name: 'B', platform: 'media_video', status: 'active' },
+      { id: 92, name: 'C', platform: 'flow', media_source_only: true, status: 'active' }
+    ])
+    expect(await createStudioDefaultKey()).toBeNull()
+    expect(createKeyMock).not.toHaveBeenCalled()
+  })
+
   it('creates and selects a studio key bound to a chat-capable group', async () => {
     getAvailableGroupsMock.mockResolvedValue([
       { id: 2, name: 'Gemini 生图', status: 'active' },

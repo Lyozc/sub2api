@@ -299,6 +299,7 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 
 // ccStreamScanState 是 scanCCStream 返回的读取状态快照。
 type ccStreamScanState struct {
+	images flowChatImages
 	// Usage 为 include_usage chunk 中最近一次出现的用量（上游可能重复发送，
 	// 总是保留最新值）；终态事件中的用量由调用方在 finalize 阶段自行覆盖。
 	Usage OpenAIUsage
@@ -351,17 +352,18 @@ func (s *OpenAIGatewayService) scanCCStream(
 		// 观察上游 CC chunk 回显的 model / service_tier（计费以回显为准）。
 		// CC chunk 无 type 字段，按 untyped payload 观察（上游约束：只有终止
 		// 事件与无类型 body 报告实际处理档位）。
+		raw := []byte(payload)
 		if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
-			observer.ObserveOpenAI([]byte(payload), "")
+			observer.ObserveOpenAI(raw, "")
 		}
-		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
+		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, raw, requestID)
 
 		if u := extractCCStreamUsage(payload); u != nil {
 			st.Usage = *u
 		}
 
 		var chunk apicompat.ChatCompletionsChunk
-		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
+		if err := json.Unmarshal(raw, &chunk); err != nil {
 			logger.L().Warn(logPrefix+": failed to parse chat stream chunk",
 				zap.Error(err),
 				zap.String("request_id", requestID),
@@ -372,6 +374,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 			ms := int(time.Since(startTime).Milliseconds())
 			st.FirstTokenMs = &ms
 		}
+		st.images.observe(raw, upstreamModel, true, false)
 		emit(&chunk)
 		return false
 	}
@@ -442,13 +445,13 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	account *Account,
 	upstreamModel string,
 	writeError compatErrorWriter,
-) (*apicompat.ChatCompletionsResponse, OpenAIUsage, error) {
+) (*apicompat.ChatCompletionsResponse, OpenAIUsage, flowChatImages, error) {
 	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
 		if !errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
 			writeError(c, http.StatusBadGateway, "api_error", "Failed to read upstream response")
 		}
-		return nil, OpenAIUsage{}, fmt.Errorf("read upstream body: %w", err)
+		return nil, OpenAIUsage{}, flowChatImages{}, fmt.Errorf("read upstream body: %w", err)
 	}
 
 	// Ollama Cloud DeepSeek 出站：在解析成结构体之前把 message/delta 里的
@@ -459,7 +462,7 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	var ccResp apicompat.ChatCompletionsResponse
 	if err := json.Unmarshal(respBody, &ccResp); err != nil {
 		writeError(c, http.StatusBadGateway, "api_error", "Failed to parse upstream response")
-		return nil, OpenAIUsage{}, fmt.Errorf("parse chat completions response: %w", err)
+		return nil, OpenAIUsage{}, flowChatImages{}, fmt.Errorf("parse chat completions response: %w", err)
 	}
 	// 观察上游 CC JSON 回显的 model / service_tier（计费以回显为准）。
 	// CC JSON 无 type 字段，按 untyped payload 观察（上游约束）。
@@ -472,7 +475,9 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	if parsed, ok := extractOpenAIUsageFromJSONBytes(respBody); ok {
 		usage = parsed
 	}
-	return &ccResp, usage, nil
+	var images flowChatImages
+	images.observe(respBody, upstreamModel, false, true)
+	return &ccResp, usage, images, nil
 }
 
 // writeOpenAIResponsesFallbackError 以 /v1/responses 回退路径的既有错误格式回写

@@ -691,6 +691,30 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
+    it('selects a shared image or video key without a second provider choice', async () => {
+      getAvailableGroups.mockResolvedValue([
+        ...availableGroups,
+        { ...availableGroups[0], id: 81, platform: 'media_image' },
+        { ...availableGroups[0], id: 82, platform: 'media_video', media_key_exists: true },
+        { ...availableGroups[0], id: 83, platform: 'flow', media_source_only: true }
+      ])
+      const wrapper = await openCreate()
+      await chooseProvider(wrapper, 'other')
+      expect(optionIds(wrapper)).not.toContain(83)
+      await chooseProvider(wrapper, 'media_video')
+      expect(wrapper.text()).toContain('keys.viewMediaKey')
+      expect(wrapper.text()).toContain('POST /v1/videos')
+      expect(wrapper.find('[data-tour="key-form-submit"]').exists()).toBe(false)
+      await chooseProvider(wrapper, 'media_image')
+      expect(wrapper.find('[data-tour="key-form-group"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('POST /v1/images/generations')
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Artwork')
+      vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 81 })
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(vi.mocked(keysAPI.create).mock.calls.at(-1)?.slice(0, 2)).toEqual(['Artwork', 81])
+    })
+
     it('classifies all configured platforms and retains the complete table filter', async () => {
       const wrapper = await openCreate()
       expect(wrapper.findAll('input[name="key-provider"]')).toHaveLength(4)

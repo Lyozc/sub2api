@@ -13,7 +13,7 @@ import { listPlatformIds } from "@/constants/platformCatalog";
 /** 与后端 AllowedQuotaPlatforms 一致的全部具体平台（平台清单）。 */
 const quotaPlatforms = [
   "anthropic", "openai", "gemini", "antigravity", "grok", "kling",
-  "kimi", "zhipu", "deepseek", "minimax", "opencode_go", "typesafe", "command_code", "cline", "ollama_cloud",
+  "kimi", "zhipu", "deepseek", "minimax", "opencode_go", "typesafe", "command_code", "cline", "ollama_cloud", "muse", "flow",
 ];
 
 /** 全部平台全 null 的 map，用于断言归一化默认值 */
@@ -248,6 +248,9 @@ describe("normalizePlatformQuotasMap", () => {
   it("无参数时返回平台清单中的全部平台全 null", () => {
     const result = normalizePlatformQuotasMap();
     expect(listPlatformIds()).toEqual(quotaPlatforms);
+    // Shared API key groups use their source provider's quota.
+    expect(result).not.toHaveProperty("media_image");
+    expect(result).not.toHaveProperty("media_video");
     expect(Object.keys(result)).toEqual(quotaPlatforms);
     for (const v of Object.values(result)) {
       expect(v).toEqual({ daily: null, weekly: null, monthly: null });

@@ -291,8 +291,8 @@ export function useCreativeStudio(tr: Translate) {
       ])
       if (!current(ticket)) return
       projects.value = list
-      imageModels.value = images.filter(m => m.group_id > 0 && (/(image|dall|flux|seedream|banana|diffusion)/i.test(m.id) || isGrokImageModel(m.id)))
-      videoModels.value = videos.filter(m => m.group_id > 0 && /(video|imagine|seedance|omni-1\.2-flash|veo|sora|kling)/i.test(m.id) && !/image/i.test(m.id.replace(/imagine/ig, '')) && !isGrokImageModel(m.id))
+      imageModels.value = images.filter(m => m.group_id > 0 && m.platform !== 'kling' && m.provider !== 'dreamina' && (/(image|dall|flux|seedream|banana|diffusion)/i.test(m.id) || isGrokImageModel(m.id)))
+      videoModels.value = videos.filter(m => m.group_id > 0 && m.provider !== 'dreamina' && !/^(seedance|dreamina)/i.test(m.id) && /(video|imagine|omni-1\.2-flash|veo|sora|kling)/i.test(m.id) && !/image/i.test(m.id.replace(/imagine/ig, '')) && !isGrokImageModel(m.id))
       const last = readLocal(`creative-studio:${owner}:last`)
       if (list.length) await open(list.find(p => p.id === last)?.id || list[0]!.id)
       else await create()
@@ -329,7 +329,10 @@ export function useCreativeStudio(tr: Translate) {
   }
   function params(kind: CreativeCanvasKind): StudioParams {
     const model = (kind === 'video' ? videoModels : imageModels).value[0]
-    return { model: model?.id || '', group_id: model?.group_id || 0, platform: model?.platform, size: 'auto', quality: 'auto', format: 'png', seconds: 6, resolution: '720p' }
+    const caps = model?.capabilities?.t2v
+    return { model: model?.id || '', group_id: model?.group_id || 0, platform: model?.platform, size: 'auto', quality: 'auto', format: 'png',
+      seconds: caps?.durations.includes(6) ? 6 : caps?.durations[0] ?? 6,
+      resolution: caps?.default_resolution || caps?.resolutions.find(Boolean) || '720p' }
   }
   function defaultSettings(p: StudioProject): StudioSettings {
     const previous = (kind: 'image' | 'video') => p.nodes.find(n => n.type === kind)?.data.params as StudioParams | undefined

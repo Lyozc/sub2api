@@ -248,10 +248,13 @@ func (h *OpenAIGatewayHandler) DreaminaQuote(c *gin.Context, media string) {
 			return nil, &service.DreaminaUpstreamError{StatusCode: 400, Body: raw}
 		}
 		// Bind the same relay for retries even if the caller disconnected.
-		draft := service.DreaminaStudioDraft{Media: media, AccountID: account.ID, Key: upstreamKey, Plan: body, CreatedAt: time.Now()}
+		draft := service.DreaminaStudioDraft{APIKeyID: key.ID, Media: media, AccountID: account.ID, Key: upstreamKey, Plan: body, CreatedAt: time.Now()}
 		pricingGroup := *key.Group
 		pricingGroup.RateMultiplier = h.gatewayService.ResolveUserGroupRateMultiplier(ctx, subject.UserID, groupID, key.Group.RateMultiplier)
 		draft.UnitPrice, draft.Total = service.DreaminaRetailQuote(plan, media, &pricingGroup)
+		if draft.Total == nil || !service.MediaPriceConfigured(draft.UnitPrice) {
+			return nil, &service.DreaminaUpstreamError{StatusCode: 409, Body: json.RawMessage(`{"error":{"code":"DREAMINA_PRICE_REQUIRED","message":"Configure a price for this model and resolution before quoting."}}`)}
+		}
 		task, err := h.gatewayService.DreaminaQuote(ctx, account, media, draft.Plan, draft.Key)
 		if err != nil {
 			return nil, err
@@ -297,7 +300,7 @@ func (h *OpenAIGatewayHandler) dreaminaStudioLoad(c *gin.Context, key *service.A
 	if draft.Media == "" {
 		draft.Media = "videos"
 	}
-	if !found || draft.Media != media {
+	if !found || draft.Media != media || (draft.APIKeyID != 0 && draft.APIKeyID != key.ID) {
 		dreaminaStudioError(c, 404, "DREAMINA_TASK_NOT_FOUND", "Dreamina task not found")
 		return nil, nil, ""
 	}
@@ -358,7 +361,7 @@ func (h *OpenAIGatewayHandler) DreaminaApprove(c *gin.Context, media string) {
 			dreaminaStudioError(c, 503, "DREAMINA_BOUND_ACCOUNT", "The original Dreamina relay is paused")
 			return
 		}
-		if task.Relay.MaxCredits == nil || *approval.Ceiling > *task.Relay.MaxCredits {
+		if task.Relay.MaxCredits == nil || *approval.Ceiling != *task.Relay.MaxCredits {
 			dreaminaStudioError(c, 409, "DREAMINA_APPROVAL_INVALID", "Review the latest quote before approving the credit ceiling")
 			return
 		}
@@ -476,7 +479,7 @@ func (h *OpenAIGatewayHandler) dreaminaStudioRecordSuccess(c *gin.Context, key *
 			cost.TotalCost, cost.BillingMode = *draft.UnitPrice*float64(plan.Duration), string(service.BillingModeVideo)
 		}
 		result.DreaminaQuoteCost = cost
-		err = h.gatewayService.RecordUsage(ctx, &service.OpenAIRecordUsageInput{
+		err = h.gatewayService.RecordMediaReceipt(ctx, &service.OpenAIRecordUsageInput{
 			Result: result, APIKey: key, User: key.User, Account: account, Subscription: subscription,
 			InboundEndpoint: c.FullPath(), UpstreamEndpoint: dreaminaAPIEndpoint + "/" + draft.Media,
 			APIKeyService: h.apiKeyService, QuotaPlatform: service.PlatformKling,

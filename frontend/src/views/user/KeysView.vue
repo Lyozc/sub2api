@@ -457,21 +457,21 @@
           </template>
 
           <template #cell-last_used_at="{ value }">
-            <span v-if="value" class="text-sm text-gray-500 dark:text-dark-400">
+            <span v-if="value" class="text-sm text-gray-500 dark:text-dark-300">
               {{ formatDateTime(value) }}
             </span>
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
           </template>
 
           <template #cell-last_used_ip="{ value }">
-            <span v-if="value" class="text-sm text-gray-500 dark:text-dark-400">
+            <span v-if="value" class="text-sm text-gray-500 dark:text-dark-300">
               {{ value }}
             </span>
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
           </template>
 
           <template #cell-created_at="{ value }">
-            <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatDateTime(value) }}</span>
+            <span class="text-sm text-gray-500 dark:text-dark-300">{{ formatDateTime(value) }}</span>
           </template>
 
           <template #cell-actions="{ row }">
@@ -543,9 +543,10 @@
       @close="closeModals"
     >
       <form id="key-form" @submit.prevent="handleSubmit" class="space-y-5">
-        <div>
-          <label class="input-label">{{ t('keys.nameLabel') }}</label>
+        <div v-if="!existingMediaKey">
+          <label for="key-form-name" class="input-label">{{ t('keys.nameLabel') }}</label>
           <input
+            id="key-form-name"
             v-model="formData.name"
             type="text"
             required
@@ -557,7 +558,7 @@
 
         <fieldset v-if="!showEditModal" data-tour="key-form-provider">
           <legend class="input-label">{{ t('keys.providerLabel') }}</legend>
-          <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div class="grid grid-cols-2 gap-2" :class="createProviderOptions.length > 4 ? 'sm:grid-cols-3' : 'sm:grid-cols-4'">
             <label
               v-for="provider in createProviderOptions"
               :key="provider.value"
@@ -570,14 +571,21 @@
                 :value="provider.value"
                 :checked="createProvider === provider.value"
                 :disabled="provider.count === 0"
-                class="peer sr-only"
+                :aria-label="provider.label"
+                class="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                 @change="selectCreateProvider(provider.value)"
               />
               <span
-                class="flex h-full flex-col items-center gap-2 rounded-xl border border-gray-200 bg-white px-2 py-3 text-center transition-colors peer-checked:border-primary-500 peer-checked:bg-primary-50/60 peer-checked:ring-1 peer-checked:ring-primary-500 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-500 peer-disabled:opacity-40 dark:border-dark-600 dark:bg-dark-800 dark:peer-checked:border-primary-500 dark:peer-checked:bg-primary-500/10"
+                class="flex h-full flex-col items-center gap-2 rounded-xl border border-gray-200 bg-white px-2 py-3 text-center transition-colors peer-checked:border-primary-500 peer-checked:bg-primary-50/60 peer-checked:ring-1 peer-checked:ring-primary-500 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-500 peer-disabled:opacity-70 dark:border-dark-600 dark:bg-dark-800 dark:peer-checked:border-primary-500 dark:peer-checked:bg-primary-500/10"
                 :class="provider.count > 0 && 'hover:border-primary-300 dark:hover:border-primary-700'"
               >
                 <span class="flex h-8 items-center justify-center gap-1.5" aria-hidden="true">
+                  <span
+                    v-if="isMediaGroup(provider.value)"
+                    class="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300"
+                  >
+                    <Icon :name="provider.value === 'media_image' ? 'camera' : 'film'" size="lg" />
+                  </span>
                   <span
                     v-for="platform in KEY_GROUP_PROVIDER_ICONS[provider.value]"
                     :key="platform"
@@ -603,7 +611,11 @@
           </p>
         </fieldset>
 
-        <div>
+        <div v-if="!showEditModal && isMediaGroup(createProvider)" class="rounded-lg bg-gray-50 px-3 py-2 text-sm dark:bg-dark-800" aria-live="polite">
+          <code class="break-all text-xs">{{ createProvider === 'media_image' ? 'POST /v1/images/generations' : 'POST /v1/videos' }}</code>
+          <p v-if="existingMediaKey" class="mt-1 text-gray-700 dark:text-gray-200">{{ t('keys.mediaExists') }}</p>
+        </div>
+        <div v-else>
           <label class="input-label" for="key-form-group">{{ t('keys.groupLabel') }}</label>
           <Select
             :key="showEditModal ? 'edit' : createProvider"
@@ -650,12 +662,16 @@
           </Select>
         </div>
 
+        <template v-if="!existingMediaKey">
         <!-- Custom Key Section (only for create) -->
         <div v-if="!showEditModal" class="space-y-3">
           <div class="flex items-center justify-between">
             <label class="input-label mb-0">{{ t('keys.customKeyLabel') }}</label>
             <button
               type="button"
+              role="switch"
+              :aria-checked="formData.use_custom_key"
+              :aria-label="t('keys.customKeyLabel')"
               @click="formData.use_custom_key = !formData.use_custom_key"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -698,6 +714,9 @@
             <label class="input-label mb-0">{{ t('keys.ipRestriction') }}</label>
             <button
               type="button"
+              role="switch"
+              :aria-checked="formData.enable_ip_restriction"
+              :aria-label="t('keys.ipRestriction')"
               @click="formData.enable_ip_restriction = !formData.enable_ip_restriction"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -810,6 +829,9 @@
             <label class="input-label mb-0">{{ t('keys.rateLimitSection') }}</label>
             <button
               type="button"
+              role="switch"
+              :aria-checked="formData.enable_rate_limit"
+              :aria-label="t('keys.rateLimitSection')"
               @click="formData.enable_rate_limit = !formData.enable_rate_limit"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -984,6 +1006,9 @@
             <label class="input-label mb-0">{{ t('keys.expiration') }}</label>
             <button
               type="button"
+              role="switch"
+              :aria-checked="formData.enable_expiration"
+              :aria-label="t('keys.expiration')"
               @click="formData.enable_expiration = !formData.enable_expiration"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -1050,13 +1075,18 @@
             </div>
           </div>
         </div>
+        </template>
       </form>
       <template #footer>
         <div class="flex justify-end gap-3">
           <button @click="closeModals" type="button" class="btn btn-secondary">
             {{ t('common.cancel') }}
           </button>
+          <button v-if="existingMediaKey" type="button" class="btn btn-primary" @click="viewMediaKey">
+            {{ t('keys.viewMediaKey') }}
+          </button>
           <button
+            v-else
             form="key-form"
             type="submit"
             :disabled="submitting"
@@ -1098,7 +1128,7 @@
     <BulkEditKeysModal
       :show="showBulkEditModal"
       :selected-keys="selectedApiKeys"
-      :groups="groups"
+      :groups="groups.filter(group => !group.media_source_only && !isMediaGroup(group.platform))"
       @close="showBulkEditModal = false"
       @updated="handleBulkUpdated"
     />
@@ -1450,7 +1480,7 @@ import { formatDateTime } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
-import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
+import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, isMediaGroup, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import {
   CC_SWITCH_USAGE_SCRIPT,
   buildCcSwitchImportDeeplink,
@@ -1758,8 +1788,14 @@ const onStatusFilterChange = (value: string | number | boolean | null) => {
 }
 
 // Convert groups to Select options format with rate multiplier and subscription type
+const visibleKeyGroups = computed(() => groups.value.filter(group => {
+  const current = showEditModal.value ? selectedKey.value?.group_id : selectedKeyForGroup.value?.group_id
+  if (group.id === current) return true
+  if (!showCreateModal.value && group.media_key_exists) return false
+  return !group.media_source_only
+}))
 const groupOptions = computed(() =>
-  groups.value.map((group) => ({
+  visibleKeyGroups.value.map((group) => ({
     value: group.id,
     label: group.name,
     description: group.description,
@@ -1778,8 +1814,20 @@ const createProvider = ref<KeyGroupProvider>('anthropic')
 const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map((value) => ({
   value,
   label: t(`keys.providers.${value}`),
-  count: groups.value.filter((group) => getKeyGroupProvider(group.platform) === value).length
-})))
+  count: visibleKeyGroups.value.filter((group) => getKeyGroupProvider(group.platform) === value).length
+})).filter(option => option.count || !isMediaGroup(option.value)))
+
+const existingMediaKey = computed(() => showCreateModal.value && isMediaGroup(createProvider.value) &&
+  groups.value.some(g => g.platform === createProvider.value && g.media_key_exists))
+
+function viewMediaKey() {
+  const id = formData.value.group_id
+  if (!id) return
+  closeModals()
+  filterSearch.value = ''
+  filterStatus.value = ''
+  onGroupFilterChange(id)
+}
 
 const formGroupOptions = computed(() => showEditModal.value
   ? groupOptions.value
@@ -1789,7 +1837,7 @@ const formGroupOptions = computed(() => showEditModal.value
 const selectCreateProvider = (provider: KeyGroupProvider) => {
   if (createProvider.value === provider) return
   createProvider.value = provider
-  formData.value.group_id = null
+  formData.value.group_id = isMediaGroup(provider) ? formGroupOptions.value[0]?.value ?? null : null
 }
 
 // Also handles groups arriving after the create dialog has already opened.
@@ -1798,7 +1846,9 @@ watch([showCreateModal, createProviderOptions], ([isOpen, providers], [wasOpen])
   if (!wasOpen || !providers.some((provider) => provider.value === createProvider.value && provider.count > 0)) {
     selectCreateProvider(providers.find((provider) => provider.count > 0)?.value ?? 'anthropic')
   }
-  if (!formGroupOptions.value.some((group) => group.value === formData.value.group_id)) {
+  if (isMediaGroup(createProvider.value)) {
+    formData.value.group_id = formGroupOptions.value[0]?.value ?? null
+  } else if (!formGroupOptions.value.some((group) => group.value === formData.value.group_id)) {
     formData.value.group_id = null
   }
 })
@@ -1872,7 +1922,7 @@ const loadApiKeys = async () => {
     let items = response.items
     if (!showStudioKeys.value) {
       const before = items.length
-      items = items.filter((k) => !isStudioKeyName(k.name))
+      items = items.filter((k) => isMediaGroup(k.group?.platform) || !isStudioKeyName(k.name))
       pagination.value.total = Math.max(0, response.total - (before - items.length))
     } else {
       pagination.value.total = response.total
@@ -2049,6 +2099,7 @@ const changeGroup = async (key: ApiKey, newGroupId: number | null) => {
 
   try {
     await keysAPI.update(key.id, { group_id: newGroupId })
+    void loadGroups()
     appStore.showSuccess(t('keys.groupChangedSuccess'))
     loadApiKeys()
   } catch (error) {
@@ -2074,6 +2125,7 @@ const confirmDelete = (key: ApiKey) => {
 }
 
 const handleSubmit = async () => {
+  if (existingMediaKey.value) return viewMediaKey()
   // Validate group_id is required
   if (formData.value.group_id === null) {
     appStore.showError(t('keys.groupRequired'))
@@ -2165,6 +2217,7 @@ const handleSubmit = async () => {
       }
     }
     closeModals()
+    void loadGroups()
     loadApiKeys()
   } catch (error: any) {
     const errorMsg = error.response?.data?.detail || t('keys.failedToSave')
@@ -2187,6 +2240,7 @@ const handleDelete = async () => {
     await keysAPI.delete(selectedKey.value.id)
     appStore.showSuccess(t('keys.keyDeletedSuccess'))
     showDeleteDialog.value = false
+    void loadGroups()
     loadApiKeys()
   } catch (error: any) {
     // 优先使用后端返回的错误消息，提供更具体的错误信息给用户

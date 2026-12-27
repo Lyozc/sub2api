@@ -37,7 +37,7 @@ export function confirmStudio(options: StudioConfirmOptions | string): Promise<b
     if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
       return Promise.resolve(window.confirm(normalized.message))
     }
-    return Promise.resolve(true)
+    return Promise.resolve(false)
   }
   if (activeStudioConfirm.value) {
     activeStudioConfirm.value.resolve(false)

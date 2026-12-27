@@ -717,10 +717,8 @@ func ExtractGrokVideoBillingFromStatusBody(statusBody []byte, pending *GrokVideo
 			durationSeconds = pending.VideoDurationSeconds
 		}
 	}
-	if model == "" {
-		// Official default video model family when status omits model.
-		model = "grok-imagine-video"
-	}
+	// A status or content lookup may not yet have loaded the create snapshot.
+	// Leave missing models empty until the handler has merged that snapshot.
 	if billingModel == "" {
 		billingModel = model
 	}
@@ -800,6 +798,14 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	body, contentType, err = sanitizeGrokMediaForwardBody(endpoint, body, contentType)
 	if err != nil {
 		return nil, err
+	}
+	if endpoint == GrokMediaEndpointImagesGenerations || endpoint == GrokMediaEndpointImagesEdits {
+		// Geometry normalization can cap 4K/8K to 2K or override size with an
+		// explicit resolution. Retain the raw input separately for auditing.
+		if sent := grokImagineImageResolution(gjson.GetBytes(body, "resolution").String()); sent != "" {
+			requestInfo.SizeTier = strings.ToUpper(sent)
+			requestInfo.ImageResolution = requestInfo.SizeTier
+		}
 	}
 	body, err = adaptGrokVideoReferenceForAccount(account, endpoint, body)
 	if err != nil {
@@ -898,6 +904,7 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		ImageCount:           usage.ImageCount,
 		ImageSize:            usage.ImageSize,
 		ImageInputSize:       usage.ImageInputSize,
+		imageForwardedSize:   requestInfo.ImageResolution,
 		ImageOutputSizes:     usage.ImageOutputSizes,
 		VideoCount:           usage.VideoCount,
 		VideoResolution:      usage.VideoResolution,
@@ -1064,7 +1071,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 		ResponseHeaders: contentResp.Header.Clone(),
 		Duration:        time.Since(startTime),
 	}
-	if publicContent && contentResp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+	if contentResp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
 		return result, nil
 	}
 	if billed := ExtractGrokVideoBillingFromStatusBody(billingStatusBody, nil, requestID); billed != nil {
@@ -1597,6 +1604,14 @@ func writeGrokMediaContentResponse(c *gin.Context, resp *http.Response) error {
 		return fmt.Errorf("grok media content response is incomplete")
 	}
 
+	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+		if err := prepareVideoContent(resp, c.GetHeader("Range")); err != nil {
+			return err
+		}
+		resp.Body = http.MaxBytesReader(nil, resp.Body, grokMediaPublicVideoMaxBytes)
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "private, no-store")
 	for _, name := range []string{
 		"Content-Type",
 		"Content-Length",
@@ -1616,7 +1631,10 @@ func writeGrokMediaContentResponse(c *gin.Context, resp *http.Response) error {
 	}
 	c.Status(resp.StatusCode)
 	MarkResponseCommitted(c)
-	_, err := io.Copy(c.Writer, resp.Body)
+	n, err := io.Copy(c.Writer, resp.Body)
+	if err == nil && resp.ContentLength > 0 && n != resp.ContentLength {
+		return io.ErrUnexpectedEOF
+	}
 	return err
 }
 

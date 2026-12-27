@@ -21,6 +21,21 @@
         </div>
       </div>
 
+      <template v-else-if="isMediaGroup(platform)">
+        <p class="text-sm text-gray-700 dark:text-gray-200">{{ t(`keys.providerHints.${platform}`) }}</p>
+        <div class="flex items-center gap-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-800">
+          <code class="min-w-0 flex-1 break-all text-sm">{{ mediaBase }}</code>
+          <button type="button" class="btn btn-secondary shrink-0" @click="clipboardCopy(mediaBase, t('keys.copied'))">{{ t('keys.useKeyModal.copy') }}</button>
+        </div>
+        <p class="text-sm text-gray-700 dark:text-gray-200">{{ t('keys.mediaAuth') }}</p>
+        <p class="text-sm text-gray-700 dark:text-gray-200">{{ t('keys.mediaAsync') }}</p>
+        <div class="space-y-2">
+          <div v-for="endpoint in mediaEndpoints" :key="endpoint" class="flex flex-wrap items-center justify-between gap-1 border-b border-gray-200 py-2 text-sm dark:border-dark-700">
+            <span>{{ t('keys.mediaEndpoints.' + endpoint) }}</span>
+            <code class="break-all text-xs">{{ mediaPaths[endpoint] }}</code>
+          </div>
+        </div>
+      </template>
       <!-- Platform-specific content -->
       <template v-else>
         <!-- Description -->
@@ -275,6 +290,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
 import type { GroupPlatform } from '@/types'
+import { isMediaGroup } from '@/utils/keyGroupProviders'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 import {
   findCodexCatalogModel,
@@ -314,6 +330,17 @@ const emit = defineEmits<Emits>()
 
 const { t } = useI18n()
 const { copyToClipboard: clipboardCopy } = useClipboard()
+
+const mediaBase = computed(() => (props.baseUrl || window.location.origin).replace(/\/v1\/?$/, '').replace(/\/+$/, '') + '/v1')
+const mediaPaths = {
+  models: 'GET /models', images: 'POST /images/generations', edits: 'POST /images/edits',
+  imageStatus: 'GET /images/generations/{id}', imageContent: 'GET /images/generations/{id}/content',
+  imageApprove: 'POST /images/generations/{id}/approve',
+  videoAsset: 'POST /videos/assets?model={id}', videos: 'POST /videos', status: 'GET /videos/{id}', content: 'GET /videos/{id}/content',
+  approve: 'POST /videos/{id}/approve'
+}
+const mediaEndpoints = computed<(keyof typeof mediaPaths)[]>(() => props.platform === 'media_image'
+  ? ['models', 'images', 'edits', 'imageStatus', 'imageContent', 'imageApprove'] : ['models', 'videos', 'videoAsset', 'status', 'content', 'approve'])
 
 const copiedIndex = ref<number | null>(null)
 const activeTab = ref<string>('unix')

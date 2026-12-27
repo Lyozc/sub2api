@@ -204,6 +204,11 @@ func TestForwardKlingStudioContent(t *testing.T) {
 			c.Request.Header.Set("Authorization", "Bearer user-secret")
 			c.Request.Header.Set("Cookie", "session=secret")
 			err := (&OpenAIGatewayService{}).ForwardKlingStudioContent(context.Background(), c, &KlingTaskResult{TaskID: "123", Status: "succeed", URL: "https://s15-kling.klingai.com/result"})
+			if contentType == "image/png" {
+				require.Error(t, err)
+				require.Empty(t, w.Body.Bytes())
+				return
+			}
 			require.NoError(t, err)
 			require.Equal(t, http.StatusPartialContent, w.Code)
 			require.Equal(t, contentType, w.Header().Get("Content-Type"))

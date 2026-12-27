@@ -995,6 +995,16 @@ func (s *OpenAIGatewayService) handleOpenAIImagesErrorResponse(
 		return nil, upErr
 	}
 
+	// An intermediary may wrap policy/validation errors in a 5xx. Do not
+	// cool the account or risk a second paid submission on ambiguous 503s.
+	if imageRequestRejected(resp.StatusCode, body) || resp.StatusCode == http.StatusServiceUnavailable && !imageCapacityRejection(body) {
+		upErr := openAIImagesUpstreamErrorFromHTTP(resp.StatusCode, resp.Header, body)
+		if resp.StatusCode >= 500 && imageRequestRejected(resp.StatusCode, body) {
+			upErr.StatusCode = http.StatusBadRequest
+		}
+		writeOpenAIImagesUpstreamErrorResponse(c, upErr)
+		return nil, upErr
+	}
 	// 主控不可用不代表图片模型配额耗尽，直接透传，避免误冷却整个图片账号池。
 	if account.IsOpenAIOAuthLike() && isOpenAIImagesMainModelError(resp.StatusCode, body) {
 		upErr := openAIImagesUpstreamErrorFromHTTP(resp.StatusCode, resp.Header, body)
@@ -1952,7 +1962,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 		}
 		upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
 		upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
-		if s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody) {
+		if s.shouldFailoverImageHTTP(account, resp.StatusCode, upstreamMsg, respBody) {
 			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 				ProxyID:            opsUpstreamProxyID(account),
 				ProxyName:          opsUpstreamProxyName(account),

@@ -138,6 +138,7 @@ vite.config.js
 docs/*
 !docs/recharge-offers.md
 !docs/build-low-memory.md
+!docs/media-release.md
 !docs/agent-resource-safety.md
 !docs/moego-json-batching.md
 !docs/admin-api-keys.md

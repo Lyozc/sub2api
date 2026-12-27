@@ -356,7 +356,7 @@ describe('video conversations', () => {
     const id = chats.activeConversationId.value
     engine.tasks.value = [task({ status: 'failed', conversationId: id })]
     const fetcher = vi.fn(async (url: string) => url.endsWith('/content')
-      ? { ok: true, blob: async () => new Blob(['video'], { type: 'video/mp4' }) }
+      ? { ok: true, blob: async () => new Blob(['\0\0\0\x14ftypisom\0\0\x02\0isom\0\0\0\x0cmdatdata'], { type: 'video/mp4' }) }
       : { ok: true, json: async () => ({ status: 'completed' }) })
     vi.stubGlobal('fetch', fetcher)
     engine.retryTask(123)

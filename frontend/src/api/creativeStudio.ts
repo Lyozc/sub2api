@@ -5,6 +5,8 @@ export interface StudioModel {
   id: string
   group_id: number
   group_name: string
+  provider?: string
+  capabilities?: import('@/composables/videoModelCapabilities').VideoCapabilitySet
   platform?: string
 }
 export interface StudioParams {
@@ -144,8 +146,8 @@ export const creativeStudioAPI = {
   async preflight(id: string, nodeIds: string[], revision: number, signal?: AbortSignal) {
     return (await apiClient.post<StudioPreflight>(`${projectPath(id)}/preflight`, { node_ids: nodeIds, revision }, { signal })).data
   },
-  async capabilities(kind: 'image' | 'video', model: string, platform?: string, signal?: AbortSignal) {
-    return (await apiClient.get<StudioCapabilities>(`${base}/capabilities`, { params: { kind, model, platform }, signal })).data
+  async capabilities(kind: 'image' | 'video', model: string, platform?: string, signal?: AbortSignal, firstFrame = false) {
+    return (await apiClient.get<StudioCapabilities>(`${base}/capabilities`, { params: { kind, model, platform, mode: firstFrame ? 'i2v' : 't2v' }, signal })).data
   },
   async retry(id: string, jobId: string, signal?: AbortSignal) {
     return (await apiClient.post<StudioSnapshot>(`${projectPath(id)}/jobs/${encodeURIComponent(jobId)}/retry`, {}, { signal })).data

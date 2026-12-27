@@ -278,7 +278,7 @@ onBeforeUnmount(clearVideo)
           :disabled="!!stage" @input="dirty = true" />
         <div v-if="promptKind === 'videoPrompt'" class="row">
           <button v-for="target in targets" :key="target.label" type="button" class="studio-btn studio-btn--ghost"
-            :title="target.option.group_name + ' · ' + target.option.id" :disabled="!text || !!stage" @click="applyVideo(target.option)">
+            :title="target.option.id" :disabled="!text || !!stage" @click="applyVideo(target.option)">
             <Icon name="film" size="sm" />{{ target.label }}
           </button>
           <p v-if="!targets.length">{{ t('videoStudio.reverse.noVideo') }}</p>

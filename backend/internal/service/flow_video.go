@@ -15,20 +15,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/videocaps"
 	"github.com/tidwall/gjson"
 	"golang.org/x/net/html"
 )
 
-var flowModels = []string{"omni-1.2-flash", "veo-3.1-lite", "veo-3.1-fast", "veo-3.1-quality"}
+func IsFlowModel(model string) bool { return videocaps.IsFlowModel(model) }
+func FlowModels() []string          { return videocaps.FlowModels() }
 
-func IsFlowModel(model string) bool { return slices.Contains(flowModels, model) }
-func FlowModels() []string {
-	ids := slices.Clone(flowModels)
-	for _, id := range flowModels {
-		ids = append(ids, id+"-extend")
-	}
-	return ids
-}
 func FilterFlowModels(ids []string) []string {
 	var result []string
 	for _, id := range ids {
@@ -40,39 +34,13 @@ func FilterFlowModels(ids []string) []string {
 }
 
 func FlowCapabilities(model string) map[string]VideoCapabilities {
-	if !IsFlowModel(model) {
-		return nil
-	}
-	omni := model == "omni-1.2-flash"
-	base := VideoCapabilities{Durations: []int{4, 6, 8}, Resolutions: []string{"720p"}, DefaultResolution: "720p", Ratios: []string{"16:9", "9:16"}, Modes: []string{}, AudioResolutions: []string{}, PromptMax: 4000, ImageMaxBytes: 10 << 20, ImageMinEdge: 64, ImageMaxEdge: 8192}
-	if omni {
-		base.Durations = []int{3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
-		base.Resolutions = []string{"720p", "360p"}
-	}
-	frames, ref, extend := base, base, base
-	frames.References = &VideoReferenceLimits{ImageSlots: []string{"input", "tail_image"}, RequiredSlots: []string{"input"}, MaxImages: 2, MaxTotal: 2, VideoSlots: []string{}, AudioSlots: []string{}}
-	ref.References = &VideoReferenceLimits{ImageSlots: []string{"image_1", "image_2", "image_3"}, RequiredSlots: []string{}, MaxImages: 3, MaxTotal: 3, VideoSlots: []string{}, AudioSlots: []string{}}
-	if omni {
-		frames.References.ImageSlots = []string{"input"}
-		frames.References.MaxImages = 1
-		frames.References.MaxTotal = 1
-		extend.Durations = []int{3, 4, 5, 6, 7, 8, 9, 10}
-	} else {
-		frames.Durations = []int{4, 6}
-		ref.Durations = []int{8}
-		extend.Durations = []int{8}
-	}
-	caps := map[string]VideoCapabilities{"t2v": base, "i2v": frames, "extend": extend}
-	if model != "veo-3.1-quality" {
-		caps["reference"] = ref
-	}
-	return caps
+	return videocaps.FlowCapabilities(model)
 }
 
 func FlowPrices(model string, g *Group) map[string]float64 {
 	prices := map[string]float64{}
 	for _, res := range FlowCapabilities(model)["t2v"].Resolutions {
-		if unit := LookupVideoModelPrice(g.VideoModelPrices, model, res); unit != nil {
+		if unit := LookupVideoModelPrice(g.VideoModelPrices, model, res); MediaPriceConfigured(unit) {
 			prices[res] = *unit * resolveVideoRateMultiplier(&APIKey{Group: g}, g.RateMultiplier)
 		}
 	}
@@ -85,7 +53,11 @@ type FlowTask struct {
 	Duration                                   int
 	CreatedAt                                  time.Time
 	// Only the gateway sees relay URLs and media IDs.
-	URL, MediaID string
+	URL, MediaID                              string
+	GroupID, UserID, APIKeyID, SubscriptionID int64
+	UpstreamModel, InboundEndpoint            string
+	TotalCost, ActualCost                     float64
+	GeneratedAt                               time.Time
 }
 
 type FlowPlan struct {
@@ -95,6 +67,9 @@ type FlowPlan struct {
 }
 
 var flowID = regexp.MustCompile("^flow_[0-9a-f]{32}$")
+
+func IsFlowTaskID(id string) bool { return flowID.MatchString(id) }
+
 var flowMediaID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,160}$")
 
 func ParseFlowPlan(raw []byte) (FlowPlan, error) {
@@ -223,49 +198,8 @@ func (s *OpenAIGatewayService) FlowAccounts(ctx context.Context, gid int64, mode
 		if a.Platform != PlatformFlow || !a.IsSchedulable() || (source != 0 && source != a.ID) || validateMediaRelayAccount(&a) != nil {
 			return true
 		}
-		mapping := a.GetModelMapping()
-		return len(mapping) > 0 && (mapping[model] != model || extend && mapping[model+"-extend"] != model+"-extend")
+		return !flowModelEnabled(&a, model, extend)
 	}), nil
-}
-
-const flowTTL = 24 * time.Hour
-
-func flowKey(gid, uid int64, id string) string { return fmt.Sprintf("flow:%d:%d:%s", gid, uid, id) }
-func (s *OpenAIGatewayService) SaveFlowTask(ctx context.Context, gid, uid int64, t FlowTask) error {
-	if s.cache == nil {
-		return errors.New("video storage unavailable")
-	}
-	raw, err := json.Marshal(t)
-	if err != nil {
-		return err
-	}
-	return s.cache.SetGrokVideoPendingBilling(ctx, flowKey(gid, uid, t.ID), raw, flowTTL)
-}
-func (s *OpenAIGatewayService) ClaimFlowTask(ctx context.Context, gid, uid int64, id string) (bool, error) {
-	if s.cache == nil {
-		return false, errors.New("video storage unavailable")
-	}
-	return s.cache.ClaimGrokVideoBilled(ctx, flowKey(gid, uid, id), flowTTL+time.Hour)
-}
-func (s *OpenAIGatewayService) LoadFlowTask(ctx context.Context, gid, uid int64, id string) (FlowTask, bool, error) {
-	var t FlowTask
-	if !flowID.MatchString(id) {
-		return t, false, nil
-	}
-	if s.cache == nil {
-		return t, false, errors.New("video storage unavailable")
-	}
-	raw, err := s.cache.GetGrokVideoPendingBilling(ctx, flowKey(gid, uid, id))
-	if err != nil || len(raw) == 0 {
-		return t, false, err
-	}
-	if err = json.Unmarshal(raw, &t); err != nil {
-		return t, false, err
-	}
-	if t.Status == "processing" && time.Since(t.CreatedAt) > 20*time.Minute {
-		t.Status = "failed"
-	}
-	return t, t.ID == id, nil
 }
 
 // Flow returns the final video in OpenAI SSE content. Progress and reasoning
@@ -386,16 +320,26 @@ func (s *OpenAIGatewayService) GenerateFlow(ctx context.Context, a *Account, p F
 	if err != nil {
 		return "", "", err
 	}
-	probe, err := FlowDownload(ctx, output, "bytes=0-31")
-	if err != nil {
-		return "", "", err
+	// Retry delivery probes only. The upstream POST has already succeeded.
+	for attempt := 0; attempt < 3; attempt++ {
+		probe, probeErr := FlowDownload(ctx, output, "bytes=0-31")
+		if probeErr == nil {
+			var header [12]byte
+			_, probeErr = io.ReadFull(probe.Body, header[:])
+			_ = probe.Body.Close()
+			if probeErr == nil && videoHeaderType(probe.Header.Get("Content-Type"), header[:]) == "video/mp4" {
+				return output, id, nil
+			}
+		}
+		if attempt < 2 {
+			select {
+			case <-ctx.Done():
+				return "", "", ctx.Err()
+			case <-time.After(time.Duration(attempt+1) * time.Second):
+			}
+		}
 	}
-	defer func() { _ = probe.Body.Close() }()
-	var header [12]byte
-	if _, err = io.ReadFull(probe.Body, header[:]); err != nil || string(header[4:8]) != "ftyp" {
-		return "", "", errors.New("invalid MP4 output")
-	}
-	return output, id, nil
+	return "", "", errors.New("invalid or unavailable Flow MP4 output")
 }
 
 func FlowDownload(ctx context.Context, src, byteRange string) (*http.Response, error) {
@@ -414,5 +358,42 @@ func FlowDownload(ctx context.Context, src, byteRange string) (*http.Response, e
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("invalid Flow media response (%d)", resp.StatusCode)
 	}
+	if err = prepareVideoContent(resp, byteRange); err != nil {
+		_ = resp.Body.Close()
+		return nil, err
+	}
+	resp.Body = http.MaxBytesReader(nil, resp.Body, grokMediaPublicVideoMaxBytes)
 	return resp, nil
+}
+
+// Extension support must be explicitly declared by the same account that
+// serves the base model. A missing mapping is not evidence of support.
+func flowModelEnabled(a *Account, model string, extend bool) bool {
+	mapping := a.GetModelMapping()
+	if extend {
+		return mapping[model] == model && mapping[model+"-extend"] == model+"-extend"
+	}
+	return len(mapping) == 0 || mapping[model] == model
+}
+
+func (s *GatewayService) FlowCatalog(ctx context.Context, g *Group) []string {
+	accounts, err := s.listModelCatalogAccounts(ctx, &g.ID)
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for _, model := range FlowModels() {
+		base, extend := strings.CutSuffix(model, "-extend")
+		if !g.ModelAllowlist.Allows(base) || !g.ModelAllowlist.Allows(model) {
+			continue
+		}
+		for i := range accounts {
+			a := &accounts[i]
+			if a.Platform == PlatformFlow && a.IsSchedulable() && validateMediaRelayAccount(a) == nil && flowModelEnabled(a, base, extend) {
+				ids = append(ids, model)
+				break
+			}
+		}
+	}
+	return ids
 }

@@ -82,9 +82,12 @@ func RegisterGatewayRoutes(
 		dispatchCodexModelsGateway(c, h.OpenAIGateway.CodexModels, h.Gateway.CodexModels)
 	}
 	modelsHandler := func(c *gin.Context) {
+		if h.Gateway.MediaKeyModels(c) {
+			return
+		}
 		// The download UI selects the manifest format without pinning a client
 		// version; the service then uses its automatically maintained identity.
-		if c.Query("format") == "codex" || c.Query("client_version") != "" {
+		if c.Param("model") == "" && (c.Query("format") == "codex" || c.Query("client_version") != "") {
 			codexModelsHandler(c)
 			return
 		}
@@ -93,8 +96,27 @@ func RegisterGatewayRoutes(
 	isOpenAIOnlyEndpointGatewayPlatform := func(c *gin.Context) bool {
 		return getGroupPlatform(c) == service.PlatformOpenAI
 	}
+	imageTask := func(action string) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			if !middleware.IsResolvedMediaKey(c) || getGroupPlatform(c) != service.PlatformKling {
+				c.AbortWithStatus(http.StatusNotFound)
+				return
+			}
+			if action == "approve" {
+				h.OpenAIGateway.UnifiedImageApprove(c)
+				return
+			}
+			h.OpenAIGateway.UnifiedImageLookup(c, action == "content")
+		}
+	}
 	imagesHandler := func(c *gin.Context) {
 		switch getGroupPlatform(c) {
+		case service.PlatformKling:
+			if middleware.IsResolvedMediaKey(c) {
+				h.OpenAIGateway.UnifiedKlingImage(c)
+				return
+			}
+			c.AbortWithStatus(http.StatusNotFound)
 		case service.PlatformOpenAI:
 			h.OpenAIGateway.Images(c)
 		case service.PlatformGrok, service.PlatformMuse:
@@ -134,6 +156,10 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoStatusHandler := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformComposite && middleware.IsResolvedMediaKey(c) {
+			h.OpenAIGateway.VideoStudioCompositeQuery(c, false)
+			return
+		}
 		if getGroupPlatform(c) == service.PlatformFlow {
 			h.OpenAIGateway.FlowLookup(c, false)
 			return
@@ -158,6 +184,10 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoContentHandler := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformComposite && middleware.IsResolvedMediaKey(c) {
+			h.OpenAIGateway.VideoStudioCompositeQuery(c, true)
+			return
+		}
 		if getGroupPlatform(c) == service.PlatformFlow {
 			h.OpenAIGateway.FlowLookup(c, true)
 			return
@@ -236,7 +266,8 @@ func RegisterGatewayRoutes(
 	gateway.Use(clientRequestID)
 	gateway.Use(opsErrorLogger)
 	gateway.Use(endpointNorm)
-	gateway.Use(gin.HandlerFunc(apiKeyAuth))
+	mediaRouter := middleware.WithMediaResolver(h.Gateway.ResolveMediaGroup)
+	gateway.Use(mediaRouter, gin.HandlerFunc(apiKeyAuth))
 	gateway.Use(billableUsageResponse)
 	gateway.GET("/sub2api/billing", h.Gateway.KeyBillingInfo)
 	gateway.Use(groupModelAllowlist)
@@ -259,7 +290,7 @@ func RegisterGatewayRoutes(
 		// OpenAI-style list.
 		gateway.GET("/models", modelsHandler)
 		// Single-model discovery never selects the Codex client_version manifest.
-		gateway.GET("/models/:model", h.Gateway.Models)
+		gateway.GET("/models/:model", modelsHandler)
 		gateway.GET("/usage", h.Gateway.Usage)
 		gateway.POST("/live", h.OpenAIGateway.Live)
 		gateway.GET("/live/:call_id", h.OpenAIGateway.LiveSideband)
@@ -295,6 +326,9 @@ func RegisterGatewayRoutes(
 		})
 		gateway.POST("/images/generations", imagesHandler)
 		gateway.POST("/images/edits", imagesHandler)
+		gateway.GET("/images/generations/:request_id", imageTask("status"))
+		gateway.GET("/images/generations/:request_id/content", imageTask("content"))
+		gateway.POST("/images/generations/:request_id/approve", imageTask("approve"))
 		gateway.POST("/images/generations/async", h.AsyncImage.Submit)
 		gateway.POST("/images/edits/async", h.AsyncImage.Submit)
 		gateway.GET("/images/tasks/:task_id", h.AsyncImage.Get)
@@ -310,7 +344,12 @@ func RegisterGatewayRoutes(
 		gateway.DELETE("/images/batches/:id/outputs", h.BatchImage.DeleteOutputs)
 		// OpenAI-compatible clients may create through /videos; xAI receives the
 		// canonical /videos/generations route inside the Grok media forwarder.
-		gateway.GET("/video-models", func(c *gin.Context) { h.Gateway.VideoAPIModels(c, h.OpenAIGateway) })
+		gateway.GET("/video-models", func(c *gin.Context) {
+			if !h.Gateway.MediaKeyModels(c) {
+				h.Gateway.VideoAPIModels(c, h.OpenAIGateway)
+			}
+		})
+		gateway.POST("/videos/assets", middleware.RequestBodyLimit(min(cfg.Gateway.MaxBodySize, service.DreaminaMaxAssetBytes)), h.OpenAIGateway.DreaminaStudioAssets)
 		gateway.POST("/videos", videoGenerationHandler)
 		gateway.POST("/videos/:request_id/approve", middleware.RequestBodyLimit(4096), h.OpenAIGateway.UnifiedVideoApprove)
 		gateway.POST("/videos/generations", videoGenerationHandler)
@@ -412,7 +451,7 @@ func RegisterGatewayRoutes(
 	// 根路径别名共用中间件链：白名单准入在 apiKeyAuth 之后、compositeTarget
 	// 之前，避免逐条路由手工维护链导致漏挂。
 	rootRoute := func(method, path string, limit gin.HandlerFunc, handler gin.HandlerFunc) {
-		r.Handle(method, path, limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), billableUsageResponse, groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, handler)
+		r.Handle(method, path, limit, clientRequestID, opsErrorLogger, endpointNorm, mediaRouter, gin.HandlerFunc(apiKeyAuth), billableUsageResponse, groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, handler)
 	}
 	for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {
 		rootRoute(http.MethodPost, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
@@ -462,6 +501,9 @@ func RegisterGatewayRoutes(
 	})
 	rootRoute(http.MethodPost, "/images/generations", bodyLimit, imagesHandler)
 	rootRoute(http.MethodPost, "/images/edits", bodyLimit, imagesHandler)
+	rootRoute(http.MethodGet, "/images/generations/:request_id", bodyLimit, imageTask("status"))
+	rootRoute(http.MethodGet, "/images/generations/:request_id/content", bodyLimit, imageTask("content"))
+	rootRoute(http.MethodPost, "/images/generations/:request_id/approve", bodyLimit, imageTask("approve"))
 	rootRoute(http.MethodPost, "/images/generations/async", bodyLimit, h.AsyncImage.Submit)
 	rootRoute(http.MethodPost, "/images/edits/async", bodyLimit, h.AsyncImage.Submit)
 	rootRoute(http.MethodGet, "/images/tasks/:task_id", bodyLimit, h.AsyncImage.Get)

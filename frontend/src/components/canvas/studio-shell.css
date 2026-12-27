@@ -44,7 +44,7 @@
   --st-orb-2: none;
   --st-dot-color: transparent;
   --st-code-bg: var(--client-paper);
-  --st-danger: #dc2626;
+  --st-danger: #b91c1c;
   --st-danger-soft: rgba(254, 226, 226, 0.72);
   --st-danger-border: rgba(248, 113, 113, 0.42);
   --st-warn: #b45309;

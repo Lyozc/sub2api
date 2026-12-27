@@ -275,12 +275,9 @@
       </div>
       <div class="config-body">
         <div v-if="groups.length" class="config-rows">
-          <div v-for="g in groups" :key="g.id + g.name" class="studio-row">
+          <div v-for="g in groups" :key="g.id" class="studio-row">
             <span class="studio-row-label">
               <strong class="config-group-name">{{ g.name }}</strong>
-              <span v-if="g.platform" class="studio-tag">{{ g.platform }}</span>
-              <span v-if="g.image" class="studio-tag">{{ t('canvas.kindImage') }}</span>
-              <span v-if="g.video" class="studio-tag">{{ t('canvas.kindVideo') }}</span>
             </span>
             <span class="studio-row-value studio-value--muted">{{ g.count }} {{ t('canvas.modelsUnit') }}</span>
           </div>
@@ -504,25 +501,10 @@ function setPolishModel(value: ToolbarValue) {
     rememberAIModel()
   }
 }
-const groups = computed(() => {
-  const map = new Map<number, { id: number; name: string; platform: string; count: number; image: boolean; video: boolean }>()
-  const seen = new Set<string>()
-  const collect = (options: Array<{ id: string; group_id: number; group_name: string; platform?: string }>, kind: 'image' | 'video') => {
-    for (const model of options) {
-      if (!model.group_id) continue
-      const row = map.get(model.group_id) || { id: model.group_id, name: model.group_name || String(model.group_id), platform: model.platform || '', count: 0, image: false, video: false }
-      row[kind] = true
-      if (!seen.has(`${model.group_id}:${model.id}`)) {
-        seen.add(`${model.group_id}:${model.id}`)
-        row.count++
-      }
-      map.set(model.group_id, row)
-    }
-  }
-  if (!imageError.value) collect(imageModels.value, 'image')
-  if (!videoError.value) collect(videoModels.value, 'video')
-  return [...map.values()]
-})
+const groups = computed(() => [
+  { id: 'image', name: t('keys.providers.media_image'), count: imageError.value ? 0 : new Set(imageModels.value.map(m => m.id)).size },
+  { id: 'video', name: t('keys.providers.media_video'), count: videoError.value ? 0 : new Set(videoModels.value.map(m => m.id)).size }
+].filter(group => group.count > 0))
 const chatStatusText = computed(() => {
   if (loading.value) return t('canvas.configLoading')
   return chatKeyCount.value > 0 ? t('canvas.configChatKeysReady', { n: chatKeyCount.value }) : t('canvas.configChatKeysMissing')

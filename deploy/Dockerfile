@@ -36,7 +36,7 @@ RUN pnpm install --frozen-lockfile
 # Copy only that subtree to keep the build dependency minimal.
 COPY frontend/ ./
 COPY docs/legal/ /app/docs/legal/
-COPY backend/internal/service/video_capabilities.json /app/backend/internal/service/video_capabilities.json
+COPY backend/internal/pkg/videocaps/video_capabilities.json /app/backend/internal/pkg/videocaps/video_capabilities.json
 RUN pnpm run build
 
 # -----------------------------------------------------------------------------

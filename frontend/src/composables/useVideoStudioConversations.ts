@@ -140,7 +140,7 @@ export async function reuseVideoTask(task: VideoTask) {
   modelGroupId.value = task.groupId ?? null
   klingSettings.value = { ...defaultKlingSettings(), ...task.klingSettings }
   seconds.value = task.seconds
-  if (['480p', '720p', '1080p'].includes(task.resolution)) resolution.value = task.resolution as typeof resolution.value
+  if (['360p', '480p', '720p', '1080p', '2k', '4k'].includes(task.resolution)) resolution.value = task.resolution as typeof resolution.value
   videoSize.value = task.videoSize || 'auto'
   clearKlingReferences()
   while (refImages.value.length) removeRefImage(0)

@@ -297,15 +297,15 @@ type OpenAIForwardResult struct {
 	FirstTokenMs          *int
 	ClientDisconnect      bool
 	ImageCount            int
-	// ImageCountUnmeasured 标记转发路径未对响应体做结构化生图张数统计（如原生
-	// Chat Completions 透传/回退路径），避免 BillingModeImage 误将 ImageCount==0
-	// 判定为零图免单。
+	// ImageCountUnmeasured 表示此路径没有图片计数器，不能把 0 当作实测零图。
+	// Flow 兼容模型的 Chat 透传和回退路径都校验交付凭据，不套用默认一张的规则。
 	ImageCountUnmeasured bool
-	// ImageEndpoint 标记请求来自专用图片端点；分组 image_count_billing 开关
-	// 只对这类请求生效，混合 Responses/Chat/WS 请求仍按 token 计费。
+	// ImageEndpoint 标记请求来自专用图片端点；混合 Responses/Chat/WS 请求不设置此标记。
 	ImageEndpoint      bool
+	flowChatImage      bool // Pure, metered Flow2API image output over Chat (no token usage).
 	ImageSize          string
 	ImageInputSize     string
+	imageForwardedSize string // Effective geometry sent after provider normalization.
 	ImageOutputSize    string
 	ImageOutputSizes   []string
 	ImageSizeSource    string

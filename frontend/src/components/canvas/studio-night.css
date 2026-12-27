@@ -421,17 +421,36 @@
   background: var(--st-panel-soft);
 }
 
-/* Chat Messages & Composer */
-.studio-shell.studio-night .text-chat-messages { padding: 22px 28px 24px; }
-.studio-shell.studio-night .chat-message-list { max-width: 860px; gap: 16px; }
-.studio-shell.studio-night .text-chat-main.has-chat-sky {
-  background-image:
+/* Keep the sky on the working area, outside scrolling results and history rails.
+   Empty sessions use the separate cloud hero. Standalone windows stay plain. */
+.studio-shell.studio-night--embedded {
+  --studio-session-sky:
     linear-gradient(to bottom, var(--st-bg), transparent 34%, transparent 70%, var(--st-bg)),
     linear-gradient(to right, transparent, color-mix(in srgb, var(--st-bg) 70%, transparent) 50%, transparent),
     var(--cloud-sky, none);
-  background-size: 100% 100%;
-  background-position: center;
 }
+.studio-shell.studio-night--embedded :is(
+  .text-chat-main.has-chat-sky,
+  .night-image-main:not(.is-pollo-hero),
+  .video-studio:not(.is-hero-mode) > .wb-main
+) {
+  background-image: var(--studio-session-sky);
+  background-size: var(--studio-session-sky-size, 100% 100%);
+  background-position: var(--studio-session-sky-position, center);
+}
+@media (max-width: 1023px) {
+  .studio-shell.studio-night--embedded {
+    --studio-session-sky-size: 100% 100%, 100% 100%, auto 100%;
+    --studio-session-sky-position: center, center, 84% center;
+  }
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .studio-shell.studio-night--embedded { --studio-session-sky: none; }
+}
+
+/* Chat Messages & Composer */
+.studio-shell.studio-night .text-chat-messages { padding: 22px 28px 24px; }
+.studio-shell.studio-night .chat-message-list { max-width: 860px; gap: 16px; }
 .studio-shell.studio-night .has-chat-sky .text-chat-messages:not(:has(.chat-html-frame.is-zoomed)) {
   mask-image: linear-gradient(to top, transparent, black 24px);
 }
@@ -447,10 +466,6 @@
 }
 .studio-shell.studio-night .text-chat-main:not(.is-pollo-hero) :is(.role-trigger, .role-skill) { border-radius: 999px; }
 @media (max-width: 1023px) {
-  .studio-shell.studio-night .text-chat-main.has-chat-sky {
-    background-size: 100% 100%, 100% 100%, auto 100%;
-    background-position: center, center, 84% center;
-  }
   .studio-shell .text-chat-main:not(.is-pollo-hero) .chat-roles {
     flex-wrap: nowrap;
   }
@@ -467,9 +482,6 @@
   .studio-shell.studio-night .text-chat-main:not(.is-pollo-hero) .role-trigger {
     max-width: 46%;
   }
-}
-@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
-  .studio-shell.studio-night .text-chat-main.has-chat-sky { background-image: none; }
 }
 .studio-shell.studio-night .text-chat-composer {
   padding: 6px 20px 16px;
@@ -510,6 +522,16 @@
 }
 
 /* Video Studio Stage & Composer */
+.studio-shell.studio-night--embedded .video-studio .wb-header { background: var(--st-bg); }
+.studio-shell.studio-night--embedded .video-studio.is-reversing .wb-canvas > .reverse {
+  background: transparent;
+}
+.studio-shell.studio-night--embedded .video-studio .reverse .workspace > :is(.source, .output) {
+  padding: clamp(12px, 2cqw, 20px);
+  border: 1px solid var(--st-border);
+  border-radius: 16px;
+  background: var(--st-panel-solid);
+}
 .studio-shell.studio-night .workbench { border: 0; border-radius: 0; box-shadow: none; }
 .studio-shell.studio-night .wb-rail { background: var(--st-sidebar-bg, var(--st-panel)); }
 .studio-shell.studio-night .video-studio .results-scroll { padding: 22px 24px; }

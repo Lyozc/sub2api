@@ -210,7 +210,7 @@ describe('video submission acknowledgement recovery', () => {
         if (approvalAttempts === 1) throw new TypeError('approval connection lost')
         return reply({ id: 'seedance-task', status: 'running' })
       }
-      if (url.includes('/content?')) return { ok: true, blob: async () => new Blob(['mp4'], { type: 'video/mp4' }) }
+      if (url.includes('/content?')) return { ok: true, blob: async () => new Blob(['\0\0\0\x14ftypisom\0\0\x02\0isom\0\0\0\x0cmdatdata'], { type: 'video/mp4' }) }
       return approvalAttempts < 2
         ? reply({ id: 'seedance-task', status: 'queued', relay: { phase: 'awaiting_approval', max_credits: 91 } })
         : reply({ id: 'seedance-task', status: 'succeeded' })
@@ -256,6 +256,52 @@ describe('video submission acknowledgement recovery', () => {
     expect(fetcher.mock.calls.findLast(([url]) => url.includes('/approve?'))?.[1]?.body).toBe(JSON.stringify({ approved_credit_ceiling: 91 }))
     expect(task.status, task.error).toBe('done')
     expect(task.blob?.type).toBe('video/mp4')
+  })
+
+  it.each([401, 403, 404, 410])('keeps the original task after HTTP %s', async status => {
+    const fetcher = vi.fn(async (_url: string, options?: RequestInit) =>
+      options?.method === 'POST' ? reply({ id: 'keep-me' }) : reply({}, status))
+    vi.stubGlobal('fetch', fetcher)
+    const engine = await import('../useVideoStudioEngine')
+    engine.prompt.value = 'one generation'
+    const [task] = engine.submitBatch()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(task).toMatchObject({ status: 'failed', remoteId: 'keep-me', failureKind: 'polling' })
+    expect(task.error).toMatch(/taskMissing|sessionExpired|taskForbidden/)
+    engine.retryTask(task.taskId)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
+  })
+
+  it('limits malformed 200 polls and does not create a second job', async () => {
+    const fetcher = vi.fn(async (_url: string, options?: RequestInit) =>
+      options?.method === 'POST' ? reply({ id: 'job' }) : reply(null))
+    vi.stubGlobal('fetch', fetcher)
+    const engine = await import('../useVideoStudioEngine')
+    engine.prompt.value = 'one generation'
+    const [task] = engine.submitBatch()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(task).toMatchObject({ status: 'failed', remoteId: 'job', failureKind: 'polling', error: 'videoStudio.invalidStatus' })
+    expect(fetcher).toHaveBeenCalledTimes(4)
+  })
+
+  it('rejects HTML and retries only the original download', async () => {
+    const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') return reply({ id: 'saved-video' })
+      if (url.endsWith('/content')) return { ok: true, blob: async () => new Blob(['<html>'], { type: 'video/mp4' }) }
+      return reply({ status: 'completed' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const engine = await import('../useVideoStudioEngine')
+    engine.prompt.value = 'one generation'
+    const [task] = engine.submitBatch()
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(task).toMatchObject({ status: 'failed', upstreamDone: true, remoteId: 'saved-video', failureKind: 'download' })
+    expect(task.blob).toBeUndefined()
+    engine.retryTask(task.taskId)
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
+    expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/tasks/saved-video/content'))).toHaveLength(2)
   })
 
 })

@@ -60,6 +60,7 @@ func (e *creativeStudioExecutor) Execute(ctx context.Context, job creativestudio
 	// Platform comes from the authorized group; client-supplied platform labels
 	// cannot influence request routing or the provider's accepted parameters.
 	params.Platform = platform
+	ctx = handler.WithStudioMediaSource(ctx, params.GroupID)
 	for _, input := range inputs {
 		if input.Kind != "image" {
 			return creativestudio.Result{}, errors.New("生成参考素材必须是图片 / Generation references must be images")
@@ -75,26 +76,24 @@ func (e *creativeStudioExecutor) Execute(ctx context.Context, job creativestudio
 }
 
 func (e *creativeStudioExecutor) resolveKey(ctx context.Context, userID int64, kind string, groupID int64) (*service.APIKey, string, error) {
-	var groups []service.Group
-	var err error
-	if kind == "image" {
-		groups, err = e.apiKeys.ImageStudioGroups(ctx, userID)
-	} else {
-		groups, err = e.apiKeys.VideoStudioGroups(ctx, userID)
+	scope := service.MediaImage
+	if kind == "video" {
+		scope = service.MediaVideo
 	}
+	groups, err := e.apiKeys.GetAvailableGroups(ctx, userID)
 	if err != nil {
 		return nil, "", err
 	}
-	for _, group := range groups {
-		if group.ID != groupID {
+	for i := range groups {
+		group := &groups[i]
+		if group.ID != groupID || !service.MediaSource(group, scope) {
 			continue
 		}
-		var key *service.APIKey
-		if kind == "image" {
-			key, err = e.apiKeys.EnsureImageStudioKeyForGroup(ctx, userID, groupID)
-		} else {
-			key, err = e.apiKeys.EnsureVideoStudioKeyForGroup(ctx, userID, groupID)
+		if entry := service.MediaEntry(groups, scope); entry != nil {
+			key, err := e.apiKeys.EnsureMediaKey(ctx, userID, entry)
+			return key, group.Platform, err
 		}
+		key, err := legacyStudioKey(ctx, e.apiKeys, userID, scope, group.ID)
 		return key, group.Platform, err
 	}
 	return nil, "", errors.New("生成分组已不可用 / The selected generation group is no longer available")
@@ -328,8 +327,8 @@ func (e *creativeStudioExecutor) video(ctx context.Context, job creativestudio.J
 	remoteID := job.RemoteID
 	if remoteID == "" {
 		payload := map[string]any{"model": params.Model, "prompt": job.Prompt, "duration": params.Seconds, "resolution": params.Resolution}
-		if params.Seconds < 1 || params.Seconds > 30 {
-			return creativestudio.Result{}, errors.New("视频时长必须为 1–30 秒 / Video duration must be 1–30 seconds")
+		if creativestudio.RequiresVideoQuote(params.Model) || (params.Platform == service.PlatformKling && !service.IsKlingVideoModel(params.Model)) {
+			return creativestudio.Result{}, errors.New("请在视频工作台确认即梦报价 / Confirm your Dreamina quote in the video workbench")
 		}
 		if aspect := creativestudio.VideoAspectRatio(params.Size); aspect != "" {
 			payload["aspect_ratio"] = aspect
@@ -343,6 +342,9 @@ func (e *creativeStudioExecutor) video(ctx context.Context, job creativestudio.J
 		}
 		body, err := json.Marshal(payload)
 		if err != nil {
+			return creativestudio.Result{}, err
+		}
+		if err := service.ValidateVideoStudioRequest(body); err != nil {
 			return creativestudio.Result{}, err
 		}
 		submitCtx, submitCancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -398,27 +400,26 @@ func (e *creativeStudioExecutor) video(ctx context.Context, job creativestudio.J
 			if err = json.Unmarshal(body, &status); err != nil {
 				return creativestudio.Result{}, errors.New("invalid video status response")
 			}
-			phase := strings.ToLower(status.Status)
+			phase := strings.ToLower(strings.TrimSpace(status.Status))
 			if phase == "" {
-				phase = strings.ToLower(status.State)
+				phase = strings.ToLower(strings.TrimSpace(status.State))
+			}
+			if len(status.Error) > 0 && string(status.Error) != "null" && (phase == "success" || phase == "done" || phase == "completed" || phase == "succeeded" || phase == "succeed") {
+				return creativestudio.Result{}, errors.New("视频状态与错误信息冲突，请重查原任务 / Conflicting video status, check the original task")
 			}
 			switch phase {
-			case "failed", "expired", "cancelled", "canceled", "error":
+			case "failed", "failure", "expired", "cancelled", "canceled", "error", "rejected", "denied", "aborted", "blocked", "moderated":
 				if err := progress(remoteID, true); err != nil {
 					return creativestudio.Result{}, err
 				}
 				return creativestudio.Result{}, errors.New("上游视频任务失败，重试会重新生成 / Upstream video task failed; retry creates a new generation")
-			case "done", "succeeded", "completed", "success":
+			case "done", "succeeded", "completed", "success", "succeed":
 				data, headers, err := e.gatewayRequest(ctx, http.MethodGet, endpoint+"/content", key, "", nil, 128<<20)
 				if err != nil {
 					return creativestudio.Result{}, fmt.Errorf("视频下载失败，重试仅取回原视频 / Video download failed; retry resumes this task: %w", err)
 				}
-				mediaType := strings.Split(headers.Get("Content-Type"), ";")[0]
-				detected := http.DetectContentType(data)
-				if !strings.HasPrefix(mediaType, "video/") {
-					mediaType = detected
-				}
-				if len(data) == 0 || !strings.HasPrefix(mediaType, "video/") || strings.HasPrefix(detected, "text/") || strings.HasPrefix(detected, "image/") {
+				mediaType := service.VideoContentType(headers.Get("Content-Type"), data)
+				if mediaType == "" {
 					return creativestudio.Result{}, errors.New("视频接口未返回有效视频 / Video content is invalid")
 				}
 				extension := ".mp4"
@@ -426,6 +427,10 @@ func (e *creativeStudioExecutor) video(ctx context.Context, job creativestudio.J
 					extension = ".webm"
 				}
 				return creativestudio.Result{Data: data, MIME: mediaType, Name: "video-" + job.ID + extension}, nil
+			case "pending", "processing", "running", "in_progress", "queued", "waiting", "submitted", "created", "generating", "accepted", "rendering", "settling":
+				// Retry only the existing task.
+			default:
+				return creativestudio.Result{}, errors.New("视频状态无法确认，请重查原任务 / Unknown video status, check the original task")
 			}
 		}
 		timer := time.NewTimer(5 * time.Second)

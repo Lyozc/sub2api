@@ -132,11 +132,13 @@ describe('UserDashboardStats 按平台拆分', () => {
     expect(w.text()).toContain('Kimi')
   })
 
-  it('TypeSafe 使用 Jev 标签并位于未知平台之前', () => {
+  it('按清单展示 Kimi、TypeSafe、Muse 和 Flow，再显示未登记的平台', () => {
     const w = mountStats(
-      makeStats({ total_actual_cost: 0.5, today_actual_cost: 0, by_platform: [usage('kimi', 0.3), usage('typesafe', 0.2)] })
+      makeStats({ total_actual_cost: 1, today_actual_cost: 0, by_platform: [
+        usage('unknown-media', 0.1), usage('flow', 0.2), usage('kimi', 0.3), usage('muse', 0.2), usage('typesafe', 0.2)
+      ] })
     )
-    expect(cardPlatforms(w)).toEqual(['typesafe', 'kimi'])
+    expect(cardPlatforms(w)).toEqual(['kimi', 'typesafe', 'muse', 'flow', 'unknown-media'])
     expect(w.text()).toContain('TypeSafe / Jev')
   })
 

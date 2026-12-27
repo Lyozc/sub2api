@@ -17,20 +17,24 @@ import (
 
 const liveAttestationHeader = "x-oai-attestation"
 
-type liveAttestationAES struct {
+type gatewayEnvelopeAES struct {
 	key [32]byte
 }
 
 func newLiveAttestationCipher(cfg *config.Config) SecretEncryptor {
+	return newGatewayEnvelopeCipher(cfg, "live-attestation")
+}
+
+func newGatewayEnvelopeCipher(cfg *config.Config, purpose string) SecretEncryptor {
 	if cfg == nil || strings.TrimSpace(cfg.JWT.Secret) == "" {
 		return nil
 	}
-	return &liveAttestationAES{
-		key: sha256.Sum256([]byte("sub2api/live-attestation/v1\x00" + cfg.JWT.Secret)),
+	return &gatewayEnvelopeAES{
+		key: sha256.Sum256([]byte("sub2api/" + purpose + "/v1\x00" + cfg.JWT.Secret)),
 	}
 }
 
-func (c *liveAttestationAES) Encrypt(plaintext string) (string, error) {
+func (c *gatewayEnvelopeAES) Encrypt(plaintext string) (string, error) {
 	block, err := aes.NewCipher(c.key[:])
 	if err != nil {
 		return "", err
@@ -41,16 +45,16 @@ func (c *liveAttestationAES) Encrypt(plaintext string) (string, error) {
 	}
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", fmt.Errorf("generate Live attestation nonce: %w", err)
+		return "", fmt.Errorf("generate gateway envelope nonce: %w", err)
 	}
 	encrypted := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
 	return base64.RawStdEncoding.EncodeToString(encrypted), nil
 }
 
-func (c *liveAttestationAES) Decrypt(ciphertext string) (string, error) {
+func (c *gatewayEnvelopeAES) Decrypt(ciphertext string) (string, error) {
 	encrypted, err := base64.RawStdEncoding.DecodeString(ciphertext)
 	if err != nil {
-		return "", fmt.Errorf("decode Live attestation: %w", err)
+		return "", fmt.Errorf("decode gateway envelope: %w", err)
 	}
 	block, err := aes.NewCipher(c.key[:])
 	if err != nil {
@@ -61,11 +65,11 @@ func (c *liveAttestationAES) Decrypt(ciphertext string) (string, error) {
 		return "", err
 	}
 	if len(encrypted) < gcm.NonceSize() {
-		return "", errors.New("encrypted Live attestation is too short")
+		return "", errors.New("encrypted gateway envelope is too short")
 	}
 	plaintext, err := gcm.Open(nil, encrypted[:gcm.NonceSize()], encrypted[gcm.NonceSize():], nil)
 	if err != nil {
-		return "", fmt.Errorf("decrypt Live attestation: %w", err)
+		return "", fmt.Errorf("decrypt gateway envelope: %w", err)
 	}
 	return string(plaintext), nil
 }

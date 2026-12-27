@@ -10,20 +10,6 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-type VideoReferenceLimits struct {
-	MultiShotsRequired             bool     `json:"multi_shots_required"`
-	ImageSlots                     []string `json:"image_slots"`
-	VideoSlots                     []string `json:"video_slots"`
-	AudioSlots                     []string `json:"audio_slots"`
-	RequiredSlots                  []string `json:"required_slots"`
-	MaxImages                      int      `json:"max_images"`
-	MaxTotal                       int      `json:"max_total"`
-	MaxImagesWithVideo             int      `json:"max_images_with_video"`
-	KeepOriginalSound              bool     `json:"keep_original_sound"`
-	PreferMultiShots               bool     `json:"prefer_multi_shots"`
-	DisableGeneratedAudioWithVideo bool     `json:"disable_generated_audio_with_video"`
-}
-
 func VideoStudioRequestMode(body []byte) string {
 	if gjson.GetBytes(body, "video_mode").String() == "reference" {
 		return "reference"

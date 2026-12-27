@@ -78,7 +78,7 @@ func NormalizeKlingStatus(status string) string {
 		return "processing"
 	case "succeed", "succeeded", "completed", "success":
 		return "succeed"
-	case "failed", "failure", "error":
+	case "failed", "failure", "error", "cancelled", "canceled", "expired", "rejected", "denied", "blocked", "moderated", "aborted":
 		return "failed"
 	default:
 		return strings.TrimSpace(status)

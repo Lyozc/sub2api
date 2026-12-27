@@ -229,6 +229,11 @@ func (s *Store) plan(key projectKey, doc *document, nodeIDs []string) (Preflight
 		if len(job.Prompt) == 0 || len(job.Prompt) > 24000 {
 			addError(id, fmt.Errorf("%w: a nonempty prompt of at most 24000 bytes is required", ErrInvalid))
 		}
+		if node.Type == "video" {
+			if err := validateVideoPrompt(params, references > 0, job.Prompt); err != nil {
+				addError(id, err)
+			}
+		}
 		order = append(order, id)
 		report.Nodes = append(report.Nodes, preview)
 		if node.Type == "image" {

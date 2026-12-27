@@ -7,12 +7,14 @@
  */
 import { computed, reactive, ref, toRaw } from 'vue'
 import { videoSubmissionKey, studioId } from './studioIdentity'
+import { videoPhase, verifiedVideo, maxVideoBytes } from './videoDelivery'
+import { catalogFailure } from './imageDelivery'
 import { i18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
 import { isGrokImageModel } from './studioModels'
 import { openStudioHistoryDb } from './studioHistory'
-import { GROK_VIDEO_RESOLUTIONS, videoCapabilities, videoDurationAllowed, videoAspectRatio, videoAudioAllowed, type VideoCapabilities, type VideoCapabilitySet } from './videoModelCapabilities'
+import { GROK_VIDEO_RESOLUTIONS, videoCapabilities, videoDurationAllowed, videoAspectRatio, videoAudioAllowed, type VideoCapabilities, type VideoCapabilitySet, type VideoResolution } from './videoModelCapabilities'
 import { prepareVideoFirstFrame, VideoFrameError } from './videoFirstFrame'
 
 import { emptyVideoReferences, copyVideoReferences, validateVideoReferences, publicReferenceURL, type VideoReferenceAsset, type VideoReferences } from './videoReferences'
@@ -58,7 +60,7 @@ function toOptions(ids: string[]): VideoModelOption[] {
 
 export interface KlingVideoSettings {
   mode: 'std' | 'pro'
-  resolution: '' | '720p' | '1080p' | '4k'
+  resolution: '' | '480p' | '720p' | '1080p' | '4k'
   sound: '' | 'on' | 'off'
   negativePrompt: string
   cfgScale: number | null
@@ -159,7 +161,7 @@ export const model = ref(FALLBACK_VIDEO_MODELS[0])
 export const modelGroupId = ref<number | null>(null)
 export const initError = ref('')
 export const mode = ref<'t2v' | 'i2v'>('t2v')
-export const resolution = ref<'' | '360p' | '480p' | '720p' | '1080p'>('720p')
+export const resolution = ref<VideoResolution>('720p')
 export const videoSize = ref('auto')
 export const seconds = ref(6)
 export const quantity = ref(1)
@@ -380,11 +382,14 @@ export async function loadModels() {
     const body = await res.json().catch(() => null) as { message?: string; error?: { message?: string }; data?: VideoModelOption[] } | null
     if (!isCurrentSession(session)) return
     if (!res.ok) {
-      throw new Error(body?.message || body?.error?.message || `HTTP ${res.status}`)
+      throw new Error(catalogFailure(res.status, body))
     }
-    const options = (body?.data || []).filter(o => o && o.id && VIDEO_MODEL_PATTERN.test(o.id) && !/image/i.test(o.id) && !isGrokImageModel(o.id))
+    if (!Array.isArray(body?.data)) throw new Error(t('imageStudio.modelListUnavailable'))
+    const options = body.data.filter(o => o && o.id && VIDEO_MODEL_PATTERN.test(o.id) && !/image/i.test(o.id) && !isGrokImageModel(o.id))
     if (!options.length) throw new Error(t('videoStudio.noModels'))
     models.value = options
+    // A draft may refer to a group whose price or availability changed.
+    // Preserve its selection until the user explicitly picks a replacement.
     if (modelGroupId.value == null) {
       if (!models.value.some(o => o.id === model.value)) model.value = models.value[0].id
       modelGroupId.value = models.value.find(o => o.id === model.value)?.group_id ?? null
@@ -395,6 +400,7 @@ export async function loadModels() {
     const msg = err instanceof DOMException && err.name === 'AbortError'
       ? t('imageStudio.timeout')
       : (err instanceof Error ? err.message : t('videoStudio.initFailed'))
+    models.value = []
     initError.value = msg
   }
 }
@@ -542,7 +548,8 @@ type DreaminaReceipt = TaskStatus & {
 
 function dreaminaURL(task: VideoTask, path: string) {
   if (!task.groupId || task.groupId <= 0) throw new Error(t('videoStudio.chooseModel'))
-  return api(`${DREAMINA_PATH}/${path}?group_id=${task.groupId}`)
+  const modelQuery = path === 'assets' ? '&model=' + encodeURIComponent(task.model) : ''
+  return api(DREAMINA_PATH + '/' + path + '?group_id=' + task.groupId + modelQuery)
 }
 
 function dreaminaTaskPath(task: VideoTask) {
@@ -562,6 +569,8 @@ async function dreaminaJSON<T extends Pick<TaskStatus, 'error'> & { message?: st
   const headers = { ...sessionAuthHeader(task), ...init?.headers }
   const response = await fetch(dreaminaURL(task, path), { ...init, headers })
   const body = await response.json().catch(() => null) as T | null
+  if (path.startsWith('tasks/')) checkVideoAccess(response.status)
+  if (response.ok && !body) throw new Error(t('videoStudio.invalidStatus'))
   if (!response.ok || !body)
     throw new Error((typeof body?.error === 'string' ? body.error : body?.error?.message) || body?.message || `HTTP ${response.status}`)
   return body
@@ -664,12 +673,20 @@ export async function approveDreaminaVideo(taskId: number) {
   await runTask(task)
 }
 
+class VideoAccessError extends Error {}
+
+function checkVideoAccess(status: number) {
+  if (status === 401) throw new VideoAccessError(t('videoStudio.sessionExpired'))
+  if (status === 403) throw new VideoAccessError(t('videoStudio.taskForbidden'))
+  if (status === 404 || status === 410) throw new VideoAccessError(t('videoStudio.taskMissing'))
+}
+
 function taskPhase(st: TaskStatus): 'pending' | 'processing' | 'done' | 'failed' {
-  const s = String(st.status || st.state || '').toLowerCase()
-  if (s === 'done' || s === 'succeeded' || s === 'completed' || s === 'success') return 'done'
-  if (s === 'failed' || s === 'error' || s === 'expired' || s === 'cancelled') return 'failed'
-  if (s === 'processing' || s === 'running' || s === 'generating') return 'processing'
-  return 'pending'
+  const phase = videoPhase(st.status || st.state)
+  if (!phase || (st.error && phase !== 'failed' && st.status !== 'submission_unknown' && st.state !== 'submission_unknown')) {
+    throw new Error(t('videoStudio.invalidStatus'))
+  }
+  return phase
 }
 
 function taskGroupHeaders(task: VideoTask): Record<string, string> {
@@ -691,8 +708,10 @@ async function pollTask(task: VideoTask): Promise<{ phase: VideoTask['status']; 
       headers: { ...sessionAuthHeader(task), ...taskGroupHeaders(task) }, signal: controller.signal,
     })
     const body = await res.json().catch(() => null) as (TaskStatus & { message?: string }) | null
+    checkVideoAccess(res.status)
     if (!res.ok) throw new Error(typeof body?.error === 'string' ? body.error : body?.error?.message || body?.message || `HTTP ${res.status}`)
-    return { phase: taskPhase(body || {}), statusRaw: body || {} }
+    if (!body) throw new Error(t('videoStudio.invalidStatus'))
+    return { phase: taskPhase(body), statusRaw: body }
   } finally { window.clearTimeout(timer); pollControllers.delete(task.taskId) }
 
 }
@@ -720,15 +739,20 @@ async function fetchVideoBlob(task: VideoTask): Promise<Blob> {
           task.dreaminaContentUnavailable = true
           throw new Error(t('videoStudio.dreaminaContentUnavailable'))
         }
+        checkVideoAccess(res.status)
         const body = await res.json().catch(() => null) as { error?: { message?: string }; message?: string } | null
         throw new Error(body?.error?.message || body?.message || t('videoStudio.contentFailed'))
       }
-      const blob = await res.blob()
-      if (task.provider === 'dreamina' && (!blob.size || !blob.type.startsWith('video/'))) throw new Error(t('videoStudio.contentFailed'))
+      if (res.status === 206 || Number(res.headers?.get('Content-Length')) > maxVideoBytes) {
+        await res.body?.cancel().catch(() => undefined)
+        throw new VideoAccessError(t('videoStudio.invalidContent'))
+      }
+      const blob = await verifiedVideo(await res.blob(), res.headers)
+      if (!blob) throw new VideoAccessError(t('videoStudio.invalidContent'))
       return blob
     } catch (err) {
       if (!isCurrentSession(task)) throw new StudioSessionChangedError()
-      if (task.dreaminaContentUnavailable) throw err
+      if (task.dreaminaContentUnavailable || err instanceof VideoAccessError) throw err
       lastErr = err instanceof DOMException && err.name === 'AbortError'
         ? new Error(t('videoStudio.downloadTimeout'))
         : err
@@ -866,6 +890,9 @@ async function runTask(task: VideoTask) {
           const submitted = await submitTask(task)
           if (!isCurrentSession(task)) return
           task.remoteId = submitted.remoteId
+          await Promise.resolve(taskPersister?.()).catch(() => {
+            if (isCurrentSession(task)) appStore().showError(t('videoStudio.saveFailed'))
+          })
         } catch (error) {
           if (!isCurrentSession(task)) return
           if (!task.submissionUnconfirmed || stoppedTasks.has(task.taskId)) throw error
@@ -902,7 +929,7 @@ async function runTask(task: VideoTask) {
         if (!isCurrentSession(task)) return
         // 网络抖动容错:连续多次失败才判死
         pollErrors++
-        if (pollErrors >= MAX_POLL_ERRORS) throw pollErr
+        if (pollErr instanceof VideoAccessError || pollErrors >= MAX_POLL_ERRORS) throw pollErr
         continue
       }
       if (statusRaw.status === 'submission_unknown' || statusRaw.state === 'submission_unknown') {
@@ -921,6 +948,9 @@ async function runTask(task: VideoTask) {
         task.upstreamDone = true
         if (task.provider === 'flow') task.canExtend = statusRaw.can_extend === true
         tasks.value = [...tasks.value]
+        await Promise.resolve(taskPersister?.()).catch(() => {
+          if (isCurrentSession(task)) appStore().showError(t('videoStudio.saveFailed'))
+        })
         await finishDownload(task)
         return
       }
@@ -1037,8 +1067,8 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
   }
   const selectedOption = models.value.find(o => o.id === model.value && o.group_id === modelGroupId.value)
     || (modelGroupId.value == null ? models.value.find(o => o.id === model.value) : undefined)
-  if (modelGroupId.value != null && !selectedOption) return []
-  if (prompt.value.trim().length > caps.prompt_max) { appStore().showError(t('videoStudio.promptTooLong',{ max: caps.prompt_max })); return [] }
+  if (modelGroupId.value != null && !selectedOption) { appStore().showError(t('videoStudio.chooseModel')); return [] }
+  if (Array.from(prompt.value.trim()).length > caps.prompt_max) { appStore().showError(t('videoStudio.promptTooLong',{ max: caps.prompt_max })); return [] }
   const references = mode.value === 'i2v' && hasKlingReferenceControls() ? activeKlingReferences() : undefined
   if (references) {
     const error=selectedReferenceError(references,caps)
@@ -1111,6 +1141,8 @@ async function finishDownload(task: VideoTask) {
   try {
     const blob = await fetchVideoBlob(task)
     if (!isCurrentSession(task)) return
+    task.error = undefined
+    task.failureKind = undefined
     task.blob = blob
     task.videoUrl = URL.createObjectURL(blob)
     task.status = 'done'

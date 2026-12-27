@@ -305,7 +305,7 @@ func DreaminaVideoStudioUnitPrices(model string, group *Group) map[string]float6
 	multiplier := math.Max(0, resolveVideoRateMultiplier(&APIKey{Group: group}, group.RateMultiplier))
 	prices := map[string]float64{}
 	for _, resolution := range []string{"360p", "480p", "720p", "1080p", "2k", "4k"} {
-		if price := dreaminaVideoUnitPrice(model, resolution, group); price != nil {
+		if price := dreaminaVideoUnitPrice(model, resolution, group); MediaPriceConfigured(price) {
 			prices[resolution] = *price * multiplier
 		}
 	}

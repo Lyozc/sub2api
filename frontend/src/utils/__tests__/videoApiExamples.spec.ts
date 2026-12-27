@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { videoExamples, videoFollowup, videoPayload, videoProvider, videoSnippet } from '../videoApiExamples'
+import { imageTaskSnippet, videoExamples, videoFollowup, videoPayload, videoProvider, videoSnippet } from '../videoApiExamples'
 
 describe('unified video docs', () => {
   it('routes by provider without replacing other media protocols', () => {
@@ -29,6 +29,14 @@ describe('unified video docs', () => {
       expect(code).not.toContain('approved_credit_ceiling')
       expect(videoFollowup('https://test.invalid', lang, 'approve')).toContain('approved_credit_ceiling')
       expect(videoFollowup('https://test.invalid', lang, 'download')).toContain('/content')
+    }
+  })
+  it('shows the shared image endpoint and requires explicit approval outside the sample', () => {
+    for (const language of ['curl', 'Python', 'JavaScript'] as const) {
+      const code = imageTaskSnippet('https://test.invalid/v1/', language, 'seedream_4.7', 'a red cup')
+      expect(code).toContain('https://test.invalid/v1/images/generations')
+      expect(code).toContain('Idempotency-Key')
+      expect(code).not.toContain('approved_credit_ceiling')
     }
   })
 })

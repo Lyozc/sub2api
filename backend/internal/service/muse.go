@@ -171,7 +171,7 @@ func museVideoStatus(body []byte, id, proxyURL string) (gin.H, bool, error) {
 		return nil, false, fmt.Errorf("unexpected Muse task ID")
 	}
 	out := gin.H{"id": id, "request_id": id, "progress": min(100, max(0, int(gjson.GetBytes(body, "progress").Int())))}
-	switch gjson.GetBytes(body, "status").String() {
+	switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "status").String())) {
 	case "completed", "done", "succeeded", "success":
 		if strings.TrimSpace(firstNonEmpty(gjson.GetBytes(body, "video.url").String(), gjson.GetBytes(body, "result.url").String(), gjson.GetBytes(body, "url").String())) == "" {
 			return nil, false, fmt.Errorf("missing Muse video output")
@@ -182,7 +182,7 @@ func museVideoStatus(body []byte, id, proxyURL string) (gin.H, bool, error) {
 		out["url"] = proxyURL
 		out["result"] = gin.H{"url": proxyURL}
 		return out, true, nil
-	case "failed", "cancelled", "canceled", "expired", "error":
+	case "failed", "failure", "cancelled", "canceled", "expired", "error", "rejected", "denied", "blocked", "moderated", "aborted":
 		out["status"] = "failed"
 		out["error"] = gin.H{"message": "Muse video generation failed"}
 	case "pending", "queued", "processing", "running", "in_progress":
@@ -304,6 +304,14 @@ func (s *OpenAIGatewayService) ForwardMuseMedia(ctx context.Context, c *gin.Cont
 		}
 		if done {
 			result.VideoCount = 1
+			// Only trust explicit output metadata in seconds. A request echo
+			// or an out-of-range value must not replace the accepted quote.
+			for _, path := range []string{"video.duration", "result.duration"} {
+				if d := gjson.GetBytes(body, path); d.Type == gjson.Number && d.Int() > 0 && d.Int() <= 30 && float64(d.Int()) == d.Float() {
+					result.VideoDurationSeconds = int(d.Int())
+					break
+				}
+			}
 		}
 		c.JSON(http.StatusOK, status)
 	default:

@@ -41,7 +41,7 @@ func TestForwardGrokMediaContentDownloadsRelayPublicVideoWithoutCredentials(t *t
 		return &http.Response{
 			StatusCode: http.StatusPartialContent,
 			Header:     http.Header{"Content-Type": {"video/mp4"}, "Content-Range": {"bytes 0-12/100"}, "Content-Length": {"13"}},
-			Body:       io.NopCloser(strings.NewReader("video-payload")),
+			Body:       io.NopCloser(strings.NewReader(testMP4[:13])),
 		}, nil
 	})
 	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
@@ -50,7 +50,7 @@ func TestForwardGrokMediaContentDownloadsRelayPublicVideoWithoutCredentials(t *t
 	require.NoError(t, err)
 	require.Equal(t, 1, result.VideoCount)
 	require.Equal(t, http.StatusPartialContent, recorder.Code)
-	require.Equal(t, "video-payload", recorder.Body.String())
+	require.Equal(t, testMP4[:13], recorder.Body.String())
 	require.Equal(t, "bytes 0-12/100", recorder.Header().Get("Content-Range"))
 	require.Len(t, upstream.requests, 1, "the broken relay content path must not be requested")
 	require.Equal(t, "Bearer upstream-key", upstream.requests[0].Header.Get("Authorization"))
@@ -89,13 +89,13 @@ func TestForwardGrokMediaContentPublicRelayCompletionRemainsBillable(t *testing.
 		t.Run(body, func(t *testing.T) {
 			upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse(body)}
 			installGrokPublicVideoTransport(t, func(*http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"video/mp4"}}, Body: io.NopCloser(strings.NewReader("video-payload"))}, nil
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"video/mp4"}}, ContentLength: int64(len(testMP4)), Body: io.NopCloser(strings.NewReader(testMP4))}, nil
 			})
 			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
 			c, recorder := grokMediaContentTestContext(http.MethodGet, "/v1/videos/task-1/content", nil)
 			result, err := svc.ForwardGrokMedia(context.Background(), c, grokMediaContentTestAccount(), GrokMediaEndpointVideoContent, "task-1", nil, "")
 			require.NoError(t, err)
-			require.Equal(t, "video-payload", recorder.Body.String())
+			require.Equal(t, testMP4, recorder.Body.String())
 			require.Equal(t, 1, result.VideoCount)
 			require.Equal(t, "grok-imagine-video", result.Model)
 			require.Equal(t, 4, result.VideoDurationSeconds)

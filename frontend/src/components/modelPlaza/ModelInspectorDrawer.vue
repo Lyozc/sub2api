@@ -221,8 +221,9 @@ import { useClipboard } from '@/composables/useClipboard'
 import { useStudioDialog } from '@/composables/useStudioDialog'
 import { useAppStore, useAuthStore } from '@/stores'
 import { maskApiKey } from '@/utils/maskApiKey'
+import { isMediaGroup } from '@/utils/keyGroupProviders'
 import { platformLabel } from '@/utils/platformColors'
-import { videoPayload, videoProvider, videoSnippet } from '@/utils/videoApiExamples'
+import { imageTaskSnippet, videoPayload, videoProvider, videoSnippet } from '@/utils/videoApiExamples'
 
 export interface MatrixModelGroupOption {
   groupId: number
@@ -315,7 +316,16 @@ const estimatedOfficialCost = computed<string | null>(() => {
 
 type SnippetTabId = 'anthropic' | 'gemini' | 'openai' | 'media' | 'python' | 'claude_code'
 
-const userKeys = ref<ApiKey[]>([])
+const loadedKeys = ref<ApiKey[]>([])
+const mediaPlatform = computed(() => {
+  const category = props.entry?.category
+  return category === 'image' || category === 'video' ? `media_${category}` : null
+})
+const userKeys = computed(() => loadedKeys.value.filter(key => {
+  const platform = key.group?.platform
+  if (isMediaGroup(platform)) return platform === mediaPlatform.value
+  return !mediaPlatform.value || key.group_id === activeGroup.value?.groupId
+}))
 const keysLoadedOnce = ref(false)
 const selectedKeySelection = ref<string>('placeholder')
 const activeSnippetTab = ref<SnippetTabId>('openai')
@@ -324,11 +334,11 @@ async function ensureUserKeysLoaded() {
   if (keysLoadedOnce.value || !authStore.isAuthenticated) return
   keysLoadedOnce.value = true
   try {
-    const res = await keysAPI.list(1, 20, { status: 'active' })
-    userKeys.value = (res.items || []).filter((k) => k.status === 'active')
+    const res = await keysAPI.list(1, 100, { status: 'active' })
+    loadedKeys.value = (res.items || []).filter((k) => k.status === 'active')
     syncBestKeyForGroup()
   } catch {
-    userKeys.value = []
+    loadedKeys.value = []
   }
 }
 
@@ -340,7 +350,8 @@ function syncBestKeyForGroup() {
   const gid = activeGroup.value?.groupId
   const exact = gid != null ? userKeys.value.find((k) => k.group_id === gid) : undefined
   const unbound = userKeys.value.find((k) => k.group_id == null)
-  const chosen = exact || unbound || userKeys.value[0]
+  const shared = mediaPlatform.value ? userKeys.value.find(k => k.group?.platform === mediaPlatform.value) : undefined
+  const chosen = shared || exact || unbound || userKeys.value[0]
   selectedKeySelection.value = chosen ? String(chosen.id) : 'placeholder'
 }
 
@@ -414,6 +425,9 @@ function buildModelSnippet(apiKey: string): string {
   const e = props.entry
   const model = e?.name || 'claude-sonnet-4-5'
   const host = baseUrl.value
+  if (e?.category === 'image' && (['kling', 'dreamina'].includes(e.platform) || /^(kling-image|kolors|seedream)/i.test(model))) {
+    return imageTaskSnippet(host, activeSnippetTab.value === 'python' ? 'Python' : 'curl', model, t('videoDocs.sample'), apiKey)
+  }
   const provider = e?.category === 'video' && videoProvider(e.platform, model)
   if (provider) {
     return videoSnippet(host, activeSnippetTab.value === 'python' ? 'Python' : 'curl',
@@ -440,12 +454,14 @@ function buildModelSnippet(apiKey: string): string {
   }'`
     case 'media':
       if (e?.category === 'video') {
-        return `curl ${host}/v1/videos/generations \\
+        return `curl ${host}/v1/videos \\
   -H "Authorization: Bearer ${apiKey}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "model": "${model}",
-    "prompt": "Cinematic sunrise over misty mountains, smooth drone shot"
+    "prompt": "Cinematic sunrise over misty mountains, smooth drone shot",
+    "duration": 5,
+    "resolution": "720p"
   }'`
       }
       return `curl ${host}/v1/images/generations \\
@@ -472,9 +488,9 @@ print(img.data[0].url)`
         return `import requests
 
 resp = requests.post(
-    "${host}/v1/videos/generations",
+    "${host}/v1/videos",
     headers={"Authorization": "Bearer ${apiKey}"},
-    json={"model": "${model}", "prompt": "Cinematic sunrise over misty mountains"},
+    json={"model": "${model}", "prompt": "Cinematic sunrise over misty mountains", "duration": 5, "resolution": "720p"},
 )
 print(resp.json())`
       }

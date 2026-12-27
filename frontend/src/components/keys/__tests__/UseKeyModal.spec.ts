@@ -40,6 +40,20 @@ describe('UseKeyModal', () => {
     saveAsMock.mockClear()
   })
 
+  it.each(['media_image', 'media_video'])('documents the scoped %s API without exposing a key', (platform) => {
+    const wrapper = mount(UseKeyModal, {
+      props: { show: true, apiKey: 'secret-test-key', baseUrl: 'https://example.com/v1/', platform },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' } } }
+    })
+    expect(wrapper.text()).toContain('https://example.com/v1')
+    expect(wrapper.text()).not.toContain('v1/v1')
+    expect(wrapper.text()).not.toContain('secret-test-key')
+    expect(wrapper.text()).toContain('GET /models')
+    expect(wrapper.text()).toContain(platform === 'media_image' ? 'POST /images/generations' : 'GET /videos/{id}/content')
+    expect(wrapper.text()).not.toContain(platform === 'media_image' ? '/videos' : '/images')
+    wrapper.unmount()
+  })
+
   it('shows only Claude Code for Claude Code-only groups', async () => {
     const wrapper = mount(UseKeyModal, {
       props: {

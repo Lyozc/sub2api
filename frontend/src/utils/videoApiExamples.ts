@@ -36,7 +36,15 @@ export function videoPayload(provider: VideoProvider, model: string, prompt: str
 const shellQuote = (s: string) => "'" + s.split("'").join("'\\''") + "'"
 
 export function videoSnippet(host: string, language: VideoLanguage, payload: object, key = '$SUB2API_KEY') {
-  const endpoint = host.replace(/\/+$/, '').replace(/\/v1$/, '') + '/v1/videos'
+  return mediaSubmissionSnippet(host, language, payload, key, '/videos')
+}
+
+export function imageTaskSnippet(host: string, language: VideoLanguage, model: string, prompt: string, key = '$SUB2API_KEY') {
+  return mediaSubmissionSnippet(host, language, { model, prompt, n: 1 }, key, '/images/generations')
+}
+
+function mediaSubmissionSnippet(host: string, language: VideoLanguage, payload: object, key: string, path: '/videos' | '/images/generations') {
+  const endpoint = host.replace(/\/+$/, '').replace(/\/v1$/, '') + '/v1' + path
   const body = JSON.stringify(payload, null, 2)
   const env = key === '$SUB2API_KEY'
   if (language === 'curl') return [

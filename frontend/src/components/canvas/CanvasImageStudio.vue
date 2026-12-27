@@ -59,10 +59,10 @@
         ></textarea>
       </div>
 
-      <ImageSetPlan />
+      <ImageSetPlan v-if="!imageCaps" />
 
       <!-- 参考图 -->
-      <div>
+      <div v-if="!imageCaps">
         <div class="mb-1 flex items-center justify-between">
           <label class="text-xs font-medium text-gray-500">{{ t('canvas.refImages') }}</label>
           <div class="flex gap-1">
@@ -90,16 +90,24 @@
       <div>
         <label class="mb-1 block text-xs font-medium text-gray-500">{{ t('imageStudio.model') }}</label>
         <select v-model="model" class="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-primary-500 dark:border-dark-600 dark:bg-dark-800">
-          <option v-for="mo in models" :key="mo.id + ':' + mo.group_id" :value="mo.id">{{ mo.id }}{{ mo.group_name ? ' · ' + mo.group_name : '' }}</option>
+          <option v-for="mo in models" :key="mo.id + ':' + mo.group_id" :value="mo.id">{{ mo.id }}</option>
         </select>
       </div>
-      <div v-if="!initError && !models.length" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200" role="alert">
-        <p>{{ t('imageStudio.noModelsRecovery') }}</p>
+      <div v-if="initError || !models.length" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200" role="alert">
+        <p>{{ initError || t('imageStudio.noModelsRecovery') }}</p>
         <button type="button" class="mt-2 inline-flex min-h-8 items-center gap-1 rounded-md border border-current px-2 font-semibold" @click="retryInit">{{ t('imageStudio.retryInit') }}</button>
       </div>
 
       <!-- 高级参数(质量/尺寸/宽高比) -->
-      <ImageAdvancedParams />
+      <div v-if="imageCaps" class="space-y-2 text-xs text-slate-600 dark:text-slate-300">
+        <p>{{ t('imageStudio.textOnlyHint') }}</p>
+        <label class="block">{{ t('canvasChat.resolution') }}
+          <select v-model="size" class="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 dark:border-dark-600 dark:bg-dark-800">
+            <option v-for="res in imageCaps.resolutions" :key="res" :value="res">{{ res.toUpperCase() }}</option>
+          </select>
+        </label>
+      </div>
+      <ImageAdvancedParams v-else />
       <div v-if="false" class="rounded-lg border border-gray-200 dark:border-dark-600">
         <button type="button" class="flex w-full items-center justify-between px-2 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 dark:hover:text-gray-300" @click="toggleAdvanced">
           <span>{{ t('canvas.advancedParams') }}<span v-if="!isAdvancedDefault" class="ml-1 text-[10px] text-primary-500">●</span></span>
@@ -156,7 +164,7 @@
         @click="generateBatch"
       >
         <span v-if="generating" class="mr-1 inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white"></span>
-        {{ generating ? t('imageStudio.generating') : t('imageStudio.generateN', { n: plannedImageCount }) }}
+        {{ generating ? t('imageStudio.generating') : imageCaps?.approval ? t('imageStudio.requestQuote') : t('imageStudio.generateN', { n: plannedImageCount }) }}
       </button>
       <button v-if="generating" type="button" :disabled="batchCancelRequested" class="text-xs text-gray-500 disabled:opacity-50" @click="cancelBatch">{{ t(batchCancelRequested ? 'imageStudio.cancelling' : 'imageStudio.stopBatch') }}</button>
       </div>
@@ -190,7 +198,8 @@
             <template v-else-if="slot.status === 'failed'">
               <div class="flex aspect-square w-full flex-col items-center justify-center gap-1 bg-red-50 p-2 text-center dark:bg-red-900/20">
                 <span class="line-clamp-3 text-[10px] text-red-500">{{ slot.error || t('imageStudio.generateFailed') }}</span>
-                <button type="button" :disabled="generating" class="text-[10px] text-primary-500 underline disabled:opacity-50" @click="retrySlot(slot.slotId)">{{ t('imageStudio.retry') }}</button>
+                <button type="button" :disabled="generating" class="min-h-9 text-xs text-primary-700 underline disabled:opacity-50 dark:text-primary-300" @click="retrySlot(slot.slotId)">{{ t(slot.receiptId ? 'imageStudio.recoverOriginal' : 'imageStudio.retry') }}</button>
+                <button v-if="slot.receiptId" type="button" :disabled="generating" class="min-h-9 text-xs text-slate-600 underline disabled:opacity-50 dark:text-slate-300" @click="generateAgain(slot.slotId)">{{ t('imageStudio.generateAgain') }}</button>
               </div>
             </template>
             <template v-else-if="slot.status === 'queued' || slot.status === 'blocked' || slot.status === 'cancelled'">
@@ -223,15 +232,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
+import { confirmStudio } from '@/composables/useStudioConfirm'
 import StudioLegacyHistory from './StudioLegacyHistory.vue'
 import ImageSetPlan from './ImageSetPlan.vue'
 import ImageAdvancedParams from './ImageAdvancedParams.vue'
 import {
   MODES, QUALITIES, IMAGE_MODEL_PATTERN,
-  models, model, initError, retryInit,
+  models, model, initError, retryInit, mode, quantity, size,
   quality,
   prompt, refItems, addRefFiles, removeRefItem,
   batch, generating, elapsed, generateBatch, clearFailed, removeSlot, retrySlot,
@@ -250,6 +260,16 @@ void MODES
 
 const viewer = ref<{ url: string; prompt: string } | null>(null)
 const selected = ref(new Set<number>())
+const imageCaps = computed(() => models.value.find(item => item.id === model.value)?.image_capabilities)
+watch(imageCaps, (caps, previous) => {
+  if (caps) {
+    mode.value = 't2i'
+    quantity.value = 1
+    quality.value = 'auto'
+    imageSetEnabled.value = false
+    size.value = caps.default_resolution
+  } else if (previous) size.value = 'auto'
+}, { immediate: true })
 const align16 = ref(true)
 const widthInput = ref(1024)
 const heightInput = ref(1024)
@@ -346,8 +366,6 @@ function ratioActive(r: { w: number; h: number }): boolean {
   if (!w || !h) return false
   return Math.abs(w / h - r.w / r.h) < 0.02
 }
-// 引擎的 size ref 在组件内以别名使用
-import { size } from '@/composables/useImageStudioEngine'
 
 function toggleSelect(id: number) {
   const next = new Set(selected.value)
@@ -423,4 +441,7 @@ void IMAGE_MODEL_PATTERN
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
 })
+async function generateAgain(id: number) {
+  if (await confirmStudio({ message: t('canvasChat.confirmRetryDelivery'), confirmText: t('imageStudio.generateAgain') })) await retrySlot(id, true)
+}
 </script>

@@ -55,3 +55,27 @@ func TestOverlongGrokVideoDoesNotEnqueuePrerequisite(t *testing.T) {
 		t.Fatalf("unsupported video enqueued %d jobs, including a potentially billable prerequisite", len(after.Jobs))
 	}
 }
+
+func TestCanvasVideoModeLimits(t *testing.T) {
+	for _, tc := range []struct {
+		model, res, size string
+		seconds, refs    int
+		valid            bool
+	}{
+		{"veo-3.1-fast", "1080p", "auto", 10, 0, false},
+		{"veo-3.1-fast", "720p", "1280x720", 6, 0, true},
+		{"veo-3.1-fast", "720p", "auto", 8, 1, false},
+		{"veo-3.1-fast", "720p", "1:1", 6, 0, false},
+		{"kling-v4-5-preview", "720p", "auto", 6, 0, false},
+		{"kling-v4-5-preview", "1080p", "auto", 45, 0, true},
+		{"muse-video-2.0", "480p", "auto", 6, 0, false},
+		{"muse-video-2.0", "720p", "auto", 30, 0, true},
+		{"omni-1.2-flash", "360p", "9:16", 3, 0, true},
+		{"seedance_2.5_flash", "480p", "auto", 6, 0, false},
+	} {
+		raw, _ := json.Marshal(map[string]any{"group_id": 1, "model": tc.model, "resolution": tc.res, "size": tc.size, "seconds": tc.seconds})
+		if err := ValidateGenerationParams("video", raw, tc.refs); (err == nil) != tc.valid {
+			t.Errorf("%+v got %v", tc, err)
+		}
+	}
+}

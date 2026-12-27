@@ -25,7 +25,7 @@ function response(text = 'generated image', ok = true): Response {
   return {
     ok,
     json: async () => ok
-      ? { data: [{ b64_json: btoa(text) }] }
+      ? { data: [{ b64_json: btoa('GIF89a' + text) }] }
       : { error: { message: text } }
   } as Response
 }
@@ -39,7 +39,7 @@ function deferred<T>() {
 function fileText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
+    reader.onload = () => resolve(String(reader.result).replace(/^GIF89a/, ''))
     reader.onerror = () => reject(reader.error)
     reader.readAsText(file)
   })

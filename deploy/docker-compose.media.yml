@@ -1,0 +1,9 @@
+# Optional overlay for hosts running a preloaded, immutable local build.
+# Merge with the site's existing compose file, never run this file alone.
+services:
+  sub2api:
+    image: "${SUB2API_MEDIA_IMAGE_REF:?Set the verified local image reference before enabling this overlay}"
+    pull_policy: never
+    environment:
+      SUB2API_MEDIA_IMAGE_SOURCES: "${SUB2API_MEDIA_IMAGE_SOURCES:-}"
+      SUB2API_MEDIA_VIDEO_SOURCES: "${SUB2API_MEDIA_VIDEO_SOURCES:-}"

@@ -193,6 +193,12 @@ func KlingStudioResponse(endpoint KlingEndpoint, result *KlingTaskResult) gin.H 
 		status = "failed"
 	case "submission_unknown":
 		status = "submission_unknown"
+	case "submitted", "pending", "queued", "waiting", "created", "accepted":
+		status = "pending"
+	default:
+		if klingIsQuery(endpoint) {
+			status = "unknown"
+		}
 	}
 	out := gin.H{"id": KlingStudioTaskID(endpoint, result.TaskID), "status": status, "progress": progress}
 	if status == "failed" || status == "submission_unknown" {

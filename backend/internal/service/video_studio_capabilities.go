@@ -2,9 +2,7 @@ package service
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -13,85 +11,17 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/videocaps"
 	"github.com/tidwall/gjson"
 	_ "golang.org/x/image/webp"
 )
 
-// Verified model schemas, shared with the frontend. Keep mode-specific limits:
-// image-to-video may inherit its aspect ratio from the first frame.
-//
-//go:embed video_capabilities.json
-var videoCapabilitiesJSON []byte
+type VideoCapabilities = videocaps.VideoCapabilities
+type VideoReferenceLimits = videocaps.VideoReferenceLimits
 
-type VideoCapabilities struct {
-	Durations            []int                 `json:"durations"`
-	Resolutions          []string              `json:"resolutions"`
-	DefaultResolution    string                `json:"default_resolution"`
-	Ratios               []string              `json:"ratios"`
-	Modes                []string              `json:"modes"`
-	Sound                bool                  `json:"sound"`
-	AudioResolutions     []string              `json:"audio_resolutions"`
-	NegativePrompt       bool                  `json:"negative_prompt"`
-	CFGScale             bool                  `json:"cfg_scale"`
-	PromptMax            int                   `json:"prompt_max"`
-	ImageMaxBytes        int                   `json:"image_max_bytes"`
-	ImageMinEdge         int                   `json:"image_min_edge"`
-	ImageMinAspect       float64               `json:"image_min_aspect,omitempty"`
-	ImageMaxAspect       float64               `json:"image_max_aspect,omitempty"`
-	ImageMaxEdge         int                   `json:"image_max_edge,omitempty"`
-	References           *VideoReferenceLimits `json:"references,omitempty"`
-	MinReferences        int                   `json:"min_references,omitempty"`
-	MaxVideos            int                   `json:"max_videos,omitempty"`
-	MaxAudios            int                   `json:"max_audios,omitempty"`
-	RequiresImageOrVideo bool                  `json:"requires_image_or_video,omitempty"`
-	ReferenceCounts      []int                 `json:"reference_counts,omitempty"`
-}
-
-var videoCapabilities = func() map[string]map[string]VideoCapabilities {
-	var result map[string]map[string]VideoCapabilities
-	if err := json.Unmarshal(videoCapabilitiesJSON, &result); err != nil {
-		panic(err)
-	}
-	return result
-}()
-
-func VideoCapabilityModelID(model string) string {
-	id := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(model), "_", "-"))
-	if id == "muse-video-2.0" {
-		return "muse-video"
-	}
-	if strings.HasPrefix(id, "kling-") {
-		id = strings.TrimPrefix(id, "kling-video-")
-		id = strings.TrimPrefix(id, "kling-")
-		id = strings.TrimPrefix(id, "v")
-		id = strings.ReplaceAll(id, ".", "-")
-		if id == "3" || id == "4" {
-			id += "-0"
-		}
-		if id == "4-flash" {
-			id = "4-0-flash"
-		}
-		if id == "3-omni" || id == "3-turbo" {
-			id = "3-0-" + strings.TrimPrefix(id, "3-")
-		}
-		if id == "2-5-turbo" {
-			id = "2-5"
-		}
-		return "kling-video-" + func() string {
-			if id == "o1" {
-				return id
-			}
-			return "v" + id
-		}()
-	}
-	return id
-}
-
+func VideoCapabilityModelID(model string) string { return videocaps.VideoCapabilityModelID(model) }
 func VideoStudioCapabilities(model string) map[string]VideoCapabilities {
-	if IsFlowModel(model) {
-		return FlowCapabilities(model)
-	}
-	return videoCapabilities[VideoCapabilityModelID(model)]
+	return videocaps.VideoStudioCapabilities(model)
 }
 
 // Only quote prices with a verified billing source. Do not invent a default
@@ -109,9 +39,13 @@ func VideoStudioUnitPrices(model string, group *Group) map[string]float64 {
 		if price == nil && resolution != VideoBillingResolution4K {
 			price = group.GetVideoPrice(resolution)
 		}
-		if price != nil {
+		if MediaPriceConfigured(price) {
 			prices[resolution] = *price * math.Max(0, multiplier)
-		} else if price, ok := getDefaultGrokImagineVideoPrice(model, resolution); ok {
+		} else if price == nil {
+			price, ok := getDefaultGrokImagineVideoPrice(model, resolution)
+			if !ok {
+				continue
+			}
 			prices[resolution] = price * math.Max(0, multiplier)
 		}
 	}
@@ -127,8 +61,12 @@ func ValidateVideoStudioRequest(body []byte) error {
 	if err := ValidateVideoReferences(body); err != nil {
 		return err
 	}
-	caps, known := VideoStudioCapabilities(model)[mode]
+	verified := VideoStudioCapabilities(model)
+	caps, known := verified[mode]
 	if !known {
+		if len(verified) > 0 {
+			return fmt.Errorf("video mode is not supported by %s", model)
+		}
 		return nil
 	} // Custom models are validated by their upstream.
 	d := gjson.GetBytes(body, "duration")

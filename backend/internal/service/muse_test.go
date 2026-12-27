@@ -50,7 +50,7 @@ func TestMuseVideoLifecycle(t *testing.T) {
 	up := &grokMediaContentUpstreamStub{responses: []*http.Response{
 		grokMediaContentStatusResponse(`{"id":"task_1","status":"queued"}`),
 		grokMediaContentStatusResponse(`{"id":"task_1","status":"completed","account":"private","result":{"url":"/v1/media/private.mp4"}}`),
-		{StatusCode: 206, Header: http.Header{"Content-Type": {"video/mp4"}}, ContentLength: 5, Body: io.NopCloser(strings.NewReader("video"))},
+		{StatusCode: 206, Header: http.Header{"Content-Type": {"video/mp4"}, "Content-Range": {"bytes 0-4/100"}}, ContentLength: 5, Body: io.NopCloser(strings.NewReader("video"))},
 	}}
 	s := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: up}
 	a := museTestAccount()

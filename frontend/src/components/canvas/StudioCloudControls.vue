@@ -19,11 +19,10 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { castFiles, characters } from '@/components/home/welcomeCast'
-import { useCloud } from './studioCloud'
+import { characters } from '@/components/home/welcomeCast'
+import { studioCharacterIcons as icons, useCloud } from './studioCloud'
 
 const cloud = useCloud()
 const { t } = useI18n()
 const pauseLabel = computed(() => t(cloud?.paused.value ? 'home.hero.play' : 'home.hero.pause'))
-const icons = ['claude', 'astra', 'gemini', 'deepseek'].map(name => castFiles['./cast/icon-' + name + '.webp'])
 </script>

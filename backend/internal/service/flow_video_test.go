@@ -75,7 +75,7 @@ data: {"choices":[{"delta":{"content":"<video src='` + output + `' data-media-id
 data: [DONE]
 `)}
 	s := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: up}
-	const content = "0000ftypisom"
+	const content = testMP4
 	calls := 0
 	installGrokPublicVideoTransport(t, func(req *http.Request) (*http.Response, error) {
 		calls++

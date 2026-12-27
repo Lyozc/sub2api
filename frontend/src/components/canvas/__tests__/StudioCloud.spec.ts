@@ -36,11 +36,36 @@ function render(standalone = false) {
 afterEach(() => {
   wrapper?.unmount()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
 })
 
 describe('Cloud studio', () => {
-  it('starts with Claude, respects reduced motion and keeps the selection across tabs', async () => {
+  it.each([
+    [0, 'Claude'], [0.25, 'GPT'], [0.5, 'Gemini'], [0.99999, 'DeepSeek']
+  ] as const)('selects a single character for the random draw %s (%s)', (draw, name) => {
+    vi.spyOn(Math, 'random').mockReturnValue(draw)
+    const w = render()
+    const selected = w.findAll('.cloud-controls button[aria-pressed="true"]')
+    expect(selected).toHaveLength(1)
+    expect(selected[0].attributes('title')).toBe(name)
+  })
+
+  it('draws again on studio entry but keeps the current character across modes', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.3)
+    const w = render()
+    random.mockReturnValue(0.9)
+    for (const tab of w.findAll('.studio-mode')) {
+      await tab.trigger('click')
+      expect(cloud.selected.value).toBe(1)
+    }
+    cloud.randomizeCharacter()
+    await nextTick()
+    expect(w.get('.cloud-controls button[aria-pressed="true"]').attributes('title')).toBe('DeepSeek')
+  })
+
+  it('respects reduced motion and keeps a manual selection across tabs', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
     const w = render()
     const buttons = w.findAll('.cloud-controls button[aria-pressed]')
     expect(buttons).toHaveLength(4)

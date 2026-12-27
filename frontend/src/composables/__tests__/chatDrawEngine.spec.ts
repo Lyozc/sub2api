@@ -148,6 +148,12 @@ describe('chat draw engine races', () => {
     expect(e.resolveImageUnitPrice({ unit_prices: { auto: 0.02, '1k': 0.01 } }, '4k')).toBeNull()
     expect(e.effectiveResolution('4k', '1:1', 'svg', false)).toBe('auto')
     expect(e.effectiveResolution('4k', 'auto', 'png', false)).toBe('auto')
+    const tier = e.effectiveResolution('auto', '16:9', 'png', false, 'nano-banana-3')
+    expect(tier).toBe('1k')
+    expect(e.sizeForRatio('16:9', tier)).toBe('1024x576')
+    expect(e.resolveImageUnitPrice({ unit_prices: { auto: 1, '1k': 0.5 } }, tier)).toBe(0.5)
+    expect(e.effectiveResolution('auto', 'auto', 'png', false, 'nano-banana-3')).toBe('auto')
+    expect(e.effectiveResolution('2k', '16:9', 'png', false, 'nano-banana-3')).toBe('2k')
   })
 
   it.each([true, false])('passes Grok geometry to the gateway without OpenAI-only parameters (refs: %s)', async withRefs => {
@@ -852,6 +858,49 @@ describe('chat draw real-world workflow upgrades', () => {
     await settle()
     expect(e.draftText.value).toBe('')
     expect(e.draftRefs.value).toHaveLength(1)
+  })
+
+  it('keeps the delivered image, hides proxy HTML and only sends a new request on explicit retry', async () => {
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    const html = '<!DOCTYPE html> <!--[if lt IE 7]> <html class="no-js ie6 oldie">'
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(html, { status: 524 }))
+      .mockResolvedValueOnce(new Response(' \n \n{"data":[{"b64_json":"AAAA"}]}'))
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }))
+      .mockResolvedValueOnce(new Response('{"data":[{"b64_json":"BBBB"}]}'))
+    vi.stubGlobal('fetch', fetchMock)
+    e.count.value = 2
+    e.draftText.value = 'two shots'
+    await e.sendDraft()
+    await settle()
+    const turn = e.turns.value[0]
+    const [missing, delivered] = turn.images
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls[2][1].method).toBe('GET')
+    expect(fetchMock.mock.calls[2][0]).toContain('/submissions/' + missing.receiptId)
+    expect(delivered.status).toBe('done')
+    expect(missing.error).toBe('HTTP 524')
+    expect(e.imageDeliveryUnknown(missing)).toBe(true)
+    expect(e.imageFailureMessage(missing)).toBe('canvasChat.deliveryUnknownHint (HTTP 524)')
+    const old = { ...missing, deliveryUnknown: undefined, error: html }
+    expect(e.imageFailureMessage(old)).toBe('canvasChat.deliveryUnknownHint')
+    await e.retryImage(turn, missing)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(missing.status).toBe('done')
+    expect(missing.deliveryUnknown).toBeUndefined()
+    expect(turn.images[1].blob).toBe(delivered.blob)
+  })
+
+  it('distinguishes a late JSON error after a heartbeat from an undelivered result', async () => {
+    const e = await import('../useChatDrawEngine')
+    await e.initChatDraw()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(' \n{"error":{"message":"Muse rejected the generation parameters"}}')))
+    e.draftText.value = 'rejected input'
+    await e.sendDraft()
+    const img = e.turns.value[0].images[0]
+    expect(e.imageDeliveryUnknown(img)).toBe(false)
+    expect(e.imageFailureMessage(img)).toBe('imageStudio.invalidParameters')
   })
 
   it('retries all failed images in a turn concurrently via retryFailedTurn', async () => {

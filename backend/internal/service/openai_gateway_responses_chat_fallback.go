@@ -209,7 +209,7 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
-	ccResp, usage, err := s.readCCUpstreamJSONResponse(c, resp, account, upstreamModel, writeOpenAIResponsesFallbackError)
+	ccResp, usage, images, err := s.readCCUpstreamJSONResponse(c, resp, account, upstreamModel, writeOpenAIResponsesFallbackError)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 	}
 	c.JSON(http.StatusOK, responsesResp)
 
-	return &OpenAIForwardResult{
+	return images.apply(&OpenAIForwardResult{
 		RequestID:                     requestID,
 		UpstreamHeaders:               resp.Header,
 		Usage:                         usage,
@@ -235,8 +235,8 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
 		Stream:                        false,
 		Duration:                      time.Since(startTime),
-		ImageCountUnmeasured:          true,
-	}, nil
+		ImageCountUnmeasured:          !isAPIKeyCompatibleImageModel(upstreamModel),
+	}), nil
 }
 
 func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
@@ -312,7 +312,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 			Stream:                        true,
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
-			ImageCountUnmeasured:          true,
+			ImageCountUnmeasured:          !isAPIKeyCompatibleImageModel(upstreamModel),
 		}, fmt.Errorf("stream usage incomplete: %w", scan.Err)
 	}
 	if err := state.ValidateToolCallArguments(); err != nil {
@@ -331,7 +331,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 			Stream:                        true,
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
-			ImageCountUnmeasured:          true,
+			ImageCountUnmeasured:          !isAPIKeyCompatibleImageModel(upstreamModel),
 		}, fmt.Errorf("invalid tool call arguments from upstream: %w", err)
 	}
 
@@ -351,7 +351,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 		logCCStreamMissingDoneSentinel("openai responses chat fallback", requestID)
 	}
 
-	return &OpenAIForwardResult{
+	return scan.images.apply(&OpenAIForwardResult{
 		RequestID:                     requestID,
 		UpstreamHeaders:               resp.Header,
 		Usage:                         scan.Usage,
@@ -366,8 +366,8 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 		Stream:                        true,
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  scan.FirstTokenMs,
-		ImageCountUnmeasured:          true,
-	}, nil
+		ImageCountUnmeasured:          !isAPIKeyCompatibleImageModel(upstreamModel),
+	}), nil
 }
 
 func chatChunkStartsResponsesOutput(chunk *apicompat.ChatCompletionsChunk) bool {

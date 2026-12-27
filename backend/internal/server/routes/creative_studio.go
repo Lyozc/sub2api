@@ -73,7 +73,7 @@ func RegisterCreativeStudioRoutes(r *gin.Engine, jwtAuth middleware.JWTAuthMiddl
 			response.BadRequest(c, "Invalid media kind")
 			return
 		}
-		response.Success(c, creativestudio.ModelCapabilities(kind, c.Query("model"), c.Query("platform")))
+		response.Success(c, creativestudio.GenerationCapabilities(kind, c.Query("model"), c.Query("platform"), c.Query("mode") == "i2v"))
 	})
 	api.GET("", func(c *gin.Context) { v, err := store.List(owner(c)); reply(c, v, err) })
 	api.POST("", middleware.RequestBodyLimit(1<<20), func(c *gin.Context) {
