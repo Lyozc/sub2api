@@ -60,6 +60,73 @@ type DreaminaVideoPlan struct {
 	Duration   int                `json:"duration"`
 	Ratio      string             `json:"ratio,omitempty"`
 	Quality    string             `json:"quality,omitempty"`
+	// Count is the number of outputs; omitted means one.
+	Count *int `json:"count,omitempty"`
+}
+
+const (
+	// DreaminaMaxPromptRunes bounds every prompt. Each mode's --prompt
+	// maxLength sets its own limit below it.
+	DreaminaMaxPromptRunes = 100000
+	// DreaminaMaxOutputs caps --count whatever the catalog says, since each
+	// output is billed. The current catalog allows at most 10.
+	DreaminaMaxOutputs = 16
+)
+
+// Outputs is the number of results the plan requests and is billed for.
+func (plan DreaminaVideoPlan) Outputs() int {
+	if plan.Count == nil || *plan.Count < 1 {
+		return 1
+	}
+	return *plan.Count
+}
+
+func (flag DreaminaModeFlag) promptMax() int {
+	if flag.MaxLength <= 0 || flag.MaxLength > DreaminaMaxPromptRunes {
+		return DreaminaMaxPromptRunes
+	}
+	return flag.MaxLength
+}
+
+// allowsCount checks an output count against the mode's --count flag, read
+// like --duration: its listed values, or min to max in steps. A mode without
+// that flag makes one output.
+func (mode DreaminaModelMode) allowsCount(count *int) bool {
+	if count == nil {
+		return true
+	}
+	n, flag := *count, mode.flag("--count")
+	if flag.Flag == "" {
+		return n == 1
+	}
+	if n < max(1, flag.Min) || n > DreaminaMaxOutputs || flag.Max > 0 && n > flag.Max {
+		return false
+	}
+	if len(flag.Values) > 0 {
+		return slices.Contains(flag.Values, strconv.Itoa(n))
+	}
+	if flag.Max < 1 {
+		return n == 1
+	}
+	return (n-max(1, flag.Min))%max(1, flag.Step) == 0
+}
+
+// dreaminaReferenceCounts counts references by media type after checking that
+// each is a distinct uploaded asset.
+func dreaminaReferenceCounts(references []DreaminaAsset) (map[string]int, error) {
+	counts := map[string]int{}
+	assetIDs := map[string]struct{}{}
+	for _, asset := range references {
+		if !IsDreaminaTaskID(asset.ID) {
+			return nil, errors.New("invalid Dreamina asset ID")
+		}
+		if _, exists := assetIDs[asset.ID]; exists {
+			return nil, errors.New("reference assets for Dreamina must be distinct")
+		}
+		assetIDs[asset.ID] = struct{}{}
+		counts[asset.MediaType]++
+	}
+	return counts, nil
 }
 
 func (mode DreaminaModelMode) flag(name string) DreaminaModeFlag {
@@ -161,7 +228,7 @@ func (m DreaminaModel) VideoStudioCapabilities() map[string]VideoCapabilities {
 		capability := VideoCapabilities{
 			Durations: durations, Resolutions: resolutions, DefaultResolution: resolutions[0],
 			Ratios: ratios, Modes: []string{"std"}, AudioResolutions: []string{},
-			PromptMax: min(12000, mode.flag("--prompt").MaxLength), ImageMaxBytes: DreaminaMaxAssetBytes,
+			PromptMax: mode.flag("--prompt").promptMax(), ImageMaxBytes: DreaminaMaxAssetBytes,
 			References: references,
 		}
 		if references != nil {
@@ -192,25 +259,39 @@ func (m DreaminaModel) VideoStudioCapabilities() map[string]VideoCapabilities {
 	return capabilities
 }
 
+// ValidateImage accepts text-to-image (t2i, optionally with references) and
+// image-to-image (i2i) plans that one catalog mode supports, including the
+// number of outputs.
 func (m DreaminaModel) ValidateImage(plan DreaminaVideoPlan) error {
-	if plan.Duration != 0 || plan.Mode != "" || len(plan.References) > 0 ||
+	mode := plan.Mode
+	if mode == "" {
+		mode = "t2i"
+	}
+	if plan.Duration != 0 || (mode != "t2i" && mode != "i2i") ||
 		len(plan.Content) != 1 || plan.Content[0].Type != "text" ||
-		strings.TrimSpace(plan.Content[0].Text) == "" || strings.ContainsRune(plan.Content[0].Text, 0) {
-		return errors.New("invalid Dreamina text-to-image request")
+		(mode == "t2i" && strings.TrimSpace(plan.Content[0].Text) == "") || strings.ContainsRune(plan.Content[0].Text, 0) {
+		return errors.New("invalid Dreamina image request")
+	}
+	counts, err := dreaminaReferenceCounts(plan.References)
+	if err != nil {
+		return err
 	}
 	length := utf8.RuneCountInString(plan.Content[0].Text)
-	for _, mode := range m.Modes {
-		if mode.Name != "t2i" || !slices.ContainsFunc(mode.flag("--resolution").Values, func(value string) bool { return strings.EqualFold(value, plan.Resolution) }) ||
-			!slices.Contains(mode.flag("--ratio").Values, plan.Ratio) ||
-			(plan.Quality != "" && !slices.Contains(mode.flag("--quality").Values, plan.Quality)) {
+	for _, catalogMode := range m.Modes {
+		if catalogMode.Name != mode || !slices.ContainsFunc(catalogMode.flag("--resolution").Values, func(value string) bool { return strings.EqualFold(value, plan.Resolution) }) ||
+			!slices.Contains(catalogMode.flag("--ratio").Values, plan.Ratio) ||
+			(plan.Quality != "" && !slices.Contains(catalogMode.flag("--quality").Values, plan.Quality)) {
 			continue
 		}
-		prompt := mode.flag("--prompt")
-		if length >= prompt.MinLength && length <= 12000 && (prompt.MaxLength == 0 || length <= prompt.MaxLength) {
+		prompt := catalogMode.flag("--prompt")
+		if length < prompt.MinLength || length > prompt.promptMax() || !catalogMode.allowsCount(plan.Count) {
+			continue
+		}
+		if catalogMode.References.allows(len(plan.References), counts) {
 			return nil
 		}
 	}
-	return errors.New("unsupported resolution, aspect ratio, quality or prompt for Dreamina text-to-image")
+	return errors.New("unsupported mode, resolution, aspect ratio, quality, prompt, output count or references for Dreamina images")
 }
 
 func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
@@ -229,23 +310,15 @@ func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
 	}
 	text := plan.Content[0].Text
 	promptLength := utf8.RuneCountInString(text)
-	if promptLength > 12000 || strings.ContainsRune(text, 0) {
+	if promptLength > DreaminaMaxPromptRunes || strings.ContainsRune(text, 0) {
 		return errors.New("invalid Dreamina text prompt")
 	}
 	if strings.TrimSpace(text) == "" && mode == "t2v" {
 		return errors.New("a prompt is required for Dreamina text-to-video")
 	}
-	counts := map[string]int{}
-	assetIDs := map[string]struct{}{}
-	for _, asset := range plan.References {
-		if !IsDreaminaTaskID(asset.ID) {
-			return errors.New("invalid Dreamina asset ID")
-		}
-		if _, exists := assetIDs[asset.ID]; exists {
-			return errors.New("reference assets for Dreamina must be distinct")
-		}
-		assetIDs[asset.ID] = struct{}{}
-		counts[asset.MediaType]++
+	counts, err := dreaminaReferenceCounts(plan.References)
+	if err != nil {
+		return err
 	}
 	for _, catalogMode := range m.Modes {
 		if catalogMode.Name != mode || !slices.Contains(catalogMode.durations(), plan.Duration) ||
@@ -259,14 +332,14 @@ func (m DreaminaModel) ValidateVideo(plan DreaminaVideoPlan) error {
 			return errors.New("the first and last frames determine the aspect ratio in Dreamina")
 		}
 		prompt := catalogMode.flag("--prompt")
-		if promptLength < prompt.MinLength || (prompt.MaxLength > 0 && promptLength > prompt.MaxLength) {
+		if promptLength < prompt.MinLength || promptLength > prompt.promptMax() || !catalogMode.allowsCount(plan.Count) {
 			continue
 		}
 		if catalogMode.References.allows(len(plan.References), counts) {
 			return nil
 		}
 	}
-	return errors.New("unsupported combination of mode, duration, resolution, aspect ratio, prompt or references for Dreamina")
+	return errors.New("unsupported combination of mode, duration, resolution, aspect ratio, prompt, output count or references for Dreamina")
 }
 
 func (rules DreaminaReferences) allows(total int, counts map[string]int) bool {
@@ -324,8 +397,11 @@ func DreaminaImageBillingTier(resolution string) string {
 	}
 }
 
+// DreaminaRetailQuote returns the unit price (per image, or per video second)
+// and the total for every requested output.
 func DreaminaRetailQuote(plan DreaminaVideoPlan, media string, group *Group) (*float64, *float64) {
 	key := &APIKey{Group: group}
+	outputs := float64(plan.Outputs())
 	var unit *float64
 	var total float64
 	if media == "images" {
@@ -333,14 +409,14 @@ func DreaminaRetailQuote(plan DreaminaVideoPlan, media string, group *Group) (*f
 			unit = group.GetImagePrice(tier)
 		}
 		if unit != nil {
-			total = *unit * math.Max(0, resolveImageRateMultiplier(key, group.RateMultiplier))
+			total = *unit * outputs * math.Max(0, resolveImageRateMultiplier(key, group.RateMultiplier))
 		}
 	} else {
 		if resolution, ok := LookupVideoBillingResolution(plan.Resolution); ok {
 			unit = dreaminaVideoUnitPrice(plan.Model, resolution, group)
 		}
 		if unit != nil {
-			total = *unit * float64(plan.Duration) * math.Max(0, resolveVideoRateMultiplier(key, group.RateMultiplier))
+			total = *unit * float64(plan.Duration) * outputs * math.Max(0, resolveVideoRateMultiplier(key, group.RateMultiplier))
 		}
 	}
 	if unit == nil || total < 0 || math.IsNaN(total) || math.IsInf(total, 0) {
