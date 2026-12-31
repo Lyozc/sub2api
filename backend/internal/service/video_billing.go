@@ -71,6 +71,8 @@ func CanonicalVideoPriceFamily(model string) string {
 		"kling-video-v2-6": "kling-v2-6", "kling-video-v2-5": "kling-v2-5-turbo",
 		"kling-video-o1":           "kling-o1",
 		"kling-video-v4-5-preview": "kling-v4-5-preview", "kling-video-v3-0-turbo": "kling-v3-turbo",
+		// kling-v4-5, kling-4.5 and kling-v4.5 are video2api aliases of 4.5.
+		"kling-video-v4-5": "kling-v4-5-preview",
 	}
 	if family, ok := aliases[VideoCapabilityModelID(base)]; ok {
 		return family + suffix

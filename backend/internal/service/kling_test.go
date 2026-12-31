@@ -103,7 +103,9 @@ func TestKlingRequestResolutionAndBillingModel(t *testing.T) {
 	if got := KlingRequestMode(traditional); got != "pro" {
 		t.Fatalf("mode = %q", got)
 	}
-	if got := KlingBillingModel("kling-v4", traditional); got != "kling-v4-pro" {
+	// The catalog declares no pro mode for kling-v4; a configured pro price is
+	// applied by KlingVideoBillingModel instead.
+	if got := KlingBillingModel("kling-v4", traditional); got != "kling-v4" {
 		t.Fatalf("billing model = %q", got)
 	}
 

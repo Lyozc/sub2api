@@ -1,0 +1,371 @@
+//go:build unit
+
+package handler
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+)
+
+// klingRelayFixture runs the /kling/v1 handlers against an httptest upstream
+// that answers like video2api.
+type klingRelayFixture struct {
+	h        *OpenAIGatewayHandler
+	usage    *klingStudioUsageRepo
+	slots    *grokMediaSlotsCache
+	mu       sync.Mutex
+	requests []string
+	callers  []string
+	keys     []string
+}
+
+func newKlingRelayFixture(t *testing.T, runMode string, upstream http.HandlerFunc) *klingRelayFixture {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	f := &klingRelayFixture{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.requests = append(f.requests, r.Method+" "+r.URL.RequestURI())
+		f.callers = append(f.callers, r.Header.Get("X-Kling-Caller"))
+		f.keys = append(f.keys, r.Header.Get("Idempotency-Key"))
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		upstream(w, r)
+	}))
+	t.Cleanup(server.Close)
+	cfg := &config.Config{RunMode: runMode}
+	cfg.Default.RateMultiplier = 1
+	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
+	repo := grokMediaSlotRepo{openAIImagesFailoverAccountRepo: openAIImagesFailoverAccountRepo{accounts: []service.Account{{
+		ID: 1, Platform: service.PlatformKling, Type: service.AccountTypeAPIKey, Status: service.StatusActive,
+		Schedulable: true, Concurrency: 50, GroupIDs: []int64{24},
+		Credentials: map[string]any{"api_key": "ak|sk", "base_url": server.URL},
+	}}}}
+	f.slots = &grokMediaSlotsCache{accounts: map[string]int64{}, users: map[string]int64{}}
+	concurrency := service.NewConcurrencyService(f.slots)
+	f.usage = &klingStudioUsageRepo{}
+	transport := &grokMediaSlotUpstream{call: func(req *http.Request, _ int64) (*http.Response, error) { return http.DefaultClient.Do(req) }}
+	gateway := service.NewOpenAIGatewayService(repo, f.usage, nil, nil, nil, nil, &grokMediaSlotBindings{}, cfg, nil, concurrency, service.NewBillingService(cfg, nil), nil, nil, transport, nil, nil, nil, nil, nil, nil, nil, nil)
+	f.h = NewOpenAIGatewayHandler(gateway, concurrency, nil, nil, nil, nil, nil, nil, cfg)
+	return f
+}
+
+// klingRelayKey prices Kling 4.5 at 0.1/s for 480p drafts and 0.3/s at 1080p.
+func klingRelayKey() *service.APIKey {
+	groupID := int64(24)
+	return &service.APIKey{ID: 20, UserID: 10, GroupID: &groupID, User: &service.User{ID: 10}, Group: &service.Group{
+		ID: groupID, Platform: service.PlatformKling, AllowImageGeneration: true, RateMultiplier: 1,
+		VideoModelPrices: map[string]map[string]float64{service.KlingModel45: {"480p": 0.1, "1080p": 0.3}},
+	}}
+}
+
+func klingRelayAuth(key *service.APIKey) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyAPIKey), key)
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 10, Concurrency: 5})
+	}
+}
+
+func (f *klingRelayFixture) context(ctx context.Context, method, target, body string, key *service.APIKey) (*gin.Context, *httptest.ResponseRecorder) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(method, target, strings.NewReader(body)).WithContext(ctx)
+	c.Request.Header.Set("Content-Type", "application/json")
+	klingRelayAuth(key)(c)
+	return c, w
+}
+
+func (f *klingRelayFixture) submit(endpoint service.KlingEndpoint, target, body string, key *service.APIKey, idempotencyKey ...string) *httptest.ResponseRecorder {
+	c, w := f.context(context.Background(), http.MethodPost, target, body, key)
+	for _, value := range idempotencyKey {
+		c.Request.Header.Set("Idempotency-Key", value)
+	}
+	f.h.KlingSubmit(c, endpoint)
+	return w
+}
+
+func (f *klingRelayFixture) query(endpoint service.KlingEndpoint, target, taskID string, key *service.APIKey) *httptest.ResponseRecorder {
+	c, w := f.context(context.Background(), http.MethodGet, target, "", key)
+	c.Params = gin.Params{{Key: "task_id", Value: taskID}}
+	f.h.KlingQuery(c, endpoint)
+	return w
+}
+
+func klingRelaySucceeded(taskID string) string {
+	return `{"code":0,"data":{"task_id":"` + taskID + `","task_status":"succeed","task_result":{"videos":[{"id":"` + taskID + `-0","url":"https://v.example/a.mp4","duration":"5"}]}}}`
+}
+
+func TestKlingRelayKeepsAcceptedAndUnknownSubmissions(t *testing.T) {
+	for _, tc := range []struct {
+		state        string
+		status, code int
+		billedAtOnce bool
+		bound        bool
+	}{
+		{"accepted", http.StatusServiceUnavailable, 5001, true, true},
+		{"submission_unknown", http.StatusGatewayTimeout, 5002, false, true},
+		{"rejected", http.StatusTooManyRequests, 1302, false, false},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			taskID := "task-" + tc.state
+			receipt := `{"submission_id":"sub-1","task_id":"` + taskID + `","submission_state":"` + tc.state + `"}`
+			if tc.state == "rejected" {
+				receipt = `{"submission_id":"sub-1","submission_state":"rejected"}`
+			}
+			f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					body := `{"code":` + strconv.Itoa(tc.code) + `,"message":"outcome","request_id":"req-1","data":` + receipt + `}`
+					w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+					w.Header().Set("Retry-After", "3")
+					w.Header().Set("X-Kling-Submission-Id", "sub-1")
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, body)
+					return
+				}
+				_, _ = io.WriteString(w, klingRelaySucceeded(taskID))
+			})
+			key := klingRelayKey()
+			for attempt := 0; attempt < 2; attempt++ {
+				w := f.submit(service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v4-5-preview","prompt":"rain"}`, key, "retry-1")
+				require.Equal(t, service.KlingErrorHTTPStatus(tc.code), w.Code, w.Body.String())
+				require.JSONEq(t, receipt, gjson.GetBytes(w.Body.Bytes(), "error.data").Raw)
+				require.Equal(t, int64(tc.code), gjson.GetBytes(w.Body.Bytes(), "error.code").Int())
+				require.Equal(t, []string{"3", "sub-1", ""}, []string{w.Header().Get("Retry-After"), w.Header().Get("X-Kling-Submission-Id"), w.Header().Get("Content-Length")})
+			}
+			require.Equal(t, f.keys[0], f.keys[1], "a retry with the same Idempotency-Key must replay, not resubmit")
+			require.NotEmpty(t, f.keys[0])
+			if tc.billedAtOnce {
+				require.Len(t, f.usage.logs, 2)
+				require.Equal(t, f.usage.logs[0].RequestID, f.usage.logs[1].RequestID, "a replayed receipt must bill the same task id, which usage_logs deduplicates")
+				log := f.usage.logs[0]
+				require.Equal(t, []any{1, 5, "480p"}, []any{log.VideoCount, *log.VideoDurationSeconds, *log.VideoResolution})
+				require.InDelta(t, 0.5, log.ActualCost, 1e-9)
+			} else {
+				require.Empty(t, f.usage.logs, "an unconfirmed or rejected submission is not billed at submit")
+			}
+			billed := len(f.usage.logs)
+			for range 2 {
+				w := f.query(service.KlingEndpointQueryVideo, "/kling/v1/videos/text2video/"+taskID, taskID, key)
+				if !tc.bound {
+					require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+					continue
+				}
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			}
+			if tc.state == "submission_unknown" {
+				require.Len(t, f.usage.logs, 1, "the first status query that sees success bills the unknown submission once")
+				require.Equal(t, 5, *f.usage.logs[0].VideoDurationSeconds)
+			} else {
+				require.Len(t, f.usage.logs, billed, "status queries must not bill again")
+			}
+			f.slots.assertReleased(t)
+		})
+	}
+}
+
+func TestKlingRelayFinishesSubmissionAfterClientDisconnect(t *testing.T) {
+	arrived, release := make(chan struct{}), make(chan struct{})
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			close(arrived)
+			<-release
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"task-late","task_status":"submitted"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, klingRelaySucceeded("task-late"))
+	})
+	key := klingRelayKey()
+	ctx, cancel := context.WithCancel(context.Background())
+	c, _ := f.context(ctx, http.MethodPost, "/kling/v1/videos/text2video", `{"model_name":"kling-v4-5","prompt":"rain","duration":"10"}`, key)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.h.KlingSubmit(c, service.KlingEndpointText2Video)
+	}()
+	<-arrived
+	cancel()
+	// Give a request bound to the client context time to abort before video2api answers.
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	<-done
+	require.Len(t, f.usage.logs, 1, "a task Kling accepted after the client left must still be billed")
+	require.Equal(t, 10, *f.usage.logs[0].VideoDurationSeconds)
+	w := f.query(service.KlingEndpointQueryVideo, "/kling/v1/videos/text2video/task-late", "task-late", key)
+	require.Equal(t, http.StatusOK, w.Code, "the task must stay bound: %s", w.Body.String())
+	f.slots.assertReleased(t)
+}
+
+// httptest.ResponseRecorder ignores Content-Length, so this test runs the
+// relay behind a real http.Server and reads the reply like a client would.
+func TestKlingRelayErrorBodiesKeepTheirLength(t *testing.T) {
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		body := `{"code":1201,"message":"duration must be 3-45","request_id":"req-1","detail":"` + strings.Repeat("x", 400) + `","data":{"submission_id":"sub-1","submission_state":"rejected"}}`
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.Header().Set("X-Upstream-Debug", "internal")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, body)
+	})
+	engine := gin.New()
+	engine.Use(klingRelayAuth(klingRelayKey()))
+	engine.POST("/kling/v1/text-to-video/kling-4.5-preview", func(c *gin.Context) { f.h.KlingSubmit(c, service.KlingEndpointKling45Text) })
+	relay := httptest.NewServer(engine)
+	defer relay.Close()
+	resp, err := http.Post(relay.URL+"/kling/v1/text-to-video/kling-4.5-preview", "application/json", strings.NewReader(`{"prompt":"rain","settings":{"duration":5}}`))
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err, "the declared Content-Length must match the body sub2api wrote")
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.True(t, resp.ContentLength == -1 || resp.ContentLength == int64(len(body)), "declared %d, received %d", resp.ContentLength, len(body))
+	require.Equal(t, "duration must be 3-45", gjson.GetBytes(body, "error.message").String())
+	require.Equal(t, "rejected", gjson.GetBytes(body, "error.data.submission_state").String())
+	require.Empty(t, resp.Header.Get("X-Upstream-Debug"))
+	require.Equal(t, []string{"POST /text-to-video/kling-4.5-preview"}, f.requests)
+}
+
+func TestKlingRelayUpgradesDraftsOnTheirSourceAccount(t *testing.T) {
+	var forwarded []string
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/videos/text2video":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"src","task_status":"submitted"}}`)
+		case "GET /v1/videos/src":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"src","task_status":"succeed","task_result":{"videos":[{"id":"src-0","url":"https://v.example/0.mp4","duration":"12","expires_at":1893456000000},{"id":"src-1","url":"https://v.example/1.mp4","duration":"12","expires_at":1893456000000}]}}}`)
+		case "POST /v1/videos/draft-to-video":
+			forwarded = append(forwarded, string(body))
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"final-legacy","task_status":"submitted"}}`)
+		case "GET /v1/videos/draft-to-video/final-legacy":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"final-legacy","task_status":"processing"}}`)
+		case "POST /draft-to-video/kling-4.5-preview":
+			forwarded = append(forwarded, string(body))
+			_, _ = io.WriteString(w, `{"code":0,"data":{"id":"final-native","status":"submitted"}}`)
+		case "POST /text-to-video/kling-4.5-preview", "POST /image-to-video/kling-4.5-preview":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"id":"native-`+strings.SplitN(r.URL.Path[1:], "-", 2)[0]+`","status":"submitted"}}`)
+		case "GET /tasks":
+			_, _ = io.WriteString(w, `{"code":0,"data":[{"id":"`+r.URL.Query().Get("task_ids")+`","status":"processing"}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":1203,"message":"not found"}`)
+		}
+	})
+	key := klingRelayKey()
+	w := f.submit(service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v4-5-preview","prompt":"rain"}`, key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	w = f.submit(service.KlingEndpointDraftToVideo, "/kling/v1/videos/draft-to-video", `{"draft_id":"elsewhere-0"}`, key)
+	require.Equal(t, http.StatusNotFound, w.Code, "a draft whose source this key never made: %s", w.Body.String())
+	w = f.submit(service.KlingEndpointDraftToVideo, "/kling/v1/videos/draft-to-video", `{"draft_id":"src-3"}`, key)
+	require.Equal(t, http.StatusBadRequest, w.Code, "an output the source task does not have: %s", w.Body.String())
+	w = f.submit(service.KlingEndpointDraftToVideo, "/kling/v1/videos/draft-to-video", `{"draft_id":"src"}`, key)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+
+	w = f.submit(service.KlingEndpointDraftToVideo, "/kling/v1/videos/draft-to-video", `{"draft_id":"src-0"}`, key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	w = f.submit(service.KlingEndpointKling45Draft, "/kling/v1/draft-to-video/kling-4.5-preview", `{"draft_id":"src-1","settings":{"resolution":"1080p"}}`, key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, []string{`{"draft_id":"src-0"}`, `{"draft_id":"src-1","settings":{"resolution":"1080p"}}`}, forwarded)
+
+	w = f.query(service.KlingEndpointQueryDraftToVideo, "/kling/v1/videos/draft-to-video/final-legacy", "final-legacy", key)
+	require.Equal(t, http.StatusOK, w.Code, "the final task is bound like any submission: %s", w.Body.String())
+	w = f.query(service.KlingEndpointQueryKling4, "/kling/v1/tasks?task_ids=final-native", "final-native", key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	w = f.submit(service.KlingEndpointKling45Text, "/kling/v1/text-to-video/kling-4.5-preview", `{"prompt":"rain","settings":{"n":2,"duration":10}}`, key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	w = f.submit(service.KlingEndpointKling45Image, "/kling/v1/image-to-video/kling-4.5-preview", `{"contents":[{"type":"first_frame","url":"https://v.example/a.png"}],"settings":{"resolution":"1080p","duration":45,"n":4}}`, key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	// The draft bills at 480p for the default 5 s. Each upgrade bills one
+	// 1080p video for the draft's 12 s. Native routes bill every output.
+	require.Len(t, f.usage.logs, 5)
+	for i, want := range []struct {
+		count, seconds int
+		resolution     string
+		cost           float64
+	}{{1, 5, "480p", 0.5}, {1, 12, "1080p", 3.6}, {1, 12, "1080p", 3.6}, {2, 10, "480p", 2}, {4, 45, "1080p", 54}} {
+		log := f.usage.logs[i]
+		require.Equal(t, []any{want.count, want.seconds, want.resolution}, []any{log.VideoCount, *log.VideoDurationSeconds, *log.VideoResolution}, i)
+		require.InDelta(t, want.cost, log.ActualCost, 1e-9, i)
+	}
+
+	// Each upgrade read its source task on the source account, as the same caller.
+	var lookups int
+	for i, request := range f.requests {
+		require.Equal(t, f.callers[0], f.callers[i], request)
+		if request == "GET /v1/videos/src" {
+			lookups++
+		}
+	}
+	require.Equal(t, 3, lookups, "src-3 and both upgrades look up the source task")
+	require.NotEmpty(t, f.callers[0])
+	f.slots.assertReleased(t)
+}
+
+func TestKlingRelayRefusesProAndUnpricedTiersBeforeForwarding(t *testing.T) {
+	f := newKlingRelayFixture(t, config.RunModeStandard, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected upstream call %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	key := klingRelayKey()
+	key.Group.VideoModelPrices = map[string]map[string]float64{service.KlingModel45: {"480p": 0.1}}
+	for _, tc := range []struct {
+		endpoint             service.KlingEndpoint
+		target, body, reason string
+	}{
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v4-5-preview","prompt":"rain","mode":"pro"}`, "no std/pro mode"},
+		{service.KlingEndpointImage2Video, "/kling/v1/videos/image2video", `{"model_name":"kling-4.5","image":"https://v.example/a.png","mode":"PRO"}`, "no std/pro mode"},
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v4.5","prompt":"rain","resolution":"1080p"}`, "No video price is configured for kling-v4-5-preview at 1080p"},
+		{service.KlingEndpointKling45Image, "/kling/v1/image-to-video/kling-4.5-preview", `{"contents":[{"type":"first_frame","url":"https://v.example/a.png"}],"settings":{"resolution":"1080p"}}`, "kling-v4-5-preview at 1080p"},
+		{service.KlingEndpointDraftToVideo, "/kling/v1/videos/draft-to-video", `{"draft_id":"src-0"}`, "kling-v4-5-preview at 1080p"},
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v2-6","prompt":"rain","resolution":"720p"}`, "kling-v2-6 at 720p"},
+	} {
+		w := f.submit(tc.endpoint, tc.target, tc.body, key)
+		require.Equal(t, http.StatusBadRequest, w.Code, tc.body)
+		require.Contains(t, gjson.GetBytes(w.Body.Bytes(), "error.message").String(), tc.reason, tc.body)
+	}
+	require.Empty(t, f.requests)
+}
+
+// Workbench callers look tasks up by their studio id, so the receipt of an
+// accepted submission carries it.
+func TestKlingStudioReceiptIDFindsAnAcceptedTask(t *testing.T) {
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"code":5001,"message":"accepted","request_id":"req-1","data":{"submission_id":"sub-1","task_id":"task-s","submission_state":"accepted"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"code":0,"data":[{"id":"task-s","status":"succeeded","outputs":[{"type":"video","url":"https://s15-kling.klingai.com/video.mp4","duration":10}]}]}`)
+	})
+	key := klingRelayKey()
+	c, w := f.context(context.Background(), http.MethodPost, "/api/v1/video-studio/generations", `{"model":"kling-4.0","prompt":"cat","duration":10}`, key)
+	f.h.KlingStudioGeneration(c)
+	require.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
+	id := gjson.GetBytes(w.Body.Bytes(), "error.data.id").String()
+	require.Equal(t, "kling4:task-s", id)
+	require.Equal(t, "accepted", gjson.GetBytes(w.Body.Bytes(), "error.data.submission_state").String())
+	require.Len(t, f.usage.logs, 1, "an accepted submission is billed like a success")
+
+	c, w = f.context(context.Background(), http.MethodGet, "/api/v1/video-studio/generations/"+id, "", key)
+	c.Params = gin.Params{{Key: "request_id", Value: id}}
+	f.h.KlingStudioStatus(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "completed", gjson.GetBytes(w.Body.Bytes(), "status").String())
+	require.Len(t, f.usage.logs, 1, "the status query must not bill again")
+	f.slots.assertReleased(t)
+}
