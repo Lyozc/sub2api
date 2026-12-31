@@ -17,6 +17,8 @@ import (
 const (
 	dreaminaTestTask  = "6cd59163-77b2-39a7-a79f-0cd45ac8d0d7"
 	dreaminaTestAsset = "ac126bab-20ca-4dc8-9e24-fefd8ed07672"
+	// A Kling-style caller hash: sha256 of "sub2api:<user>:<key>:<group>".
+	dreaminaTestCaller = "0f8b4c1e5d2a9376b1c0e4f8a2d6c3b9e7f1a5d0c4b8e2f6a9d3c7b1e5f0a4d8"
 )
 
 type dreaminaTransportStub struct {
@@ -43,6 +45,7 @@ func TestDreaminaTransportLifecycle(t *testing.T) {
 		require.Equal(t, account.ID, id)
 		require.Equal(t, "relay.example", req.URL.Host)
 		require.True(t, HTTPUpstreamRedirectsDisabled(req.Context()))
+		require.Equal(t, dreaminaTestCaller, req.Header.Get("X-Video2api-Caller"))
 		token, err := jwt.Parse(strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "), func(token *jwt.Token) (any, error) {
 			require.Equal(t, "HS256", token.Method.Alg())
 			return []byte("secret"), nil
@@ -100,6 +103,9 @@ func TestDreaminaTransportLifecycle(t *testing.T) {
 			operations = append(operations, "video")
 			require.Equal(t, http.MethodGet, req.Method)
 			require.Equal(t, "video/mp4", req.Header.Get("Accept"))
+			require.Equal(t, HTTPUpstreamProfileMediaDownload, HTTPUpstreamProfileFromContext(req.Context()))
+			require.Empty(t, req.URL.RawQuery)
+			require.Empty(t, req.Header.Get("Range"))
 			reply, contentType = video, "video/mp4"
 		default:
 			t.Fatalf("unexpected path %q", path)
@@ -110,7 +116,13 @@ func TestDreaminaTransportLifecycle(t *testing.T) {
 		}, nil
 	}}
 	service := &OpenAIGatewayService{httpUpstream: upstream}
-	ctx := context.Background()
+	ctx := WithKlingCaller(context.Background(), dreaminaTestCaller)
+
+	// Without the end user's hash the relay would put the upload in one
+	// anonymous pool shared by every user, so nothing is sent.
+	_, err := service.DreaminaUploadAsset(context.Background(), account, strings.NewReader("image"), 5, "image/png")
+	require.ErrorContains(t, err, "missing Dreamina caller")
+	require.Empty(t, operations)
 
 	models, err := service.DreaminaModels(ctx, account, "video")
 	require.NoError(t, err)
@@ -133,7 +145,7 @@ func TestDreaminaTransportLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "succeeded", task.Status)
 
-	content, err := service.DreaminaContent(ctx, account, "videos", task.ID)
+	content, err := service.DreaminaContent(ctx, account, "videos", task.ID, 0, "")
 	require.NoError(t, err)
 	defer func() { require.NoError(t, content.Body.Close()) }()
 	raw, err := io.ReadAll(content.Body)
@@ -154,12 +166,12 @@ func TestDreaminaRejectsUnapprovedCreditAndInvalidContent(t *testing.T) {
 		const payload = `{"error":{"message":"Video is not ready"}}`
 		return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(payload))}, nil
 	}}}
-	ctx := context.Background()
+	ctx := WithKlingCaller(context.Background(), dreaminaTestCaller)
 	_, err := service.DreaminaQuote(ctx, account, "videos", []byte(`{"approved_credit_ceiling":90,"quote_id":"anything"}`), "secure-draft")
 	require.ErrorContains(t, err, "approval is forbidden")
-	_, err = service.DreaminaContent(ctx, account, "videos", "../video")
+	_, err = service.DreaminaContent(ctx, account, "videos", "../video", 0, "")
 	require.ErrorContains(t, err, "invalid Dreamina task ID")
-	_, err = service.DreaminaContent(ctx, account, "videos", dreaminaTestTask)
+	_, err = service.DreaminaContent(ctx, account, "videos", dreaminaTestTask, 0, "")
 	var upstreamErr *DreaminaUpstreamError
 	require.True(t, errors.As(err, &upstreamErr))
 	require.Equal(t, http.StatusConflict, upstreamErr.StatusCode)

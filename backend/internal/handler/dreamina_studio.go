@@ -83,7 +83,8 @@ func (h *OpenAIGatewayHandler) DreaminaStudioAssets(c *gin.Context) {
 		dreaminaStudioError(c, 413, "DREAMINA_ASSET_SIZE", "Dreamina reference files must be between 1 byte and 32 MiB")
 		return
 	}
-	ctx := c.Request.Context()
+	// The relay meters uploads per caller, the same hash as the Kling relay.
+	ctx := klingCaller(c.Request.Context(), key, subject.UserID)
 	account, err := h.gatewayService.DreaminaRelayAccount(ctx, *key.GroupID)
 	if err != nil {
 		dreaminaStudioError(c, 503, "DREAMINA_NO_ACCOUNT", "No eligible Dreamina relay")
@@ -94,7 +95,7 @@ func (h *OpenAIGatewayHandler) DreaminaStudioAssets(c *gin.Context) {
 		writeDreaminaUpstreamError(c, err)
 		return
 	}
-	binding := service.DreaminaStudioAssetBinding{AccountID: account.ID, MediaType: asset.MediaType}
+	binding := service.DreaminaStudioAssetBinding{AccountID: account.ID, MediaType: asset.MediaType, APIKeyID: key.ID}
 	if err = h.gatewayService.StoreDreaminaStudioBinding(ctx, *key.GroupID, subject.UserID, "asset", asset.ID, binding); err != nil {
 		response.ErrorFrom(c, service.ErrIdempotencyStoreUnavail)
 		return
@@ -103,7 +104,7 @@ func (h *OpenAIGatewayHandler) DreaminaStudioAssets(c *gin.Context) {
 }
 
 func (h *OpenAIGatewayHandler) DreaminaModels(c *gin.Context) {
-	key, _, ok := h.dreaminaStudioAuth(c)
+	key, subject, ok := h.dreaminaStudioAuth(c)
 	if !ok {
 		return
 	}
@@ -112,7 +113,7 @@ func (h *OpenAIGatewayHandler) DreaminaModels(c *gin.Context) {
 		dreaminaStudioError(c, 400, "DREAMINA_MODEL_TYPE", "Model type must be image or video")
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := klingCaller(c.Request.Context(), key, subject.UserID)
 	account, err := h.gatewayService.DreaminaRelayAccount(ctx, *key.GroupID)
 	if err != nil {
 		dreaminaStudioError(c, 503, "DREAMINA_NO_ACCOUNT", "No eligible Dreamina relay")
@@ -209,7 +210,7 @@ func (h *OpenAIGatewayHandler) DreaminaQuote(c *gin.Context, media string) {
 		IdempotencyKey: clientKey, Payload: plan, ExecutionTimeout: 195 * time.Second,
 		TTL: 30 * 24 * time.Hour,
 	}
-	result, err := coordinator.Execute(c.Request.Context(), opts, func(ctx context.Context) (any, error) {
+	result, err := coordinator.Execute(klingCaller(c.Request.Context(), key, subject.UserID), opts, func(ctx context.Context) (any, error) {
 		account, err := h.gatewayService.DreaminaRelayAccount(ctx, groupID)
 		if err != nil {
 			return nil, err
@@ -220,7 +221,8 @@ func (h *OpenAIGatewayHandler) DreaminaQuote(c *gin.Context, media string) {
 			if err != nil {
 				return nil, err
 			}
-			if !owned || binding.MediaType != ref.MediaType || binding.AccountID != account.ID {
+			// The relay scopes assets by caller, which includes the API key.
+			if !owned || binding.MediaType != ref.MediaType || binding.AccountID != account.ID || binding.APIKeyID != 0 && binding.APIKeyID != key.ID {
 				return nil, &service.DreaminaUpstreamError{StatusCode: 400, Body: json.RawMessage(`{"error":{"message":"Reference is unavailable. Upload it again before requesting a quote."}}`)}
 			}
 		}
@@ -342,7 +344,7 @@ func (h *OpenAIGatewayHandler) DreaminaApprove(c *gin.Context, media string) {
 		dreaminaStudioError(c, 409, "DREAMINA_PRICE_REQUIRED", "Configure the Dreamina model or group price for this resolution, then request a new quote.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 195*time.Second)
+	ctx, cancel := context.WithTimeout(klingCaller(context.WithoutCancel(c.Request.Context()), key, subject.UserID), 195*time.Second)
 	defer cancel()
 	c.Request = c.Request.WithContext(ctx)
 	subscription, _ := middleware.GetSubscriptionFromContext(c)
@@ -410,7 +412,12 @@ func (h *OpenAIGatewayHandler) DreaminaTask(c *gin.Context, media string, conten
 	if draft == nil {
 		return
 	}
-	ctx := c.Request.Context()
+	index, validIndex := dreaminaContentIndex(c)
+	if content && !validIndex {
+		dreaminaStudioError(c, 400, "DREAMINA_INDEX_INVALID", fmt.Sprintf("index must be an output number from 0 to %d", service.DreaminaMaxContentIndex))
+		return
+	}
+	ctx := klingCaller(c.Request.Context(), key, subject.UserID)
 	task, err := h.gatewayService.DreaminaStatus(ctx, account, media, id)
 	if err != nil {
 		writeDreaminaUpstreamError(c, err)
@@ -431,15 +438,38 @@ func (h *OpenAIGatewayHandler) DreaminaTask(c *gin.Context, media string, conten
 		dreaminaStudioError(c, 409, code, "Dreamina output is not ready")
 		return
 	}
-	result, err := h.gatewayService.DreaminaContent(ctx, account, media, id)
+	result, err := h.gatewayService.DreaminaContent(ctx, account, media, id, index, c.GetHeader("Range"))
 	if err != nil {
+		var upstream *service.DreaminaUpstreamError
+		if errors.As(err, &upstream) && upstream.ContentRange != "" {
+			c.Header("Content-Range", upstream.ContentRange)
+		}
 		writeDreaminaUpstreamError(c, err)
 		return
 	}
 	defer func() { _ = result.Body.Close() }()
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.DataFromReader(http.StatusOK, result.ContentLength, result.Header.Get("Content-Type"), result.Body, nil)
+	for _, name := range []string{"Accept-Ranges", "Content-Range"} {
+		if value := result.Header.Get(name); value != "" {
+			c.Header(name, value)
+		}
+	}
+	// 200 or, for a single-range request, 206 with the range's Content-Length.
+	c.DataFromReader(result.StatusCode, result.ContentLength, result.Header.Get("Content-Type"), result.Body, nil)
+}
+
+// dreaminaContentIndex reads ?index=N, the output to download; 0 when omitted.
+func dreaminaContentIndex(c *gin.Context) (int, bool) {
+	raw, present := c.GetQuery("index")
+	if !present {
+		return 0, true
+	}
+	index, err := strconv.Atoi(raw)
+	if err != nil || index < 0 || index > service.DreaminaMaxContentIndex || strconv.Itoa(index) != raw {
+		return 0, false
+	}
+	return index, true
 }
 
 func (h *OpenAIGatewayHandler) dreaminaStudioRecordSuccess(c *gin.Context, key *service.APIKey, account *service.Account, draft *service.DreaminaStudioDraft, task *service.DreaminaVideoTask) bool {
@@ -466,17 +496,24 @@ func (h *OpenAIGatewayHandler) dreaminaStudioRecordSuccess(c *gin.Context, key *
 			Model: plan.Model, BillingModel: plan.Model, UpstreamModel: plan.Model, RequestID: bindingID,
 			ResponseID: task.ID, Duration: time.Since(draft.CreatedAt),
 		}
-		cost := &service.CostBreakdown{ActualCost: *draft.Total}
+		// The quote covers every requested output. Bill each delivered one, so
+		// a partial result costs only its share.
+		requested := plan.Outputs()
+		delivered := requested
+		if n := len(task.Relay.Resources); n > 0 && n < requested {
+			delivered = n
+		}
+		cost := &service.CostBreakdown{ActualCost: *draft.Total * float64(delivered) / float64(requested)}
 		if draft.Media == "images" {
-			result.ImageCount = 1
+			result.ImageCount = delivered
 			result.ImageInputSize = service.DreaminaImageBillingTier(plan.Resolution)
 			result.ImageSize = result.ImageInputSize
-			cost.TotalCost, cost.BillingMode = *draft.UnitPrice, string(service.BillingModeImage)
+			cost.TotalCost, cost.BillingMode = *draft.UnitPrice*float64(delivered), string(service.BillingModeImage)
 		} else {
-			result.VideoCount = 1
+			result.VideoCount = delivered
 			result.VideoResolution = strings.ToLower(plan.Resolution)
 			result.VideoDurationSeconds = plan.Duration
-			cost.TotalCost, cost.BillingMode = *draft.UnitPrice*float64(plan.Duration), string(service.BillingModeVideo)
+			cost.TotalCost, cost.BillingMode = *draft.UnitPrice*float64(plan.Duration)*float64(delivered), string(service.BillingModeVideo)
 		}
 		result.DreaminaQuoteCost = cost
 		err = h.gatewayService.RecordMediaReceipt(ctx, &service.OpenAIRecordUsageInput{

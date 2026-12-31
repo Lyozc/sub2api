@@ -103,6 +103,7 @@ const (
 	upstreamProtocolModeOpenAIH2         = "openai_h2"
 	upstreamProtocolModeOpenAIH1Fallback = "openai_h1_fallback"
 	upstreamProtocolModeGrok             = "grok"
+	upstreamProtocolModeMediaDownload    = "media_download"
 )
 
 var errUpstreamClientLimitReached = errors.New("upstream client cache limit reached")
@@ -994,6 +995,9 @@ func (s *httpUpstreamService) applyProfilePoolSettings(settings poolSettings, pr
 		if s != nil && s.cfg != nil {
 			settings.responseHeaderTimeout = time.Duration(s.cfg.Gateway.GrokResponseHeaderTimeout) * time.Second
 		}
+	case service.HTTPUpstreamProfileMediaDownload:
+		// The caller's context bounds the first-byte wait (15 minutes for Dreamina).
+		settings.responseHeaderTimeout = 0
 	}
 	return settings
 }
@@ -1077,6 +1081,10 @@ func (s *httpUpstreamService) resolveProtocolMode(profile service.HTTPUpstreamPr
 	}
 	if profile == service.HTTPUpstreamProfileGrok {
 		return upstreamProtocolModeGrok
+	}
+	if profile == service.HTTPUpstreamProfileMediaDownload {
+		// A separate client keeps its header timeout from rebuilding the default pool.
+		return upstreamProtocolModeMediaDownload
 	}
 	if profile != service.HTTPUpstreamProfileOpenAI {
 		return upstreamProtocolModeDefault

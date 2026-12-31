@@ -1,8 +1,10 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,15 +23,34 @@ import (
 )
 
 const (
-	DreaminaMaxAssetBytes    = 32 << 20
-	DreaminaMaxRequestBytes  = 64 << 10
-	DreaminaMaxVideoBytes    = 128 << 20
+	DreaminaMaxAssetBytes = 32 << 20
+	// 1 MiB holds the longest prompt a catalog may allow (DreaminaMaxPromptRunes)
+	// even when every character is a 6-byte JSON escape.
+	DreaminaMaxRequestBytes = 1 << 20
+	// The relay sizes each output by resolution and duration, up to these caps.
+	DreaminaMaxVideoBytes    = 1 << 30
+	DreaminaMaxImageBytes    = 512 << 20
 	dreaminaMaxResponseBytes = 2 << 20
+	// ?index=N selects output N of a task, counted from 0.
+	DreaminaMaxContentIndex = DreaminaMaxOutputs - 1
 )
 
 var (
 	dreaminaUUID       = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 	dreaminaRequestKey = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,160}$`)
+	dreaminaCallerHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// One range only: first-last, first- or -suffix.
+	dreaminaByteRange    = regexp.MustCompile(`^bytes=([0-9]{1,18}-[0-9]{0,18}|-[0-9]{1,18})$`)
+	dreaminaContentRange = regexp.MustCompile(`^bytes ([0-9]{1,18})-([0-9]{1,18})/([0-9]{1,18})$`)
+	dreaminaUnsatisfied  = regexp.MustCompile(`^bytes \*/[0-9]{1,18}$`)
+)
+
+// The relay may fetch a large output completely before it sends the first
+// byte, for up to 15 minutes; the margin lets its own 504 arrive first. After
+// the headers only a stalled read ends a download, never its total duration.
+var (
+	dreaminaContentHeaderTimeout = 15*time.Minute + 30*time.Second
+	dreaminaContentIdleTimeout   = 2 * time.Minute
 )
 
 type DreaminaAsset struct {
@@ -52,6 +74,9 @@ type DreaminaRelayState struct {
 	Outputs               int             `json:"outputs,omitempty"`
 	Unit                  string          `json:"unit,omitempty"`
 	Billing               json.RawMessage `json:"billing,omitempty"`
+	// Delivered outputs in ?index= order, set once the task succeeded.
+	ResourceID string   `json:"resource_id,omitempty"`
+	Resources  []string `json:"resources,omitempty"`
 }
 
 type DreaminaTaskError struct {
@@ -63,6 +88,8 @@ type DreaminaUpstreamError struct {
 	StatusCode int
 	Message    string
 	Body       json.RawMessage
+	// ContentRange carries "bytes */size" for a 416 content response.
+	ContentRange string
 }
 
 func (e *DreaminaUpstreamError) Error() string {
@@ -159,39 +186,136 @@ func (s *OpenAIGatewayService) DreaminaUploadAsset(ctx context.Context, account 
 	return &asset, nil
 }
 
-// The caller owns resp.Body and streams it after authorizing access to taskID.
-func (s *OpenAIGatewayService) DreaminaContent(ctx context.Context, account *Account, media string, taskID string) (*http.Response, error) {
+// DreaminaContent opens output index of a succeeded task. The caller owns
+// resp.Body and streams it after authorizing access to taskID. byteRange is
+// forwarded only when it names a single range; the response is then 200 or 206.
+func (s *OpenAIGatewayService) DreaminaContent(ctx context.Context, account *Account, media string, taskID string, index int, byteRange string) (*http.Response, error) {
 	if !IsDreaminaTaskID(taskID) {
 		return nil, errors.New("invalid Dreamina task ID")
 	}
-	accept := "video/mp4"
-	if media == "images" {
-		accept = "image/png, image/jpeg, image/webp"
+	if index < 0 || index > DreaminaMaxContentIndex {
+		return nil, &DreaminaUpstreamError{StatusCode: http.StatusBadRequest, Message: "Invalid Dreamina output index"}
 	}
-	resp, err := s.dreaminaRequest(ctx, account, http.MethodGet, "/"+media+"/"+taskID+"/content", "", "", nil, 0, accept)
+	endpoint := "/" + media + "/" + taskID + "/content"
+	if index > 0 {
+		endpoint += "?index=" + strconv.Itoa(index)
+	}
+	if !dreaminaByteRange.MatchString(byteRange) {
+		byteRange = ""
+	}
+	accept, maxBytes := "video/mp4", int64(DreaminaMaxVideoBytes)
+	if media == "images" {
+		accept, maxBytes = "image/png, image/jpeg, image/webp", DreaminaMaxImageBytes
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	headers := time.AfterFunc(dreaminaContentHeaderTimeout, cancel)
+	resp, err := s.dreaminaRequest(WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileMediaDownload), account, http.MethodGet, endpoint, "", "", nil, 0, accept, byteRange)
+	if !headers.Stop() {
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		cancel()
+		return nil, &DreaminaUpstreamError{StatusCode: http.StatusGatewayTimeout, Message: "Dreamina content did not start in time"}
+	}
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		defer func() { _ = resp.Body.Close() }()
-		return nil, readDreaminaError(resp)
-	}
-	contentType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	validType, maxBytes := contentType == "video/mp4", int64(DreaminaMaxVideoBytes)
-	if media == "images" {
-		validType, maxBytes = DreaminaAssetMediaType(contentType) == "image", DreaminaMaxAssetBytes
-	}
-	if err != nil || !validType || resp.ContentLength < 1 || resp.ContentLength > maxBytes {
+	// From here on only a read that makes no progress ends the transfer.
+	resp.Body = newDreaminaIdleBody(resp.Body, dreaminaContentIdleTimeout, cancel)
+	if err = checkDreaminaContent(resp, media, byteRange != "", maxBytes); err != nil {
 		_ = resp.Body.Close()
-		return nil, errors.New("invalid media content from Dreamina")
-	}
-	if media != "images" {
-		if err := prepareVideoContent(resp, ""); err != nil {
-			_ = resp.Body.Close()
-			return nil, err
-		}
+		return nil, err
 	}
 	return resp, nil
+}
+
+func checkDreaminaContent(resp *http.Response, media string, ranged bool, maxBytes int64) error {
+	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && ranged {
+		out := readDreaminaError(resp)
+		if value := resp.Header.Get("Content-Range"); dreaminaUnsatisfied.MatchString(value) {
+			out.ContentRange = value
+		}
+		return out
+	}
+	partial := resp.StatusCode == http.StatusPartialContent && ranged
+	if resp.StatusCode != http.StatusOK && !partial {
+		return readDreaminaError(resp)
+	}
+	contentType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	validType := contentType == "video/mp4"
+	if media == "images" {
+		validType = DreaminaAssetMediaType(contentType) == "image"
+	}
+	invalid := errors.New("invalid media content from Dreamina")
+	if err != nil || !validType || resp.ContentLength < 1 || resp.ContentLength > maxBytes {
+		return invalid
+	}
+	start, end := int64(0), resp.ContentLength-1
+	contentRange := resp.Header.Get("Content-Range")
+	resp.Header.Del("Content-Range")
+	if partial {
+		bounds := dreaminaContentRange.FindStringSubmatch(contentRange)
+		if bounds == nil {
+			return invalid
+		}
+		start, _ = strconv.ParseInt(bounds[1], 10, 64)
+		end, _ = strconv.ParseInt(bounds[2], 10, 64)
+		total, _ := strconv.ParseInt(bounds[3], 10, 64)
+		if end < start || end-start+1 != resp.ContentLength || end >= total || total > maxBytes {
+			return invalid
+		}
+		resp.Header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, total))
+	}
+	resp.Header.Set("Content-Type", contentType)
+	if resp.Header.Get("Accept-Ranges") != "bytes" {
+		resp.Header.Del("Accept-Ranges")
+	}
+	if media == "images" || partial && (start > 0 || end < 11) {
+		// Later byte ranges carry no container header.
+		return nil
+	}
+	count := 16
+	if partial {
+		count = 12
+	}
+	body := bufio.NewReader(resp.Body)
+	head, err := body.Peek(count)
+	if err != nil || videoHeaderType(contentType, head) != "video/mp4" ||
+		!partial && int64(binary.BigEndian.Uint32(head)) > resp.ContentLength {
+		return invalid
+	}
+	resp.Body = &videoBody{Reader: body, Closer: resp.Body}
+	return nil
+}
+
+// dreaminaIdleBody cancels a download when one read waits longer than idle.
+// Time spent outside Read, such as writing to a paused client, never counts.
+type dreaminaIdleBody struct {
+	io.ReadCloser
+	idle   time.Duration
+	timer  *time.Timer
+	cancel context.CancelFunc
+}
+
+func newDreaminaIdleBody(body io.ReadCloser, idle time.Duration, cancel context.CancelFunc) *dreaminaIdleBody {
+	timer := time.AfterFunc(idle, cancel)
+	timer.Stop()
+	return &dreaminaIdleBody{ReadCloser: body, idle: idle, timer: timer, cancel: cancel}
+}
+
+func (b *dreaminaIdleBody) Read(p []byte) (int, error) {
+	b.timer.Reset(b.idle)
+	n, err := b.ReadCloser.Read(p)
+	b.timer.Stop()
+	return n, err
+}
+
+func (b *dreaminaIdleBody) Close() error {
+	b.timer.Stop()
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 func (s *OpenAIGatewayService) dreaminaSubmit(ctx context.Context, account *Account, media string, body []byte, idempotencyKey string) (*DreaminaVideoTask, error) {
@@ -211,7 +335,7 @@ func (s *OpenAIGatewayService) dreaminaSubmit(ctx context.Context, account *Acco
 }
 
 func (s *OpenAIGatewayService) dreaminaJSON(ctx context.Context, account *Account, method, endpoint, key, contentType string, body io.Reader, size int64, out any) (json.RawMessage, error) {
-	resp, err := s.dreaminaRequest(ctx, account, method, endpoint, key, contentType, body, size, "application/json")
+	resp, err := s.dreaminaRequest(ctx, account, method, endpoint, key, contentType, body, size, "application/json", "")
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +353,7 @@ func (s *OpenAIGatewayService) dreaminaJSON(ctx context.Context, account *Accoun
 	return raw, nil
 }
 
-func readDreaminaError(resp *http.Response) error {
+func readDreaminaError(resp *http.Response) *DreaminaUpstreamError {
 	out := &DreaminaUpstreamError{StatusCode: resp.StatusCode, Message: http.StatusText(resp.StatusCode)}
 	if resp.StatusCode < http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		// These statuses describe the server credential or transport, not the caller.
@@ -279,9 +403,25 @@ func dreaminaRelayURL(base, endpoint string) (*url.URL, error) {
 	return destination, nil
 }
 
-func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Account, method, endpoint, key, contentType string, body io.Reader, size int64, accept string) (*http.Response, error) {
+// dreaminaCaller is the end user's hash that the handler set with WithKlingCaller.
+func dreaminaCaller(ctx context.Context) string {
+	caller, _ := ctx.Value(klingCallerContext{}).(string)
+	if !dreaminaCallerHash.MatchString(caller) {
+		return ""
+	}
+	return caller
+}
+
+func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Account, method, endpoint, key, contentType string, body io.Reader, size int64, accept, byteRange string) (*http.Response, error) {
 	if account == nil || !account.IsKling() || s.httpUpstream == nil {
 		return nil, errors.New("a Kling account with an upstream transport is required for Dreamina")
+	}
+	// The relay scopes uploads, tasks and the reference quota by this hash.
+	// Without it every user would share one anonymous pool; only the catalog
+	// is the same for everyone.
+	caller := dreaminaCaller(ctx)
+	if caller == "" && !strings.HasPrefix(endpoint, "/models") {
+		return nil, errors.New("missing Dreamina caller")
 	}
 	base, err := s.validateUpstreamBaseURL(account.GetKlingBaseURL())
 	if err != nil {
@@ -315,6 +455,12 @@ func (s *OpenAIGatewayService) dreaminaRequest(ctx context.Context, account *Acc
 	}
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
+	}
+	if caller != "" {
+		req.Header.Set("X-Video2api-Caller", caller)
+	}
+	if byteRange != "" {
+		req.Header.Set("Range", byteRange)
 	}
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {

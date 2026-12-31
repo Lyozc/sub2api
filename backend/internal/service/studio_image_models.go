@@ -45,10 +45,7 @@ func (m DreaminaModel) ImageStudioCapabilities() *StudioImageCapabilities {
 		if mode.Name != "t2i" {
 			continue
 		}
-		caps := &StudioImageCapabilities{Approval: true, PromptMax: mode.flag("--prompt").MaxLength, Ratios: slices.Clone(mode.flag("--ratio").Values)}
-		if caps.PromptMax <= 0 || caps.PromptMax > 12000 {
-			caps.PromptMax = 12000
-		}
+		caps := &StudioImageCapabilities{Approval: true, PromptMax: mode.flag("--prompt").promptMax(), Ratios: slices.Clone(mode.flag("--ratio").Values)}
 		for _, r := range mode.flag("--resolution").Values {
 			if DreaminaImageBillingTier(r) != "" {
 				caps.Resolutions = append(caps.Resolutions, strings.ToLower(r))

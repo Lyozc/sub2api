@@ -55,6 +55,8 @@ func (s *OpenAIGatewayService) LoadDreaminaStudioBinding(ctx context.Context, gr
 type DreaminaStudioAssetBinding struct {
 	AccountID int64  `json:"account_id"`
 	MediaType string `json:"media_type"`
+	// APIKeyID is zero for uploads made before the relay scoped assets by caller.
+	APIKeyID int64 `json:"api_key_id,omitempty"`
 }
 
 const DreaminaStudioUsagePrefix = "dreamina-video:"

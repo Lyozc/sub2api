@@ -11,6 +11,10 @@ const (
 	HTTPUpstreamProfileOpenAI     HTTPUpstreamProfile = "openai"
 	HTTPUpstreamProfileGrok       HTTPUpstreamProfile = "grok"
 	HTTPUpstreamProfileLongStream HTTPUpstreamProfile = "long_stream"
+	// HTTPUpstreamProfileMediaDownload marks downloads from a relay that may
+	// fetch a whole file before it sends the headers. The transport sets no
+	// response-header timeout; the caller's context bounds that wait.
+	HTTPUpstreamProfileMediaDownload HTTPUpstreamProfile = "media_download"
 )
 
 type httpUpstreamProfileContextKey struct{}
@@ -38,7 +42,7 @@ func HTTPUpstreamProfileFromContext(ctx context.Context) HTTPUpstreamProfile {
 		return HTTPUpstreamProfileDefault
 	}
 	switch profile {
-	case HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileGrok, HTTPUpstreamProfileLongStream:
+	case HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileGrok, HTTPUpstreamProfileLongStream, HTTPUpstreamProfileMediaDownload:
 		return profile
 	default:
 		return HTTPUpstreamProfileDefault
