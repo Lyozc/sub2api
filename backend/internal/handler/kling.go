@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -49,6 +50,8 @@ func (h *OpenAIGatewayHandler) KlingSubmit(c *gin.Context, endpoint service.Klin
 		model = "kling-v4-flash"
 	case service.KlingEndpointKling4Text, service.KlingEndpointKling4Image, service.KlingEndpointKling4Omni:
 		model = "kling-4.0"
+	case service.KlingEndpointKling45Text, service.KlingEndpointKling45Image, service.KlingEndpointKling45Draft, service.KlingEndpointDraftToVideo:
+		model = service.KlingModel45
 	case service.KlingEndpointMotion:
 		if model != "kling-v3" && model != "kling-v2-6" {
 			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "motion control supports kling-v3 or kling-v2-6")
@@ -125,6 +128,7 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		zap.String("model", model),
 	)
 	var usage service.KlingRequestUsage
+	var draftSelection *service.AccountSelectionResult
 	if isCreation {
 		if len(body) > 0 {
 			if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIImages, model, body); decision != nil && !decision.AllowNextStage {
@@ -146,6 +150,26 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 			h.errorResponse(c, http.StatusBadRequest, "kling_8k_price_required", "Configure an 8K image price or a legacy 4K+ price before using Kling 8K")
 			return
 		}
+		if usage.VideoCount > 0 {
+			usage.BillingModel = h.gatewayService.KlingVideoBillingModel(ctx, apiKey, model, body)
+			// Never bill a guessed price: refuse tiers that no group price or
+			// pricing rule covers instead of charging the default video price.
+			if !h.gatewayService.KlingVideoPriceConfigured(ctx, apiKey, usage.BillingModel, usage.VideoResolution) {
+				resolution := service.NormalizeVideoBillingResolutionOrDefault(usage.VideoResolution)
+				h.errorResponse(c, http.StatusBadRequest, "kling_video_price_required", fmt.Sprintf("No video price is configured for %s at %s. Configure one before using it", usage.BillingModel, resolution))
+				return
+			}
+		}
+		if service.IsKlingDraftEndpoint(endpoint) {
+			var ok bool
+			draftSelection, usage.VideoSeconds, ok = h.prepareKlingDraft(ctx, c, apiKey, subject.UserID, body)
+			if !ok {
+				return
+			}
+			if draftSelection.ReleaseFunc != nil {
+				defer draftSelection.ReleaseFunc()
+			}
+		}
 		subscription, _ := middleware.GetSubscriptionFromContext(c)
 		kind := service.InflightEstimateVideo
 		units := usage.VideoCount
@@ -166,21 +190,25 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		}
 		defer inflightDone()
 	}
-	selectionID := taskID
-	if isResource {
-		selectionID = ""
-	}
-	selection, err := h.selectKlingAccount(ctx, apiKey, subject.UserID, selectionID, model)
-	if err != nil || selection == nil || selection.Account == nil {
-		if taskID != "" {
-			c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "Video request not found"}})
+	selection := draftSelection
+	if selection == nil {
+		selectionID := taskID
+		if isResource {
+			selectionID = ""
+		}
+		var err error
+		selection, err = h.selectKlingAccount(ctx, apiKey, subject.UserID, selectionID, model)
+		if err != nil || selection == nil || selection.Account == nil {
+			if taskID != "" {
+				c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "Video request not found"}})
+				return
+			}
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "kling_no_eligible_account", "message": "No eligible Kling accounts"}})
 			return
 		}
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "kling_no_eligible_account", "message": "No eligible Kling accounts"}})
-		return
-	}
-	if selection.ReleaseFunc != nil {
-		defer selection.ReleaseFunc()
+		if selection.ReleaseFunc != nil {
+			defer selection.ReleaseFunc()
+		}
 	}
 	account := selection.Account
 	if isCreation && rejectSelectedAccountIfModerated(c, account.ID, nil, h.openAISecurityAuditError) {
@@ -202,7 +230,15 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 	if responseMode != "" {
 		responseContext = nil
 	}
-	result, forwardErr := h.gatewayService.ForwardKling(ctx, responseContext, account, endpoint, taskID, body)
+	// A client that disconnects must not abandon a submission that video2api
+	// still completes and Kling still charges.
+	submitCtx := ctx
+	if isCreation {
+		var cancel context.CancelFunc
+		submitCtx, cancel = h.gatewayService.KlingSubmissionContext(ctx)
+		defer cancel()
+	}
+	result, forwardErr := h.gatewayService.ForwardKling(submitCtx, responseContext, account, endpoint, taskID, body)
 	if forwardErr == nil && responseMode == "content" {
 		forwardErr = h.gatewayService.ForwardKlingStudioContent(ctx, c, result)
 	}
@@ -212,7 +248,19 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		}
 		var klingErr *service.KlingUpstreamError
 		if errors.As(forwardErr, &klingErr) {
-			c.JSON(klingErr.StatusCode, gin.H{"error": gin.H{"type": "kling_upstream_error", "code": klingErr.Code, "message": klingErr.Message}})
+			studioID := ""
+			if id := klingErr.SubmissionTaskID(); isCreation && id != "" {
+				if responseMode == "unified_image" {
+					// As on success: the receipt bills once a lookup sees the image.
+					h.bindKlingImage(c, apiKey, account, &service.KlingTaskResult{TaskID: id}, model, body, usage)
+					return
+				}
+				h.keepKlingSubmission(submitCtx, c, apiKey, subject, account, model, id, klingErr.SubmissionReceipt()["submission_state"], usage)
+				if responseMode == "studio" || responseMode == "unified" {
+					studioID = service.KlingStudioTaskID(endpoint, id)
+				}
+			}
+			c.JSON(klingErr.StatusCode, klingUpstreamErrorBody(klingErr, studioID))
 			return
 		}
 		c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"type": "upstream_error", "message": forwardErr.Error()}})
@@ -221,20 +269,15 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 	if result == nil || isResource {
 		return
 	}
+	if !isCreation && service.NormalizeKlingStatus(result.Status) == "succeed" {
+		h.settleKlingPendingBilling(c, apiKey, subject, account, taskID)
+	}
 	if responseMode == "unified_image" && isCreation {
 		h.bindKlingImage(c, apiKey, account, result, model, body, usage)
 		return
 	}
-	if result.TaskID != "" && isCreation {
-		_ = h.gatewayService.BindGrokMediaVideoRequestAccount(ctx, apiKey.GroupID, result.TaskID, subject.UserID, apiKey.ID, account.ID)
-	}
-	// Kling charges an accepted generation request once. The submit response only
-	// contains a task id, so stamp the billable unit from the endpoint here.
 	if isCreation {
-		result.ImageCount = usage.ImageCount
-		result.VideoCount = usage.VideoCount
-		result.DurationSeconds = usage.VideoSeconds
-		h.recordKlingUsage(c, apiKey, subject, account, model, taskID, result, usage)
+		h.bindKlingSubmission(submitCtx, c, apiKey, subject, account, model, result, usage)
 	}
 
 	if responseMode == "studio" || responseMode == "unified" {
@@ -295,6 +338,12 @@ func (h *OpenAIGatewayHandler) recordKlingUsage(c *gin.Context, apiKey *service.
 	if taskID != "" {
 		forward.RequestID = taskID
 	}
+	// Bill an image task once, like video tasks: a retry with the same
+	// Idempotency-Key replays the task, and a status query settles an unknown
+	// submission of the same task.
+	if forward.ImageCount > 0 && forward.RequestID != "" {
+		forward.RequestID = "kling-image:" + forward.RequestID
+	}
 	inboundEndpoint := GetInboundEndpoint(c)
 	upstreamEndpoint := GetUpstreamEndpoint(c, account.Platform)
 	userAgent := c.GetHeader("User-Agent")
@@ -308,6 +357,104 @@ func (h *OpenAIGatewayHandler) recordKlingUsage(c *gin.Context, apiKey *service.
 			APIKeyService:      h.apiKeyService, QuotaPlatform: service.QuotaPlatform(ctx, apiKey),
 		})
 	})
+}
+
+// bindKlingSubmission binds an accepted task to its relay account so status
+// queries reach it, and bills it, because Kling charges an accepted
+// generation request once. The submit response only contains a task id, so
+// the billable units come from the request.
+func (h *OpenAIGatewayHandler) bindKlingSubmission(ctx context.Context, c *gin.Context, apiKey *service.APIKey, subject middleware.AuthSubject, account *service.Account, model string, result *service.KlingTaskResult, usage service.KlingRequestUsage) {
+	if result.TaskID != "" {
+		_ = h.gatewayService.BindGrokMediaVideoRequestAccount(ctx, apiKey.GroupID, result.TaskID, subject.UserID, apiKey.ID, account.ID)
+	}
+	result.ImageCount = usage.ImageCount
+	result.VideoCount = usage.VideoCount
+	result.DurationSeconds = usage.VideoSeconds
+	h.recordKlingUsage(c, apiKey, subject, account, model, "", result, usage)
+}
+
+// keepKlingSubmission handles a submit error that still names a task: Kling
+// accepted it (accepted) or may have (submission_unknown). Both are bound
+// like a success, so status queries reach the task. An accepted task is
+// charged by Kling and is billed now. An unknown outcome is billed only when a
+// later status query by the same API key shows that the task succeeded.
+func (h *OpenAIGatewayHandler) keepKlingSubmission(ctx context.Context, c *gin.Context, apiKey *service.APIKey, subject middleware.AuthSubject, account *service.Account, model, taskID, state string, usage service.KlingRequestUsage) {
+	if state == service.KlingSubmissionAccepted {
+		h.bindKlingSubmission(ctx, c, apiKey, subject, account, model, &service.KlingTaskResult{TaskID: taskID}, usage)
+		return
+	}
+	_ = h.gatewayService.BindGrokMediaVideoRequestAccount(ctx, apiKey.GroupID, taskID, subject.UserID, apiKey.ID, account.ID)
+	if err := h.gatewayService.StoreKlingPendingBilling(ctx, taskID, subject.UserID, apiKey.ID, service.KlingPendingBilling{Model: model, Usage: usage}); err != nil {
+		// Without the snapshot no status query can bill this task.
+		requestLogger(c, "handler.openai_gateway.kling").Warn("kling.unknown_submission_unbilled",
+			zap.String("task_id", taskID), zap.Int64("api_key_id", apiKey.ID), zap.Error(err))
+	}
+}
+
+// settleKlingPendingBilling bills an unknown submission the first time a
+// status query shows that its task succeeded.
+func (h *OpenAIGatewayHandler) settleKlingPendingBilling(c *gin.Context, apiKey *service.APIKey, subject middleware.AuthSubject, account *service.Account, taskID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 10*time.Second)
+	defer cancel()
+	pending, err := h.gatewayService.ClaimKlingPendingBilling(ctx, taskID, subject.UserID, apiKey.ID)
+	if err != nil || pending == nil {
+		return
+	}
+	usage := pending.Usage
+	result := &service.KlingTaskResult{TaskID: taskID, ImageCount: usage.ImageCount, VideoCount: usage.VideoCount, DurationSeconds: usage.VideoSeconds}
+	h.recordKlingUsage(c, apiKey, subject, account, pending.Model, taskID, result, usage)
+}
+
+// prepareKlingDraft finds the relay account that made a draft and the draft's
+// duration. The upgrade must run on that account, and Kling bills the final
+// video for the draft's duration, so both are needed before reserving balance.
+func (h *OpenAIGatewayHandler) prepareKlingDraft(ctx context.Context, c *gin.Context, apiKey *service.APIKey, userID int64, body []byte) (*service.AccountSelectionResult, int, bool) {
+	draftID, sourceID, err := service.KlingDraftSourceTaskID(body)
+	if err != nil {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, 0, false
+	}
+	selection, err := h.selectKlingAccount(ctx, apiKey, userID, sourceID, "")
+	if err != nil || selection == nil || selection.Account == nil {
+		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Draft source task not found")
+		return nil, 0, false
+	}
+	source, err := h.gatewayService.ForwardKling(ctx, nil, selection.Account, service.KlingEndpointQueryVideoTask, sourceID, nil)
+	seconds, found := 0, false
+	if err == nil && source != nil {
+		seconds, found = service.KlingDraftDurationSeconds(source.RawTask, draftID)
+	}
+	if found {
+		return selection, seconds, true
+	}
+	if selection.ReleaseFunc != nil {
+		selection.ReleaseFunc()
+	}
+	var upstream *service.KlingUpstreamError
+	switch {
+	case errors.As(err, &upstream):
+		c.JSON(upstream.StatusCode, klingUpstreamErrorBody(upstream, ""))
+	case err != nil:
+		h.errorResponse(c, http.StatusBadGateway, "upstream_error", "Draft source task lookup failed")
+	default:
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "draft_id does not name a finished output of its source task")
+	}
+	return nil, 0, false
+}
+
+// klingUpstreamErrorBody relays an upstream error with video2api's submission
+// receipt, so callers keep the task id of an accepted or unknown submission
+// instead of submitting it again. Workbench and /v1/videos callers look tasks
+// up by their studio id, which the receipt then carries as id.
+func klingUpstreamErrorBody(err *service.KlingUpstreamError, studioID string) gin.H {
+	body := gin.H{"type": "kling_upstream_error", "code": err.Code, "message": err.Message}
+	if receipt := err.SubmissionReceipt(); receipt != nil {
+		if studioID != "" {
+			receipt["id"] = studioID
+		}
+		body["data"] = receipt
+	}
+	return gin.H{"error": body}
 }
 
 var localKlingElementID = regexp.MustCompile(`^el-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
@@ -375,11 +522,11 @@ func (h *OpenAIGatewayHandler) klingBatchQuery(c *gin.Context, ids []string) {
 			rows = append(rows, row)
 			continue
 		}
-		row, err := h.klingBatchQueryItem(c.Request.Context(), key, subject.UserID, id)
+		row, err := h.klingBatchQueryItem(c, key, subject, id)
 		if err != nil {
 			var upstream *service.KlingUpstreamError
 			if errors.As(err, &upstream) {
-				c.JSON(upstream.StatusCode, gin.H{"error": gin.H{"type": "kling_upstream_error", "code": upstream.Code, "message": upstream.Message}})
+				c.JSON(upstream.StatusCode, klingUpstreamErrorBody(upstream, ""))
 			} else if errors.Is(err, service.ErrNoAvailableAccounts) {
 				h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video request not found")
 			} else {
@@ -393,20 +540,24 @@ func (h *OpenAIGatewayHandler) klingBatchQuery(c *gin.Context, ids []string) {
 	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "", "request_id": uuid.NewString(), "data": rows})
 }
 
-func (h *OpenAIGatewayHandler) klingBatchQueryItem(ctx context.Context, key *service.APIKey, userID int64, id string) (json.RawMessage, error) {
-	selection, err := h.selectKlingAccount(ctx, key, userID, id, "")
+func (h *OpenAIGatewayHandler) klingBatchQueryItem(c *gin.Context, key *service.APIKey, subject middleware.AuthSubject, id string) (json.RawMessage, error) {
+	ctx := c.Request.Context()
+	selection, err := h.selectKlingAccount(ctx, key, subject.UserID, id, "")
 	if err != nil || selection == nil || selection.Account == nil {
 		return nil, service.ErrNoAvailableAccounts
 	}
 	if selection.ReleaseFunc != nil {
 		defer selection.ReleaseFunc()
 	}
-	result, err := h.gatewayService.ForwardKling(klingCaller(ctx, key, userID), nil, selection.Account, service.KlingEndpointQueryKling4, id, nil)
+	result, err := h.gatewayService.ForwardKling(klingCaller(ctx, key, subject.UserID), nil, selection.Account, service.KlingEndpointQueryKling4, id, nil)
 	if err != nil {
 		return nil, err
 	}
 	if result == nil || result.TaskID != id || !json.Valid(result.RawTask) {
 		return nil, errors.New("unexpected upstream task result")
+	}
+	if result.Status == "succeed" {
+		h.settleKlingPendingBilling(c, key, subject, selection.Account, id)
 	}
 	return result.RawTask, nil
 }

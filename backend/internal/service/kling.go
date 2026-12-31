@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +56,24 @@ const (
 	KlingEndpointQueryImage           KlingEndpoint = "query_image"
 	KlingEndpointQueryImageGeneration KlingEndpoint = "query_image_generation"
 	KlingEndpointQueryKling4          KlingEndpoint = "query_kling4"
+	KlingEndpointKling45Text          KlingEndpoint = "kling45_text"
+	KlingEndpointKling45Image         KlingEndpoint = "kling45_image"
+	KlingEndpointKling45Draft         KlingEndpoint = "kling45_draft"
+	KlingEndpointDraftToVideo         KlingEndpoint = "draft_to_video"
+	KlingEndpointQueryDraftToVideo    KlingEndpoint = "query_draft_to_video"
+	// KlingEndpointQueryVideoTask reads any video task. The relay uses it to
+	// find the duration of a draft before upgrading it.
+	KlingEndpointQueryVideoTask KlingEndpoint = "query_video_task"
+)
+
+// KlingModel45 is the billing and catalog id of every Kling 4.5 alias.
+const KlingModel45 = "kling-v4-5-preview"
+
+// Submission states that video2api reports with a task Kling accepted, or may
+// have accepted. Both tasks exist upstream; an accepted one is charged.
+const (
+	KlingSubmissionAccepted = "accepted"
+	KlingSubmissionUnknown  = "submission_unknown"
 )
 
 const KlingEndpointImagesGenerations = KlingEndpointImagesGeneration
@@ -88,7 +109,7 @@ func NormalizeKlingStatus(status string) string {
 // KlingTaskResult is the normalized subset used for scheduling and billing.
 type KlingTaskResult struct {
 	TaskID          string
-	RawTask         json.RawMessage // Original task data (a 4.0 item or the traditional data object), including all outputs.
+	RawTask         json.RawMessage // Original task data (a 4.0 lookup item or the traditional data object), including all outputs.
 	Status          string
 	Message         string
 	URL             string
@@ -113,6 +134,40 @@ func (e *KlingUpstreamError) Error() string {
 	return fmt.Sprintf("kling upstream code %d: %s", e.Code, e.Message)
 }
 
+// SubmissionReceipt returns the submission_id, task_id and submission_state
+// that video2api puts in the data object of a submit error, or nil.
+func (e *KlingUpstreamError) SubmissionReceipt() map[string]string {
+	if e == nil {
+		return nil
+	}
+	data := gjson.GetBytes(e.Body, "data")
+	if !data.IsObject() {
+		return nil
+	}
+	receipt := make(map[string]string, 3)
+	for _, name := range []string{"submission_id", "task_id", "submission_state"} {
+		if value := strings.TrimSpace(data.Get(name).String()); value != "" {
+			receipt[name] = value
+		}
+	}
+	if len(receipt) == 0 {
+		return nil
+	}
+	return receipt
+}
+
+// SubmissionTaskID returns the task id of a submission that Kling accepted or
+// may have accepted. It is empty for rejections, which sent nothing to Kling.
+func (e *KlingUpstreamError) SubmissionTaskID() string {
+	receipt := e.SubmissionReceipt()
+	switch receipt["submission_state"] {
+	case KlingSubmissionAccepted, KlingSubmissionUnknown:
+		return receipt["task_id"]
+	default:
+		return ""
+	}
+}
+
 // KlingErrorHTTPStatus maps the official error table to an HTTP response.
 func KlingErrorHTTPStatus(code int) int {
 	switch code {
@@ -124,6 +179,8 @@ func KlingErrorHTTPStatus(code int) int {
 		return http.StatusNotFound
 	case 1102:
 		return http.StatusPaymentRequired
+	case 1103:
+		return http.StatusForbidden
 	case 1302:
 		return http.StatusTooManyRequests
 	case 5000, 5001, 5002:
@@ -174,7 +231,7 @@ func ParseKlingTaskResult(body []byte, endpoint KlingEndpoint) KlingTaskResult {
 		return out
 	}
 	out.TaskID = strings.TrimSpace(data.Get("task_id").String())
-	// Studio replies read warnings and every output from the original task data.
+	// Studio replies and draft lookups read warnings, durations and every output from the original task data.
 	out.RawTask = json.RawMessage(data.Raw)
 	out.Status = NormalizeKlingStatus(data.Get("task_status").String())
 	out.Message = strings.TrimSpace(data.Get("task_status_msg").String())
@@ -231,6 +288,18 @@ func klingPath(endpoint KlingEndpoint, taskID string) string {
 		return "/image-to-video/kling-4.0"
 	case KlingEndpointKling4Omni:
 		return "/omni-video/kling-4.0"
+	case KlingEndpointKling45Text:
+		return "/text-to-video/kling-4.5-preview"
+	case KlingEndpointKling45Image:
+		return "/image-to-video/kling-4.5-preview"
+	case KlingEndpointKling45Draft:
+		return "/draft-to-video/kling-4.5-preview"
+	case KlingEndpointDraftToVideo:
+		return "/v1/videos/draft-to-video"
+	case KlingEndpointQueryDraftToVideo:
+		return "/v1/videos/draft-to-video/" + url.PathEscape(taskID)
+	case KlingEndpointQueryVideoTask:
+		return "/v1/videos/" + url.PathEscape(taskID)
 	case KlingEndpointQueryKling4:
 		return "/tasks?task_ids=" + url.QueryEscape(taskID)
 	default:
@@ -239,7 +308,73 @@ func klingPath(endpoint KlingEndpoint, taskID string) string {
 }
 
 func klingIsQuery(endpoint KlingEndpoint) bool {
-	return endpoint == KlingEndpointQueryMotion || endpoint == KlingEndpointQueryVideo || endpoint == KlingEndpointQueryImage || endpoint == KlingEndpointQueryImageGeneration || endpoint == KlingEndpointQueryKling4
+	switch endpoint {
+	case KlingEndpointQueryMotion, KlingEndpointQueryVideo, KlingEndpointQueryImage, KlingEndpointQueryImageGeneration,
+		KlingEndpointQueryKling4, KlingEndpointQueryDraftToVideo, KlingEndpointQueryVideoTask:
+		return true
+	default:
+		return false
+	}
+}
+
+// klingErrorHeaders are the upstream headers that still describe an error
+// reply after the handler rewrites its body.
+var klingErrorHeaders = []string{"Retry-After", "X-Kling-Submission-Id", "X-Idempotency-Replayed"}
+
+// klingHopHeaders describe one HTTP message, not the payload. They must not be
+// copied onto a body that sub2api writes itself.
+var klingHopHeaders = map[string]bool{
+	"Content-Length": true, "Connection": true, "Keep-Alive": true, "Transfer-Encoding": true,
+	"Te": true, "Trailer": true, "Upgrade": true,
+}
+
+func copyKlingErrorHeaders(c *gin.Context, header http.Header) {
+	if c == nil {
+		return
+	}
+	for _, name := range klingErrorHeaders {
+		if value := header.Get(name); value != "" {
+			c.Header(name, value)
+		}
+	}
+}
+
+func copyKlingSuccessHeaders(c *gin.Context, header http.Header) {
+	if c == nil {
+		return
+	}
+	skip := make(map[string]bool)
+	for _, value := range header.Values("Connection") {
+		for _, name := range strings.Split(value, ",") {
+			skip[http.CanonicalHeaderKey(strings.TrimSpace(name))] = true
+		}
+	}
+	for key, values := range header {
+		name := http.CanonicalHeaderKey(key)
+		if klingHopHeaders[name] || skip[name] || strings.HasPrefix(name, "Proxy-") {
+			continue
+		}
+		for _, value := range values {
+			c.Header(key, value)
+		}
+	}
+}
+
+// KlingSubmissionContext detaches a submission from the client connection.
+// video2api keeps a submission running after the caller leaves, and Kling
+// charges for it, so the relay must wait for the answer to bind and bill the
+// task. The deadline outlasts the upstream transport's response-header
+// timeout (gateway.response_header_timeout, 300 s by default in
+// repository/http_upstream.go), so the transport decides when video2api has
+// stopped answering.
+func (s *OpenAIGatewayService) KlingSubmissionContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := 300 * time.Second
+	if s != nil && s.cfg != nil {
+		if configured := time.Duration(s.cfg.Gateway.ResponseHeaderTimeout) * time.Second; configured > timeout {
+			timeout = configured
+		}
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), timeout+time.Minute)
 }
 
 // ForwardKling forwards one request and writes the compatible upstream body to
@@ -309,13 +444,9 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 	if err != nil {
 		return nil, err
 	}
-	if c != nil {
-		for key, values := range resp.Header {
-			for _, value := range values {
-				c.Header(key, value)
-			}
-		}
-	}
+	// The handler writes its own body for errors, so only the allowlisted
+	// headers travel with them. Success bodies are written again by sub2api,
+	// so the upstream message's length and hop-by-hop headers never do.
 	if resp.StatusCode >= 400 {
 		code := int(gjson.GetBytes(respBody, "code").Int())
 		message := strings.TrimSpace(gjson.GetBytes(respBody, "message").String())
@@ -325,16 +456,20 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 		if code == 0 {
 			code = resp.StatusCode
 		}
+		copyKlingErrorHeaders(c, resp.Header)
 		return nil, &KlingUpstreamError{Code: code, Message: message, StatusCode: KlingErrorHTTPStatus(code), Body: respBody}
 	}
 	if code := int(gjson.GetBytes(respBody, "code").Int()); code != 0 {
 		message := strings.TrimSpace(gjson.GetBytes(respBody, "message").String())
+		copyKlingErrorHeaders(c, resp.Header)
 		return nil, &KlingUpstreamError{Code: code, Message: message, StatusCode: KlingErrorHTTPStatus(code), Body: respBody}
 	}
 	if endpoint != KlingEndpointElements && !klingIsQuery(endpoint) && strings.TrimSpace(gjson.GetBytes(respBody, "data.task_id").String()) == "" && strings.TrimSpace(gjson.GetBytes(respBody, "data.id").String()) == "" {
+		copyKlingErrorHeaders(c, resp.Header)
 		return nil, &KlingUpstreamError{Code: 1201, Message: "Kling response missing task id", StatusCode: http.StatusBadGateway, Body: respBody}
 	}
 	if c != nil {
+		copyKlingSuccessHeaders(c, resp.Header)
 		c.Data(resp.StatusCode, "application/json; charset=utf-8", respBody)
 	}
 	result := ParseKlingTaskResult(respBody, endpoint)
@@ -418,13 +553,85 @@ func KlingRequestMode(body []byte) string {
 
 // KlingBillingModel folds the pro quality switch into the billing model id so
 // group VideoModelPrices can price std and pro separately (pro costs ~1.5x on
-// Kling). Flash/omni variants are already distinct model ids.
+// Kling). Flash/omni variants are already distinct model ids. Only a model
+// whose capability entry declares a pro mode gets the suffix here; a pro price
+// configured for the caller's group is applied by KlingVideoBillingModel.
+// Kling 4.5 has no std/pro mode, so every 4.5 alias bills as KlingModel45.
 func KlingBillingModel(model string, body []byte) string {
 	model = strings.TrimSpace(model)
-	if body != nil && KlingRequestMode(body) == "pro" {
+	if IsKling45Model(model) {
+		return KlingModel45
+	}
+	if body != nil && KlingRequestMode(body) == "pro" && klingCapabilityDeclaresPro(model) {
 		return model + "-pro"
 	}
 	return model
+}
+
+func klingCapabilityDeclaresPro(model string) bool {
+	for _, caps := range VideoStudioCapabilities(model) {
+		if slices.Contains(caps.Modes, "pro") {
+			return true
+		}
+	}
+	return false
+}
+
+// IsKling45Model reports whether model names Kling 4.5 under any alias that
+// video2api accepts: kling-v4-5-preview, kling-v4-5, kling-4.5, kling-v4.5 or
+// kling-video-v4_5_preview.
+func IsKling45Model(model string) bool {
+	switch VideoCapabilityModelID(model) {
+	case "kling-video-v4-5-preview", "kling-video-v4-5":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsKlingDraftEndpoint reports whether endpoint upgrades a Kling 4.5 draft.
+func IsKlingDraftEndpoint(endpoint KlingEndpoint) bool {
+	return endpoint == KlingEndpointDraftToVideo || endpoint == KlingEndpointKling45Draft
+}
+
+// video2api names every output <task_id>-<index>; a draft_id is one of them.
+var klingDraftID = regexp.MustCompile(`^([\x21-\x7e]{1,200})-(\d{1,2})$`)
+
+// KlingDraftSourceTaskID returns draft_id and the task that produced it, which
+// is draft_id without its trailing -<index>.
+func KlingDraftSourceTaskID(body []byte) (draftID, taskID string, err error) {
+	value := gjson.GetBytes(body, "draft_id")
+	if value.Type != gjson.String {
+		return "", "", errors.New("draft_id is required")
+	}
+	match := klingDraftID.FindStringSubmatch(value.String())
+	if match == nil {
+		return "", "", errors.New("draft_id must be an output id from the draft task, such as <task_id>-0")
+	}
+	return value.String(), match[1], nil
+}
+
+// KlingDraftDurationSeconds returns the duration of the output named draftID
+// in a video task, from task_result.videos[] or outputs[].
+func KlingDraftDurationSeconds(task []byte, draftID string) (int, bool) {
+	for _, path := range []string{"task_result.videos", "outputs"} {
+		for _, output := range gjson.GetBytes(task, path).Array() {
+			if output.Get("id").String() != draftID {
+				continue
+			}
+			duration := output.Get("duration")
+			if seconds, ok := positiveKlingDuration(duration); ok {
+				return seconds, true
+			}
+			// Bill a fractional duration as whole seconds, as reference videos are.
+			seconds, err := strconv.ParseFloat(strings.TrimSpace(duration.String()), 64)
+			if (duration.Type == gjson.String || duration.Type == gjson.Number) && err == nil && seconds > 0 && seconds <= 3600 {
+				return int(math.Ceil(seconds)), true
+			}
+			return 0, false
+		}
+	}
+	return 0, false
 }
 
 // KlingRequestJSON validates that a request body is JSON and non-empty.

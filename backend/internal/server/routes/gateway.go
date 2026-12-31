@@ -547,6 +547,11 @@ func RegisterGatewayRoutes(
 		kling.POST("/text-to-video/kling-4.0", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointKling4Text) })
 		kling.POST("/image-to-video/kling-4.0", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointKling4Image) })
 		kling.POST("/omni-video/kling-4.0", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointKling4Omni) })
+		kling.POST("/text-to-video/kling-4.5-preview", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointKling45Text) })
+		kling.POST("/image-to-video/kling-4.5-preview", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointKling45Image) })
+		kling.POST("/draft-to-video/kling-4.5-preview", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointKling45Draft) })
+		kling.POST("/videos/draft-to-video", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointDraftToVideo) })
+		kling.GET("/videos/draft-to-video/:task_id", func(c *gin.Context) { h.OpenAIGateway.KlingQuery(c, service.KlingEndpointQueryDraftToVideo) })
 		kling.GET("/tasks/:task_id", func(c *gin.Context) { h.OpenAIGateway.KlingQuery(c, service.KlingEndpointQueryKling4) })
 		kling.GET("/tasks", func(c *gin.Context) { h.OpenAIGateway.KlingQuery(c, service.KlingEndpointQueryKling4) })
 	}

@@ -2958,8 +2958,10 @@ func (s *BillingService) getDefaultVideoPrice(model string, resolution string) f
 
 	// The bundled LiteLLM schema does not expose an output video generation price.
 	// Keep the historical model default as the fallback (interpreted as a per-second
-	// rate; today only Grok models reach video billing, so this path is a safety net),
-	// while letting group-level video prices override it independently from image prices.
+	// rate), while letting group-level video prices override it independently from
+	// image prices. Kling bills it only in simple mode, which records usage without
+	// charging it: otherwise handler/kling.go refuses Kling video tiers that have no
+	// configured price before forwarding them.
 	return s.getDefaultImagePrice(model, ImageBillingSize2K)
 }
 
