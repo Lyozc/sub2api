@@ -80,21 +80,29 @@ func ValidateVideoStudioRequest(body []byte) error {
 	if ratio := gjson.GetBytes(body, "aspect_ratio").String(); ratio != "" && !slices.Contains(caps.Ratios, ratio) {
 		return fmt.Errorf("aspect ratio is inherited from the image or unsupported by %s", model)
 	}
-	if p := gjson.GetBytes(body, "prompt").String(); strings.TrimSpace(p) == "" || len([]rune(p)) > caps.PromptMax {
+	// Some models animate a first frame without a prompt.
+	if p := gjson.GetBytes(body, "prompt").String(); len([]rune(p)) > caps.PromptMax || strings.TrimSpace(p) == "" && (mode != "i2v" || !caps.PromptOptional) {
 		return fmt.Errorf("prompt must contain 1–%d characters", caps.PromptMax)
 	}
 	if v := gjson.GetBytes(body, "mode"); v.Exists() && v.String() != "std" && !slices.Contains(caps.Modes, v.String()) {
 		return fmt.Errorf("generation mode is not supported by %s", model)
 	}
 	if v := gjson.GetBytes(body, "sound"); v.Exists() {
-		if !caps.Sound || (v.String() != "on" && v.String() != "off") {
+		if !caps.Sound && !caps.NativeAudio || (v.String() != "on" && v.String() != "off") {
 			return fmt.Errorf("sound is not supported by %s", model)
 		}
 		if res == "" {
 			res = caps.DefaultResolution
 		}
-		if v.String() == "on" && !slices.Contains(caps.AudioResolutions, res) {
+		// Native audio is present at every resolution; upstream warns when sound=off cannot silence it.
+		if v.String() == "on" && !caps.NativeAudio && !slices.Contains(caps.AudioResolutions, res) {
 			return fmt.Errorf("sound is not supported at %s", res)
+		}
+	}
+	// Each output is billed, so an unsupported count must fail instead of being dropped.
+	if v := gjson.GetBytes(body, "video_count"); v.Exists() {
+		if limit := max(1, caps.MaxOutputs); v.Type != gjson.Number || v.Float() != float64(v.Int()) || v.Int() < 1 || v.Int() > int64(limit) {
+			return fmt.Errorf("video_count must be a whole number from 1 to %d for %s", limit, model)
 		}
 	}
 	if gjson.GetBytes(body, "negative_prompt").String() != "" && !caps.NegativePrompt {
@@ -103,36 +111,65 @@ func ValidateVideoStudioRequest(body []byte) error {
 	if gjson.GetBytes(body, "cfg_scale").Exists() && !caps.CFGScale {
 		return fmt.Errorf("cfg scale is not supported by %s", model)
 	}
+	if tail := gjson.GetBytes(body, "image_tail"); tail.Exists() && tail.Type != gjson.Null {
+		if mode != "i2v" {
+			return fmt.Errorf("image_tail requires image")
+		}
+		if caps.References == nil || !slices.Contains(caps.References.ImageSlots, "tail_image") {
+			return fmt.Errorf("image_tail is not supported by %s", model)
+		}
+		// The aspect ratio limit applies to the first frame only.
+		tailCaps := caps
+		tailCaps.ImageMinAspect, tailCaps.ImageMaxAspect = 0, 0
+		if err := validateVideoFrame(videoFrameURL(tail), tailCaps, "last frame"); err != nil {
+			return err
+		}
+	}
 	if mode == "i2v" && gjson.GetBytes(body, "image").Exists() {
 		return validateVideoFirstFrame(gjson.GetBytes(body, "image.url").String(), caps)
 	}
 	return nil
 }
 
+// videoFrameURL reads a frame sent as a URL string or as {"url": ...}.
+func videoFrameURL(frame gjson.Result) string {
+	if frame.IsObject() {
+		frame = frame.Get("url")
+	}
+	if frame.Type != gjson.String {
+		return ""
+	}
+	return strings.TrimSpace(frame.String())
+}
+
+func validateVideoFirstFrame(url string, caps VideoCapabilities) error {
+	return validateVideoFrame(url, caps, "first frame")
+}
+
 // Workbench uploads are inline images: inspect their actual bytes before any
 // upstream submission. Remote image URLs remain an upstream API feature.
-func validateVideoFirstFrame(url string, caps VideoCapabilities) error {
+func validateVideoFrame(url string, caps VideoCapabilities, label string) error {
 	parts := strings.SplitN(url, ",", 2)
 	if len(parts) != 2 || !strings.HasPrefix(parts[0], "data:image/") || !strings.HasSuffix(parts[0], ";base64") {
-		return fmt.Errorf("first frame must be an uploaded PNG, JPEG or WebP image")
+		return fmt.Errorf("%s must be an uploaded PNG, JPEG or WebP image", label)
 	}
 	if len(parts[1]) > base64.StdEncoding.EncodedLen(caps.ImageMaxBytes) {
-		return fmt.Errorf("first frame exceeds the model size limit")
+		return fmt.Errorf("%s exceeds the model size limit", label)
 	}
 	data, err := base64.StdEncoding.DecodeString(parts[1])
 	if err != nil || len(data) > caps.ImageMaxBytes {
-		return fmt.Errorf("invalid first frame or image size exceeded")
+		return fmt.Errorf("invalid %s or image size exceeded", label)
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "png" && format != "jpeg" && format != "webp") {
-		return fmt.Errorf("first frame must be a valid PNG, JPEG or WebP image")
+		return fmt.Errorf("%s must be a valid PNG, JPEG or WebP image", label)
 	}
 	if min(config.Width, config.Height) < caps.ImageMinEdge || (caps.ImageMaxEdge > 0 && max(config.Width, config.Height) > caps.ImageMaxEdge) {
-		return fmt.Errorf("first frame dimensions are unsupported; minimum edge is %d pixels", caps.ImageMinEdge)
+		return fmt.Errorf("%s dimensions are unsupported; minimum edge is %d pixels", label, caps.ImageMinEdge)
 	}
 	ratio := float64(config.Width) / float64(config.Height)
 	if (caps.ImageMinAspect > 0 && ratio < caps.ImageMinAspect) || (caps.ImageMaxAspect > 0 && ratio > caps.ImageMaxAspect) {
-		return fmt.Errorf("first frame aspect ratio is unsupported by this model")
+		return fmt.Errorf("%s aspect ratio is unsupported by this model", label)
 	}
 	return nil
 }

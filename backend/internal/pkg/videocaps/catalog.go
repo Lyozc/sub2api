@@ -51,6 +51,9 @@ type VideoCapabilities struct {
 	MaxAudios            int                   `json:"max_audios,omitempty"`
 	RequiresImageOrVideo bool                  `json:"requires_image_or_video,omitempty"`
 	ReferenceCounts      []int                 `json:"reference_counts,omitempty"`
+	NativeAudio          bool                  `json:"native_audio,omitempty"`    // Audio is always generated; sound=off cannot silence it.
+	PromptOptional       bool                  `json:"prompt_optional,omitempty"` // An image-to-video prompt may be empty when a first frame is sent.
+	MaxOutputs           int                   `json:"max_outputs,omitempty"`     // Largest video_count; zero means one output per request.
 }
 
 var videoCapabilities = func() map[string]map[string]VideoCapabilities {

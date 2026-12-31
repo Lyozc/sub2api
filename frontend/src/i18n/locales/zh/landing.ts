@@ -997,6 +997,8 @@ export default {
     "sound": "音效",
     "soundOn": "开启音效",
     "soundOff": "关闭音效",
+    "soundNative": "音效始终开启",
+    "soundNativeHint": "此模型始终生成音效，无法关闭。",
     "advancedSettings": "高级参数",
     "negativePrompt": "负面提示词",
     "negativePromptPlaceholder": "不希望出现在视频中的内容…",

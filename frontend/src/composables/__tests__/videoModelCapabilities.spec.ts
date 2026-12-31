@@ -86,3 +86,27 @@ describe('video model resolution limits', () => {
     expect(compatibleVideoResolution('new-video-model', '1080p')).toBe('')
   })
 })
+
+describe('Kling 4.5 and long-prompt capabilities', () => {
+  it('declares the 4.5 ratios, output count and always-on audio for both modes', () => {
+    for (const mode of ['t2v', 'i2v'] as const) {
+      const caps = videoCapabilities('kling-v4-5-preview', mode)
+      expect(caps.ratios).toEqual(['auto', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
+      expect(caps.native_audio).toBe(true)
+      expect(caps.sound).toBe(false)
+      expect(caps.max_outputs).toBe(4)
+    }
+    expect(videoCapabilities('kling-v4-5-preview', 'i2v').prompt_optional).toBe(true)
+    expect(videoCapabilities('kling-v4-5-preview', 't2v').prompt_optional).toBeUndefined()
+    expect(videoCapabilities('kling-v4', 'i2v').prompt_optional).toBeUndefined()
+  })
+
+  it.each([
+    ['kling-v4-5-preview', 40000], ['kling-video-v4_5_preview', 40000], ['kling-v4', 40000], ['kling-4.0', 40000],
+    ['kling-v4-flash', 40000], ['kling-4.0-flash', 40000], ['kling-v4-5', 40000], ['kling-4.5', 40000],
+    ['kling-v3', 2500], ['kling-v2-6', 2500], ['kling-video-o1', 2500], ['kling-v9-new', 2500], ['new-video-model', 4000],
+  ] as const)('limits %s prompts to %i characters', (model, max) => {
+    expect(videoCapabilities(model, 't2v').prompt_max).toBe(max)
+    if (/^kling-(v4|4\.0)/.test(model)) expect(videoCapabilities(model, 'i2v').prompt_max).toBe(max)
+  })
+})

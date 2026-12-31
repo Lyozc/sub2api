@@ -229,3 +229,117 @@ func TestForwardKlingStudioContentRejectsPendingAndUnsafeURLs(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestBuildKlingStudioRequestKling45(t *testing.T) {
+	build := func(request string) (KlingEndpoint, []byte) {
+		t.Helper()
+		endpoint, body, model, err := BuildKlingStudioRequest([]byte(request))
+		require.NoError(t, err, request)
+		require.Equal(t, "kling-v4-5-preview", model)
+		return endpoint, body
+	}
+	endpoint, body := build(`{"model":"kling-v4-5-preview","prompt":"cat","aspect_ratio":"auto","video_count":3}`)
+	require.Equal(t, KlingEndpointText2Video, endpoint)
+	require.Equal(t, "auto", gjson.GetBytes(body, "aspect_ratio").String())
+	require.Equal(t, int64(3), gjson.GetBytes(body, "video_count").Int())
+	require.Equal(t, "480p", gjson.GetBytes(body, "resolution").String())
+	_, body = build(`{"model":"kling-v4-5-preview","prompt":"cat"}`)
+	require.Equal(t, "16:9", gjson.GetBytes(body, "aspect_ratio").String())
+	require.False(t, gjson.GetBytes(body, "video_count").Exists())
+	// The first frame sets the ratio unless the caller chooses one, and the
+	// last frame and an empty prompt reach upstream unchanged.
+	for ratio, want := range map[string]string{"": "", "9:16": "9:16", "auto": "auto"} {
+		request := `{"model":"kling-v4-5-preview","prompt":"","image":{"url":"https://example.com/a.png"},"image_tail":"https://example.com/b.png"`
+		if ratio != "" {
+			request += `,"aspect_ratio":"` + ratio + `"`
+		}
+		endpoint, body = build(request + "}")
+		require.Equal(t, KlingEndpointImage2Video, endpoint)
+		require.True(t, gjson.GetBytes(body, "prompt").Exists())
+		require.Empty(t, gjson.GetBytes(body, "prompt").String())
+		require.Equal(t, "https://example.com/a.png", gjson.GetBytes(body, "image").String())
+		require.Equal(t, "https://example.com/b.png", gjson.GetBytes(body, "image_tail").String())
+		require.Equal(t, want != "", gjson.GetBytes(body, "aspect_ratio").Exists(), ratio)
+		require.Equal(t, want, gjson.GetBytes(body, "aspect_ratio").String())
+	}
+	_, body = build(`{"model":"kling-v4-5-preview","prompt":"cat","video_mode":"frames","video_count":2,"reference_images":[{"name":"input","url":"https://example.com/a.png"},{"name":"tail_image","url":"https://example.com/b.png"}]}`)
+	require.Equal(t, int64(2), gjson.GetBytes(body, "video_count").Int())
+	endpoint, body, _, err := BuildKlingStudioRequest([]byte(`{"model":"kling-4.0","prompt":"cat","image":{"url":"https://example.com/a.png"},"image_tail":{"url":"https://example.com/b.png"}}`))
+	require.NoError(t, err)
+	require.Equal(t, KlingEndpointKling4Image, endpoint)
+	require.Equal(t, "last_frame", gjson.GetBytes(body, "contents.1.type").String())
+	require.Equal(t, "https://example.com/b.png", gjson.GetBytes(body, "contents.1.url").String())
+	// Models without auto keep the previous fallback, and one output needs no field.
+	_, body, _, err = BuildKlingStudioRequest([]byte(`{"model":"kling-v3","prompt":"cat","aspect_ratio":"auto","video_count":1}`))
+	require.NoError(t, err)
+	require.Equal(t, "16:9", gjson.GetBytes(body, "aspect_ratio").String())
+	require.False(t, gjson.GetBytes(body, "video_count").Exists())
+	for _, request := range []string{
+		`{"model":"kling-v3","prompt":"cat","video_count":2}`,
+		`{"model":"kling-v4-5-preview","prompt":"cat","video_count":5}`,
+		`{"model":"kling-v4-5-preview","prompt":"cat","video_count":"2"}`,
+		`{"model":"kling-v4-5-preview","prompt":"cat","video_count":1.5}`,
+		`{"model":"kling-v4-5-preview","prompt":"cat","image_tail":"https://example.com/b.png"}`,
+		`{"model":"kling-v4-5-preview","prompt":"cat","image":{"url":"https://example.com/a.png"},"image_tail":{"url":""}}`,
+		`{"model":"kling-v3","prompt":"cat","image":{"url":"https://example.com/a.png"},"image_tail":"https://example.com/b.png"}`,
+		`{"model":"kling-v4-5-preview","prompt":""}`,
+		`{"model":"kling-v4-5-preview","prompt":"","image":{"url":" "}}`,
+		`{"model":"kling-v4-5-preview","prompt":"","image":{"url":7}}`,
+		`{"model":"kling-v2-6","prompt":"","image":{"url":"https://example.com/a.png"}}`,
+	} {
+		_, _, _, err := BuildKlingStudioRequest([]byte(request))
+		require.Error(t, err, request)
+	}
+}
+
+func TestKlingStudioResponseWarningsAndOutputs(t *testing.T) {
+	legacy := ParseKlingTaskResult([]byte(`{"code":0,"data":{"task_id":"t1","task_status":"succeed","warnings":["Kling produced 1 of 2 requested outputs: busy"," "],"task_result":{"videos":[{"id":"t1-0","url":"https://s15-kling.klingai.com/a.mp4","duration":"5","expires_at":1767225600000}]}}}`), KlingEndpointQueryVideo)
+	reply := KlingStudioResponse(KlingEndpointQueryVideo, &legacy)
+	require.Equal(t, []string{"Kling produced 1 of 2 requested outputs: busy"}, reply["warnings"])
+	require.Equal(t, []gin.H{{"index": 0, "id": "t1-0", "duration": "5", "expires_at": int64(1767225600000)}}, reply["outputs"])
+	native := ParseKlingTaskResult([]byte(`{"code":0,"data":[{"id":"t2","status":"succeeded","warnings":["silence cannot be guaranteed"],"outputs":[{"id":"t2-0","type":"video","url":"https://s15-kling.klingai.com/a.mp4","duration":"5"},{"id":"t2-1","type":"video","url":"https://s15-kling.klingai.com/b.mp4","duration":"5"}]}]}`), KlingEndpointQueryKling4)
+	reply = KlingStudioResponse(KlingEndpointQueryKling4, &native)
+	require.Equal(t, []string{"silence cannot be guaranteed"}, reply["warnings"])
+	require.Equal(t, []gin.H{{"index": 0, "id": "t2-0", "duration": "5"}, {"index": 1, "id": "t2-1", "duration": "5"}}, reply["outputs"])
+	// A submit receipt carries the relay's warnings before any output exists.
+	submitted := ParseKlingTaskResult([]byte(`{"code":0,"data":{"task_id":"t3","task_status":"submitted","warnings":["silence cannot be guaranteed"]}}`), KlingEndpointText2Video)
+	reply = KlingStudioResponse(KlingEndpointText2Video, &submitted)
+	require.Equal(t, []string{"silence cannot be guaranteed"}, reply["warnings"])
+	require.NotContains(t, reply, "outputs")
+	plain := KlingStudioResponse(KlingEndpointQueryVideo, &KlingTaskResult{TaskID: "t4", Status: "succeed"})
+	require.NotContains(t, plain, "warnings")
+	require.NotContains(t, plain, "outputs")
+}
+
+func TestForwardKlingStudioContentSelectsOutput(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	old := klingMediaContentClient
+	t.Cleanup(func() { klingMediaContentClient = old })
+	var requested []string
+	klingMediaContentClient = &http.Client{Transport: klingRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requested = append(requested, req.URL.Path)
+		header := http.Header{"Content-Type": {"video/mp4"}, "Content-Range": {"bytes 0-4/10"}}
+		return &http.Response{StatusCode: http.StatusPartialContent, Header: header, ContentLength: 5, Body: io.NopCloser(strings.NewReader("media")), Request: req}, nil
+	})}
+	result := ParseKlingTaskResult([]byte(`{"code":0,"data":{"task_id":"t1","task_status":"succeed","task_result":{"videos":[{"url":"https://s15-kling.klingai.com/a.mp4"},{"url":"https://s15-kling.klingai.com/b.mp4"}]}}}`), KlingEndpointQueryVideo)
+	for _, tc := range []struct {
+		query, path string
+	}{{"", "/a.mp4"}, {"?index=0", "/a.mp4"}, {"?index=1", "/b.mp4"}, {"?index=2", ""}, {"?index=-1", ""}, {"?index=x", ""}} {
+		requested = nil
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/tasks/t1/content"+tc.query, nil)
+		c.Request.Header.Set("Range", "bytes=0-4")
+		err := (&OpenAIGatewayService{}).ForwardKlingStudioContent(context.Background(), c, &result)
+		if tc.path == "" {
+			var klingErr *KlingUpstreamError
+			require.ErrorAs(t, err, &klingErr, tc.query)
+			require.Equal(t, http.StatusNotFound, klingErr.StatusCode)
+			require.Empty(t, requested)
+			continue
+		}
+		require.NoError(t, err, tc.query)
+		require.Equal(t, []string{tc.path}, requested)
+		require.Equal(t, "media", w.Body.String())
+	}
+}

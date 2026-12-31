@@ -182,3 +182,78 @@ func TestKlingStudioHandlersRejectMalformedRequests(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, w.Code)
 	}
 }
+
+func TestUnifiedKling45BillsEachOutputAndRelaysWarnings(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var submitted []byte
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			require.Equal(t, "/v1/videos/text2video", r.URL.Path)
+			submitted, _ = io.ReadAll(r.Body)
+			_, _ = w.Write([]byte(`{"code":0,"data":{"task_id":"task","task_status":"submitted","warnings":["sound=off cannot guarantee silence"]}}`))
+			return
+		}
+		require.Equal(t, "/v1/videos/text2video/task", r.URL.Path)
+		_, _ = w.Write([]byte(`{"code":0,"data":{"task_id":"task","task_status":"succeed","warnings":["Kling produced 1 of 2 requested outputs: busy"],"task_result":{"videos":[{"id":"task-0","url":"https://s15-kling.klingai.com/a.mp4","duration":"5","expires_at":1767225600000}]}}}`))
+	}))
+	defer upstream.Close()
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	cfg.Default.RateMultiplier = 1
+	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
+	repo := grokMediaSlotRepo{openAIImagesFailoverAccountRepo: openAIImagesFailoverAccountRepo{accounts: []service.Account{{
+		ID: 1, Platform: service.PlatformKling, Type: service.AccountTypeAPIKey, Status: service.StatusActive,
+		Schedulable: true, Concurrency: 50, GroupIDs: []int64{24},
+		Credentials: map[string]any{"api_key": "ak|sk", "base_url": upstream.URL},
+	}}}}
+	slots := &grokMediaSlotsCache{accounts: map[string]int64{}, users: map[string]int64{}}
+	concurrency := service.NewConcurrencyService(slots)
+	usage := &klingStudioUsageRepo{}
+	transport := &grokMediaSlotUpstream{call: func(req *http.Request, _ int64) (*http.Response, error) { return http.DefaultClient.Do(req) }}
+	gateway := service.NewOpenAIGatewayService(repo, usage, nil, nil, nil, nil, &grokMediaSlotBindings{}, cfg, nil, concurrency, service.NewBillingService(cfg, nil), nil, nil, transport, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := NewOpenAIGatewayHandler(gateway, concurrency, nil, nil, nil, nil, nil, nil, cfg)
+	newContext := func(body string) (*gin.Context, *httptest.ResponseRecorder) {
+		c, w := grokMediaSlotContext(context.Background(), false)
+		key, _ := middleware.GetAPIKeyFromContext(c)
+		key.Group.Platform = service.PlatformKling
+		key.Group.RateMultiplier = 1
+		price := 0.1
+		key.Group.VideoPrice480P = &price
+		if body != "" {
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(body))
+		}
+		return c, w
+	}
+	c, w := newContext(`{"model":"kling-v4-5-preview","prompt":"cat","video_count":2,"aspect_ratio":"auto","sound":"off"}`)
+	h.UnifiedKlingVideo(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, int64(2), gjson.GetBytes(submitted, "video_count").Int())
+	require.Equal(t, "auto", gjson.GetBytes(submitted, "aspect_ratio").String())
+	require.Equal(t, "off", gjson.GetBytes(submitted, "sound").String())
+	require.Equal(t, "sound=off cannot guarantee silence", gjson.GetBytes(w.Body.Bytes(), "warnings.0").String())
+	require.Equal(t, int64(10), gjson.GetBytes(w.Body.Bytes(), "billable_duration_seconds").Int())
+	require.Len(t, usage.logs, 1)
+	require.Equal(t, 2, usage.logs[0].VideoCount, "each requested output is billed")
+	id := gjson.GetBytes(w.Body.Bytes(), "id").String()
+	require.Equal(t, "task", id)
+	c, w = newContext("")
+	c.Params = gin.Params{{Key: "request_id", Value: id}}
+	h.UnifiedKlingQuery(c, false)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "completed", gjson.GetBytes(w.Body.Bytes(), "status").String())
+	require.Equal(t, "Kling produced 1 of 2 requested outputs: busy", gjson.GetBytes(w.Body.Bytes(), "warnings.0").String())
+	require.Equal(t, "task-0", gjson.GetBytes(w.Body.Bytes(), "outputs.0.id").String())
+	require.Equal(t, int64(1767225600000), gjson.GetBytes(w.Body.Bytes(), "outputs.0.expires_at").Int())
+	require.Len(t, usage.logs, 1, "polls must not charge again")
+	for _, body := range []string{
+		`{"model":"kling-v4-5-preview","prompt":"cat","video_count":5}`,
+		`{"model":"kling-v3","prompt":"cat","video_count":2}`,
+		`{"model":"kling-v4-5-preview","prompt":"cat","image_tail":{"url":"data:image/png;base64,AA=="}}`,
+	} {
+		c, w = newContext(body)
+		h.UnifiedKlingVideo(c)
+		require.Equal(t, http.StatusBadRequest, w.Code, body)
+	}
+	require.Len(t, usage.logs, 1, "rejected requests must not charge")
+	slots.assertReleased(t)
+}
