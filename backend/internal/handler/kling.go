@@ -142,6 +142,10 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		}
 		var err error
 		usage, err = service.PrepareKlingUsage(ctx, endpoint, model, body)
+		if err == nil {
+			// video2api must render the tier that is checked and billed.
+			body, err = service.KlingForwardBody(endpoint, model, body, usage)
+		}
 		if err != nil {
 			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 			return
@@ -162,7 +166,7 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		}
 		if service.IsKlingDraftEndpoint(endpoint) {
 			var ok bool
-			draftSelection, usage.VideoSeconds, ok = h.prepareKlingDraft(ctx, c, apiKey, subject.UserID, body)
+			draftSelection, usage.VideoSeconds, ok = h.prepareKlingDraft(ctx, c, apiKey, subject, body)
 			if !ok {
 				return
 			}
@@ -365,7 +369,7 @@ func (h *OpenAIGatewayHandler) recordKlingUsage(c *gin.Context, apiKey *service.
 // the billable units come from the request.
 func (h *OpenAIGatewayHandler) bindKlingSubmission(ctx context.Context, c *gin.Context, apiKey *service.APIKey, subject middleware.AuthSubject, account *service.Account, model string, result *service.KlingTaskResult, usage service.KlingRequestUsage) {
 	if result.TaskID != "" {
-		_ = h.gatewayService.BindGrokMediaVideoRequestAccount(ctx, apiKey.GroupID, result.TaskID, subject.UserID, apiKey.ID, account.ID)
+		_ = h.gatewayService.BindMediaVideoRequestAccountFor(ctx, apiKey.GroupID, result.TaskID, subject.UserID, apiKey.ID, account.ID, service.KlingVideoBindingTTL(usage))
 	}
 	result.ImageCount = usage.ImageCount
 	result.VideoCount = usage.VideoCount
@@ -383,7 +387,7 @@ func (h *OpenAIGatewayHandler) keepKlingSubmission(ctx context.Context, c *gin.C
 		h.bindKlingSubmission(ctx, c, apiKey, subject, account, model, &service.KlingTaskResult{TaskID: taskID}, usage)
 		return
 	}
-	_ = h.gatewayService.BindGrokMediaVideoRequestAccount(ctx, apiKey.GroupID, taskID, subject.UserID, apiKey.ID, account.ID)
+	_ = h.gatewayService.BindMediaVideoRequestAccountFor(ctx, apiKey.GroupID, taskID, subject.UserID, apiKey.ID, account.ID, service.KlingVideoBindingTTL(usage))
 	if err := h.gatewayService.StoreKlingPendingBilling(ctx, taskID, subject.UserID, apiKey.ID, service.KlingPendingBilling{Model: model, Usage: usage}); err != nil {
 		// Without the snapshot no status query can bill this task.
 		requestLogger(c, "handler.openai_gateway.kling").Warn("kling.unknown_submission_unbilled",
@@ -408,13 +412,13 @@ func (h *OpenAIGatewayHandler) settleKlingPendingBilling(c *gin.Context, apiKey 
 // prepareKlingDraft finds the relay account that made a draft and the draft's
 // duration. The upgrade must run on that account, and Kling bills the final
 // video for the draft's duration, so both are needed before reserving balance.
-func (h *OpenAIGatewayHandler) prepareKlingDraft(ctx context.Context, c *gin.Context, apiKey *service.APIKey, userID int64, body []byte) (*service.AccountSelectionResult, int, bool) {
+func (h *OpenAIGatewayHandler) prepareKlingDraft(ctx context.Context, c *gin.Context, apiKey *service.APIKey, subject middleware.AuthSubject, body []byte) (*service.AccountSelectionResult, int, bool) {
 	draftID, sourceID, err := service.KlingDraftSourceTaskID(body)
 	if err != nil {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, 0, false
 	}
-	selection, err := h.selectKlingAccount(ctx, apiKey, userID, sourceID, "")
+	selection, err := h.selectKlingAccount(ctx, apiKey, subject.UserID, sourceID, "")
 	if err != nil || selection == nil || selection.Account == nil {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Draft source task not found")
 		return nil, 0, false
@@ -423,6 +427,11 @@ func (h *OpenAIGatewayHandler) prepareKlingDraft(ctx context.Context, c *gin.Con
 	seconds, found := 0, false
 	if err == nil && source != nil {
 		seconds, found = service.KlingDraftDurationSeconds(source.RawTask, draftID)
+		// The lookup is a status query by the same caller: it settles an
+		// unknown submission of the source like any other query.
+		if service.NormalizeKlingStatus(source.Status) == "succeed" {
+			h.settleKlingPendingBilling(c, apiKey, subject, selection.Account, sourceID)
+		}
 	}
 	if found {
 		return selection, seconds, true

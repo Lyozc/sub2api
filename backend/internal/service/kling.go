@@ -19,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 // KlingEndpoint identifies one official-compatible Kling operation.
@@ -587,6 +588,75 @@ func IsKling45Model(model string) bool {
 	default:
 		return false
 	}
+}
+
+// KlingDraftBindingTTL outlasts video2api's 14-day draft upgrade window, so an
+// upgrade can still find the relay account that made the draft.
+const KlingDraftBindingTTL = 15 * 24 * time.Hour
+
+// KlingVideoBindingTTL is the least time a submitted video task stays bound to
+// its relay account: KlingDraftBindingTTL for a 480p Kling 4.5 task, whose
+// outputs are upgradable drafts, and 0 for the default otherwise.
+func KlingVideoBindingTTL(usage KlingRequestUsage) time.Duration {
+	if usage.BillingModel == KlingModel45 && usage.VideoResolution == VideoBillingResolution480P {
+		return KlingDraftBindingTTL
+	}
+	return 0
+}
+
+// klingDefaultResolution is the tier video2api renders for a video request
+// that omits its resolution, so the price check, the reservation and billing
+// use the tier that is produced. Motion control and the 4.0 omni and Flash
+// routes keep their own defaults in PrepareKlingUsage. "" leaves the tier to
+// the billing default.
+func klingDefaultResolution(endpoint KlingEndpoint, model string, body []byte) string {
+	switch {
+	case IsKling45Model(model):
+		return VideoBillingResolution480P
+	case VideoCapabilityModelID(model) == "kling-video-v3-0-turbo":
+		return VideoBillingResolution720P
+	}
+	switch endpoint {
+	case KlingEndpointMotion, KlingEndpointKling4Omni, KlingEndpointFlashText, KlingEndpointFlashImage, KlingEndpointFlashOmni:
+		return ""
+	}
+	// video2api renders pro at 1080p and refuses pro at 720p.
+	if KlingRequestMode(body) == "pro" {
+		return VideoBillingResolution1080P
+	}
+	tier, _ := LookupVideoBillingResolution(VideoStudioCapabilities(model)[klingGenerationMode(endpoint)].DefaultResolution)
+	return tier
+}
+
+func klingGenerationMode(endpoint KlingEndpoint) string {
+	if endpoint == KlingEndpointImage2Video || endpoint == KlingEndpointKling4Image {
+		return "i2v"
+	}
+	return "t2v"
+}
+
+// KlingForwardBody writes the tier that PrepareKlingUsage chose into a video
+// request that omits its resolution, so video2api renders the billed tier:
+// resolution on the legacy routes, settings.resolution on the native 4.0
+// routes. A request that names a resolution, another route, or a tier that the
+// model's catalog does not list for the route is returned unchanged. The same
+// body always gives the same result, so a retry sends the same request.
+func KlingForwardBody(endpoint KlingEndpoint, model string, body []byte, usage KlingRequestUsage) ([]byte, error) {
+	path := "resolution"
+	switch endpoint {
+	case KlingEndpointText2Video, KlingEndpointImage2Video:
+	case KlingEndpointKling4Text, KlingEndpointKling4Image:
+		path = "settings.resolution"
+	default:
+		return body, nil
+	}
+	if usage.VideoResolution == "" || gjson.GetBytes(body, "resolution").Exists() || gjson.GetBytes(body, "settings.resolution").Exists() {
+		return body, nil
+	}
+	if !slices.Contains(VideoStudioCapabilities(model)[klingGenerationMode(endpoint)].Resolutions, usage.VideoResolution) {
+		return body, nil
+	}
+	return sjson.SetBytes(body, path, usage.VideoResolution)
 }
 
 // IsKlingDraftEndpoint reports whether endpoint upgrades a Kling 4.5 draft.

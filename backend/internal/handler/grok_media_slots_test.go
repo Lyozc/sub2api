@@ -121,10 +121,12 @@ func (s *grokMediaSlotsCache) assertReleased(t *testing.T) {
 
 type grokMediaSlotBindings struct {
 	testutil.StubGatewayCache
-	writes  int
-	owners  map[string]int64
-	billed  map[string]bool
-	pending map[string][]byte
+	writes   int
+	owners   map[string]int64
+	billed   map[string]bool
+	pending  map[string][]byte
+	ttls     []time.Duration // TTL of every SetSessionAccountID, in order
+	ttlByKey map[string]time.Duration
 }
 
 func (s *grokMediaSlotBindings) SetGrokVideoPendingBilling(_ context.Context, key string, body []byte, _ time.Duration) error {
@@ -145,13 +147,28 @@ func (s *grokMediaSlotBindings) GetSessionAccountID(_ context.Context, groupID i
 	}
 	return owner, nil
 }
-func (s *grokMediaSlotBindings) SetSessionAccountID(_ context.Context, groupID int64, key string, owner int64, _ time.Duration) error {
+func (s *grokMediaSlotBindings) SetSessionAccountID(_ context.Context, groupID int64, key string, owner int64, ttl time.Duration) error {
 	if s.owners == nil {
 		s.owners = make(map[string]int64)
 	}
+	if s.ttlByKey == nil {
+		s.ttlByKey = make(map[string]time.Duration)
+	}
 	s.owners[fmt.Sprintf("%d:%s", groupID, key)] = owner
+	s.ttlByKey[fmt.Sprintf("%d:%s", groupID, key)] = ttl
+	s.ttls = append(s.ttls, ttl)
 	s.writes++
 	return nil
+}
+
+// expireShorterThan drops the bindings that a cache would have expired after
+// age has passed.
+func (s *grokMediaSlotBindings) expireShorterThan(age time.Duration) {
+	for key, ttl := range s.ttlByKey {
+		if ttl < age {
+			delete(s.owners, key)
+		}
+	}
 }
 func (s *grokMediaSlotBindings) RefreshSessionTTL(context.Context, int64, string, time.Duration) error {
 	s.writes++

@@ -27,6 +27,7 @@ type klingRelayFixture struct {
 	h        *OpenAIGatewayHandler
 	usage    *klingStudioUsageRepo
 	slots    *grokMediaSlotsCache
+	bindings *grokMediaSlotBindings
 	mu       sync.Mutex
 	requests []string
 	callers  []string
@@ -58,8 +59,9 @@ func newKlingRelayFixture(t *testing.T, runMode string, upstream http.HandlerFun
 	f.slots = &grokMediaSlotsCache{accounts: map[string]int64{}, users: map[string]int64{}}
 	concurrency := service.NewConcurrencyService(f.slots)
 	f.usage = &klingStudioUsageRepo{}
+	f.bindings = &grokMediaSlotBindings{}
 	transport := &grokMediaSlotUpstream{call: func(req *http.Request, _ int64) (*http.Response, error) { return http.DefaultClient.Do(req) }}
-	gateway := service.NewOpenAIGatewayService(repo, f.usage, nil, nil, nil, nil, &grokMediaSlotBindings{}, cfg, nil, concurrency, service.NewBillingService(cfg, nil), nil, nil, transport, nil, nil, nil, nil, nil, nil, nil, nil)
+	gateway := service.NewOpenAIGatewayService(repo, f.usage, nil, nil, nil, nil, f.bindings, cfg, nil, concurrency, service.NewBillingService(cfg, nil), nil, nil, transport, nil, nil, nil, nil, nil, nil, nil, nil)
 	f.h = NewOpenAIGatewayHandler(gateway, concurrency, nil, nil, nil, nil, nil, nil, cfg)
 	return f
 }
@@ -333,6 +335,9 @@ func TestKlingRelayRefusesProAndUnpricedTiersBeforeForwarding(t *testing.T) {
 		{service.KlingEndpointKling45Image, "/kling/v1/image-to-video/kling-4.5-preview", `{"contents":[{"type":"first_frame","url":"https://v.example/a.png"}],"settings":{"resolution":"1080p"}}`, "kling-v4-5-preview at 1080p"},
 		{service.KlingEndpointDraftToVideo, "/kling/v1/videos/draft-to-video", `{"draft_id":"src-0"}`, "kling-v4-5-preview at 1080p"},
 		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v2-6","prompt":"rain","resolution":"720p"}`, "kling-v2-6 at 720p"},
+		// An omitted resolution is priced at the tier video2api renders.
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v3","prompt":"rain","mode":"std","duration":5}`, "kling-v3 at 1080p"},
+		{service.KlingEndpointKling4Text, "/kling/v1/text-to-video/kling-4.0", `{"prompt":"rain"}`, "kling-4.0 at 720p"},
 	} {
 		w := f.submit(tc.endpoint, tc.target, tc.body, key)
 		require.Equal(t, http.StatusBadRequest, w.Code, tc.body)
@@ -368,4 +373,129 @@ func TestKlingStudioReceiptIDFindsAnAcceptedTask(t *testing.T) {
 	require.Equal(t, "completed", gjson.GetBytes(w.Body.Bytes(), "status").String())
 	require.Len(t, f.usage.logs, 1, "the status query must not bill again")
 	f.slots.assertReleased(t)
+}
+
+// A 480p Kling 4.5 task makes upgradable drafts, so its binding outlasts the
+// 14-day upgrade window. Other tasks keep the default binding.
+func TestKlingRelayKeepsDraftBindingsForTheUpgradeWindow(t *testing.T) {
+	var upgraded []string
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/videos/text2video":
+			if gjson.GetBytes(body, "prompt").String() == "unknown" {
+				w.WriteHeader(http.StatusGatewayTimeout)
+				_, _ = io.WriteString(w, `{"code":5002,"message":"unconfirmed","data":{"submission_id":"s","task_id":"unknown","submission_state":"submission_unknown"}}`)
+				return
+			}
+			id := "hd"
+			if gjson.GetBytes(body, "resolution").String() == "480p" {
+				id = "draft"
+			}
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"`+id+`","task_status":"submitted"}}`)
+		case "POST /text-to-video/kling-4.5-preview":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"id":"native","status":"submitted"}}`)
+		case "GET /v1/videos/draft":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"draft","task_status":"succeed","task_result":{"videos":[{"id":"draft-0","url":"https://v.example/0.mp4","duration":"5","expires_at":1893456000000}]}}}`)
+		case "POST /v1/videos/draft-to-video":
+			upgraded = append(upgraded, string(body))
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"final","task_status":"submitted"}}`)
+		case "GET /v1/videos/text2video/hd":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"hd","task_status":"processing"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":1203,"message":"not found"}`)
+		}
+	})
+	key := klingRelayKey()
+	// Every binding is written twice: under the current and the legacy hash.
+	draft := []time.Duration{service.KlingDraftBindingTTL, service.KlingDraftBindingTTL}
+	standard := []time.Duration{24 * time.Hour, 24 * time.Hour}
+	for _, tc := range []struct {
+		endpoint     service.KlingEndpoint
+		target, body string
+		ttls         []time.Duration
+	}{
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v4-5-preview","prompt":"rain"}`, draft},
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-4.5","prompt":"unknown"}`, draft},
+		{service.KlingEndpointKling45Text, "/kling/v1/text-to-video/kling-4.5-preview", `{"prompt":"rain"}`, draft},
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v4-5-preview","prompt":"rain","resolution":"1080p"}`, standard},
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v3","prompt":"rain"}`, standard},
+	} {
+		f.bindings.ttls = nil
+		f.submit(tc.endpoint, tc.target, tc.body, key)
+		require.Equal(t, tc.ttls, f.bindings.ttls, tc.body)
+	}
+
+	// A day and an hour later only the draft bindings remain.
+	f.bindings.expireShorterThan(25 * time.Hour)
+	f.bindings.ttls = nil
+	w := f.submit(service.KlingEndpointDraftToVideo, "/kling/v1/videos/draft-to-video", `{"draft_id":"draft-0"}`, key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, []string{`{"draft_id":"draft-0"}`}, upgraded, "the upgrade reached the draft's account")
+	require.Equal(t, standard, f.bindings.ttls, "the 1080p final video is not a draft")
+	w = f.query(service.KlingEndpointQueryVideo, "/kling/v1/videos/text2video/hd", "hd", key)
+	require.Equal(t, http.StatusNotFound, w.Code, "the 1080p task kept the default binding: %s", w.Body.String())
+}
+
+// An omitted resolution is billed at the tier video2api renders, and that
+// tier is forwarded so both agree. An explicit resolution is never changed.
+func TestKlingRelayForwardsTheBilledDefaultResolution(t *testing.T) {
+	var bodies []string
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(body))
+		id := strconv.Itoa(len(bodies))
+		if strings.HasPrefix(r.URL.Path, "/text-to-video/") {
+			_, _ = io.WriteString(w, `{"code":0,"data":{"id":"n`+id+`","status":"submitted"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"t`+id+`","task_status":"submitted"}}`)
+	})
+	key := klingRelayKey()
+	for _, tc := range []struct {
+		endpoint                 service.KlingEndpoint
+		target, body, path, want string
+	}{
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v3","prompt":"rain","mode":"std","duration":5}`, "resolution", "1080p"},
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v3","prompt":"rain","mode":"pro","duration":5}`, "resolution", "1080p"},
+		{service.KlingEndpointKling4Text, "/kling/v1/text-to-video/kling-4.0", `{"prompt":"rain","settings":{"duration":5}}`, "settings.resolution", "720p"},
+		{service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v3","prompt":"rain","resolution":"720p"}`, "resolution", "720p"},
+	} {
+		w := f.submit(tc.endpoint, tc.target, tc.body, key)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		forwarded := bodies[len(bodies)-1]
+		require.Equal(t, tc.want, gjson.Get(forwarded, tc.path).String(), tc.body)
+		require.Equal(t, tc.want, *f.usage.logs[len(f.usage.logs)-1].VideoResolution, tc.body)
+	}
+	require.JSONEq(t, `{"model_name":"kling-v3","prompt":"rain","resolution":"720p"}`, bodies[3], "an explicit resolution is forwarded as sent")
+	require.JSONEq(t, `{"model_name":"kling-v3","prompt":"rain","mode":"std","duration":5,"resolution":"1080p"}`, bodies[0])
+}
+
+// The source lookup of a draft upgrade is a status query by the same caller:
+// it settles the source's unknown submission once, and only once.
+func TestKlingRelayDraftLookupSettlesItsSourceOnce(t *testing.T) {
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/videos/text2video":
+			w.WriteHeader(http.StatusGatewayTimeout)
+			_, _ = io.WriteString(w, `{"code":5002,"message":"unconfirmed","data":{"submission_id":"s","task_id":"src","submission_state":"submission_unknown"}}`)
+		case "GET /v1/videos/src", "GET /v1/videos/text2video/src":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"src","task_status":"succeed","task_result":{"videos":[{"id":"src-0","url":"https://v.example/0.mp4","duration":"5","expires_at":1893456000000}]}}}`)
+		case "POST /v1/videos/draft-to-video":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"final","task_status":"submitted"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":1203,"message":"not found"}`)
+		}
+	})
+	key := klingRelayKey()
+	f.submit(service.KlingEndpointText2Video, "/kling/v1/videos/text2video", `{"model_name":"kling-v4-5-preview","prompt":"rain"}`, key)
+	require.Empty(t, f.usage.logs, "an unknown submission waits for a status query")
+	w := f.submit(service.KlingEndpointDraftToVideo, "/kling/v1/videos/draft-to-video", `{"draft_id":"src-0"}`, key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	w = f.query(service.KlingEndpointQueryVideo, "/kling/v1/videos/text2video/src", "src", key)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Len(t, f.usage.logs, 2, "the source once at 480p, then the upgrade at 1080p")
+	require.Equal(t, []string{"480p", "1080p"}, []string{*f.usage.logs[0].VideoResolution, *f.usage.logs[1].VideoResolution})
 }

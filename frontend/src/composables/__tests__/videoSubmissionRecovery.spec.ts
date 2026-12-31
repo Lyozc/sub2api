@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 
+const notices = vi.hoisted(() => ({ warning: vi.fn() }))
 vi.mock('@/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError: vi.fn() }) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError: vi.fn(), showWarning: notices.warning }) }))
 
 function reply(body: unknown, status = 200, replayed = false) {
   return { ok: status >= 200 && status < 300, status, json: async () => body,
@@ -59,6 +60,49 @@ describe('video submission acknowledgement recovery', () => {
     const key = (posts[0][1]?.headers as Record<string, string>)['Idempotency-Key']
     expect(fetcher.mock.calls.filter(([url]) => url.includes('/submissions/')).every(([url]) => url.endsWith(`/submissions/${key}`))).toBe(true)
     expect(fetcher.mock.calls.some(([url]) => url.endsWith('/tasks/original-job'))).toBe(true)
+  })
+
+  it('polls an accepted Kling task that a submit error names instead of failing it', async () => {
+    const fetcher = vi.fn(async (_url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') return reply({ error: { message: 'Kling accepted the task; keep its id', data: { id: 'kept-job', task_id: 'kept-job', submission_id: 'sub-1', submission_state: 'accepted' } } }, 502)
+      return reply({ status: 'processing' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const engine = await import('../useVideoStudioEngine')
+    engine.prompt.value = 'one generation'
+    const [task] = engine.submitBatch()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(task.remoteId).toBe('kept-job')
+    expect(task.submissionUnconfirmed).toBe(false)
+    expect(task.status).not.toBe('failed')
+    expect(task.error).toBeUndefined()
+    expect(notices.warning).toHaveBeenCalledWith('Kling accepted the task; keep its id')
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
+    expect(fetcher.mock.calls.some(([url]) => url.includes('/submissions/'))).toBe(false)
+    expect(fetcher.mock.calls.some(([url]) => url.endsWith('/tasks/kept-job'))).toBe(true)
+  })
+
+  it('polls an unknown Kling submission that the saved receipt names and never resubmits it', async () => {
+    const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') throw new TypeError('Network connection lost')
+      if (url.includes('/submissions/')) return reply({ error: { message: 'Kling did not confirm the task', data: { id: 'unknown-job', task_id: 'unknown-job', submission_state: 'submission_unknown' } } }, 504, true)
+      return reply({ status: 'processing' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const engine = await import('../useVideoStudioEngine')
+    engine.prompt.value = 'one generation'
+    const [task] = engine.submitBatch()
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(task.remoteId).toBe('unknown-job')
+    expect(task.submissionUnconfirmed).toBe(false)
+    expect(task.submissionRecovering).toBe(false)
+    expect(task.status).not.toBe('failed')
+    expect(notices.warning).toHaveBeenCalledWith('Kling did not confirm the task')
+    engine.retryTask(task.taskId)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
+    expect(fetcher.mock.calls.some(([url]) => url.endsWith('/tasks/unknown-job'))).toBe(true)
   })
 
   it('preserves a saved 502 error and never creates another generation on retry', async () => {

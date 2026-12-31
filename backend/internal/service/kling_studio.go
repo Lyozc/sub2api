@@ -92,8 +92,12 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 		"model_name": model, "prompt": prompt, "mode": "std",
 		"duration": strconv.Itoa(KlingRequestDurationSeconds(body)), "aspect_ratio": aspect,
 	}
+	// The native 4.0 routes have no sound switch. A request that sets sound
+	// takes the legacy route, which accepts it and warns, as for Kling 4.5,
+	// that 4.0 audio cannot be silenced.
+	native4 := model == "kling-4.0" && !gjson.GetBytes(body, "sound").Exists()
 	endpoint := KlingEndpointText2Video
-	if model == "kling-4.0" {
+	if native4 {
 		endpoint = KlingEndpointKling4Text
 	}
 	image := gjson.GetBytes(body, "image")
@@ -110,7 +114,7 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 			delete(payload, "aspect_ratio")
 		}
 		endpoint = KlingEndpointImage2Video
-		if model == "kling-4.0" {
+		if native4 {
 			endpoint = KlingEndpointKling4Image
 		}
 	}
@@ -130,7 +134,7 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 		payload["image_tail"] = tailFrame
 	}
 	var kling4Settings map[string]any
-	if model == "kling-4.0" {
+	if native4 {
 		kling4Settings = map[string]any{"duration": KlingRequestDurationSeconds(body), "aspect_ratio": aspect}
 		payload = map[string]any{
 			"prompt":   prompt,
@@ -156,7 +160,7 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 		if resolution.Type != gjson.String || (!preview480 && resolution.String() != "720p" && resolution.String() != "1080p" && resolution.String() != "4k") {
 			return "", nil, "", errors.New("unsupported Kling resolution")
 		}
-		if model == "kling-4.0" {
+		if native4 {
 			kling4Settings["resolution"] = resolution.String()
 		} else {
 			payload["resolution"] = resolution.String()
@@ -167,7 +171,7 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 		if !value.Exists() {
 			continue
 		}
-		if model == "kling-4.0" {
+		if native4 {
 			return "", nil, "", fmt.Errorf("kling 4.0 dedicated API does not support %s", field)
 		}
 		switch field {
@@ -198,7 +202,7 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 			generationMode = "i2v"
 		}
 		if resolution := VideoStudioCapabilities(model)[generationMode].DefaultResolution; resolution != "" {
-			if model == "kling-4.0" {
+			if native4 {
 				kling4Settings["resolution"] = resolution
 			} else {
 				payload["resolution"] = resolution

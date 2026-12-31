@@ -78,7 +78,8 @@ func TestVideoStudioRequestCapabilities(t *testing.T) {
 		{`{"model":"kling-v4","duration":23,"prompt":"ocean","aspect_ratio":"21:9"}`, true},
 		{`{"model":"kling-v4-flash","duration":23,"prompt":"ocean"}`, false},
 		{`{"model":"kling-v4","duration":5,"prompt":"ocean","mode":"pro"}`, false},
-		{`{"model":"kling-v4","duration":5,"prompt":"ocean","sound":"on"}`, false},
+		// 4.0 audio is native: sound is accepted, and video2api warns when it is off.
+		{`{"model":"kling-v4","duration":5,"prompt":"ocean","sound":"on"}`, true},
 		{`{"model":"kling-v4","duration":5,"prompt":"ocean","cfg_scale":0.5}`, false},
 		{`{"model":"kling-v4","duration":5,"prompt":"ocean","negative_prompt":"blur"}`, false},
 		{`{"model":"kling-v4","duration":5,"prompt":"ocean","resolution":"4k"}`, false},

@@ -326,6 +326,18 @@ func (s *OpenAIGatewayService) BindGrokMediaVideoRequestAccount(
 	requestID string,
 	userID, apiKeyID, accountID int64,
 ) error {
+	return s.BindMediaVideoRequestAccountFor(ctx, groupID, requestID, userID, apiKeyID, accountID, 0)
+}
+
+// BindMediaVideoRequestAccountFor binds like BindGrokMediaVideoRequestAccount
+// and keeps the binding for at least minTTL.
+func (s *OpenAIGatewayService) BindMediaVideoRequestAccountFor(
+	ctx context.Context,
+	groupID *int64,
+	requestID string,
+	userID, apiKeyID, accountID int64,
+	minTTL time.Duration,
+) error {
 	if s == nil || s.cache == nil {
 		return fmt.Errorf("grok video request binding cache is unavailable")
 	}
@@ -342,6 +354,9 @@ func (s *OpenAIGatewayService) BindGrokMediaVideoRequestAccount(
 		if sticky := time.Duration(s.cfg.Gateway.OpenAIWS.StickySessionTTLSeconds) * time.Second; sticky > ttl {
 			ttl = sticky
 		}
+	}
+	if minTTL > ttl {
+		ttl = minTTL
 	}
 	if err := s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), v2CacheKey, accountID, ttl); err != nil {
 		return err

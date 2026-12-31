@@ -95,7 +95,8 @@ func TestBuildKlingStudioRequestParameters(t *testing.T) {
 		_, _, _, err := BuildKlingStudioRequest([]byte(`{"model":"kling-v3","prompt":"cat",` + fields + `}`))
 		require.Error(t, err, fields)
 	}
-	for _, field := range []string{`"mode":"pro"`, `"sound":"on"`, `"cfg_scale":0.5`, `"negative_prompt":"blur"`} {
+	// Sound moves 4.0 to the legacy route instead, see TestKlingStudioAcceptsSoundForKling40.
+	for _, field := range []string{`"mode":"pro"`, `"cfg_scale":0.5`, `"negative_prompt":"blur"`} {
 		_, _, _, err := BuildKlingStudioRequest([]byte(`{"model":"kling-4.0","prompt":"cat",` + field + `}`))
 		require.Error(t, err, field)
 	}

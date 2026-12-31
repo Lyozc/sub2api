@@ -691,6 +691,7 @@
       ],
       "modes": [],
       "sound": false,
+      "native_audio": true,
       "audio_resolutions": [
         "720p",
         "1080p"
@@ -746,6 +747,7 @@
       ],
       "modes": [],
       "sound": false,
+      "native_audio": true,
       "audio_resolutions": [
         "720p",
         "1080p"
@@ -910,6 +912,7 @@
       ],
       "modes": [],
       "sound": false,
+      "native_audio": true,
       "audio_resolutions": [
         "720p"
       ],
@@ -953,6 +956,7 @@
       ],
       "modes": [],
       "sound": false,
+      "native_audio": true,
       "audio_resolutions": [
         "720p"
       ],

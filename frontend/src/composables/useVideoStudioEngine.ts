@@ -518,6 +518,12 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
     })
     const body = await res.json().catch(() => null) as { error?: { message?: string }; message?: string; id?: string; request_id?: string; task_id?: string; billable_duration_seconds?: number } | null
     if (!res.ok) {
+      const kept = keptSubmissionId(body)
+      if (kept) {
+        task.submissionUnconfirmed = false
+        appStore().showWarning(body?.error?.message || body?.message || t('videoStudio.submissionUnknown'))
+        return { remoteId: kept }
+      }
       if (res.status >= 400 && res.status < 500 && ![408,409,429].includes(res.status)) task.submissionUnconfirmed = false
       throw new Error(body?.error?.message || body?.message || t('videoStudio.submitFailed'))
     }
@@ -789,6 +795,17 @@ function submissionMessage(body: SubmissionReceipt | null, fallback: string): st
   return (typeof body?.error === 'string' ? body.error : body?.error?.message) || body?.message || fallback
 }
 
+/**
+ * The studio id of a Kling task that an error response still names in
+ * error.data. An accepted task is already billed and an unknown one is billed
+ * once polling sees it succeed, so either is polled and never resubmitted.
+ */
+function keptSubmissionId(body: unknown): string | undefined {
+  const data = (body as { error?: { data?: { id?: unknown; submission_state?: unknown } } } | null)?.error?.data
+  if (typeof data?.id !== 'string' || !data.id) return undefined
+  return data.submission_state === 'accepted' || data.submission_state === 'submission_unknown' ? data.id : undefined
+}
+
 /** Wait only for the original receipt. This path never creates another job. */
 export async function recoverVideoSubmission(task: VideoTask) {
   if (!task.submissionKey) throw new Error(t('videoStudio.submissionUnknown'))
@@ -816,13 +833,15 @@ export async function recoverVideoSubmission(task: VideoTask) {
         const res = await fetch(api(`/api/v1/video-studio/submissions/${encodeURIComponent(task.submissionKey)}`), { headers: sessionAuthHeader(task), signal: requestController.signal })
         const body = await res.json().catch(() => null) as SubmissionReceipt | null
         assertCurrent()
-        const id = body?.id || body?.request_id || body?.task_id
-        if (res.ok && id) {
+        const kept = res.ok ? undefined : keptSubmissionId(body)
+        const id = kept || (res.ok ? body?.id || body?.request_id || body?.task_id : undefined)
+        if (id) {
           task.remoteId = id
           task.submissionUnconfirmed = false
           task.submissionRecovering = false
           task.error = undefined
           tasks.value = [...tasks.value]
+          if (kept) appStore().showWarning(submissionMessage(body, t('videoStudio.submissionUnknown')))
           if (body?.billable_duration_seconds) task.billableDuration = body.billable_duration_seconds
           // Keep the known task ID durable before starting status/content calls.
           await Promise.resolve(taskPersister?.()).catch(() => {

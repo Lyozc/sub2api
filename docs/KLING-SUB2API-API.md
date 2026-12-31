@@ -256,9 +256,9 @@ curl --fail-with-body --silent --show-error \
 | `prompt` | string | 文生视频必填，图生视频也建议填写；4.0 长提示词上限由模型和通道判定 |
 | `duration` | integer / string | 正整数秒数，例如 `3` 或 `"3"`，默认 5 |
 | `mode` | string | `std` / `pro`，默认 `std`；Flash 用 `std`；4.5 没有这个开关，传 `pro` 返回 400 |
-| `resolution` | string | `720p` / `1080p` / `4k`，由模型和通道限制；Flash 当前用 `720p`；4.5 只接受 `480p` / `1080p`，默认 `480p` |
+| `resolution` | string | `720p` / `1080p` / `4k`，由模型和通道限制；Flash 当前用 `720p`；4.5 只接受 `480p` / `1080p`，默认 `480p`；省略时按模型的默认分辨率计费并转发，见第 7 节 |
 | `aspect_ratio` | string | 文生视频如 `16:9`、`9:16`、`1:1`；首尾帧可省略；全能参考的 `auto` 需要图像或视频素材 |
-| `sound` | string | `on` / `off`；示例默认关闭生成音频；4.5 始终生成原生音频，传 `off` 只会得到一条警告 |
+| `sound` | string | `on` / `off`；示例默认关闭生成音频。4.0 和 4.0 Flash 的文生、首尾帧视频以及 4.5 都是原生音频，无法保证静音，传 `off` 会得到一条警告 |
 | `enable_audio` | boolean | 音频开关的另一种写法；与 `sound` 同传时必须一致 |
 | `channel` | string | `auto` / `browser` / `paid`，建议使用 `auto` |
 | `image` | string | 普通首帧 URL 或图片 Base64，用于 `image2video` |
@@ -341,7 +341,7 @@ curl --fail-with-body --silent --show-error \
 
 - sub2api 把升级请求发给创建草稿的反代账号，也就是草稿任务绑定的账号。该账号必须是会员，否则返回 403（code 1103）。
 - 只有创建草稿的 API Key 能升级；同一用户的其他 API Key 得到 404。
-- 反代在草稿完成后 14 天内接受升级，期限见输出的 `expires_at`（Unix 毫秒）。sub2api 的任务绑定默认只保留 24 小时，超过后升级请求返回 404 `Draft source task not found`，即使 `expires_at` 还没到。
+- 反代在草稿完成后 14 天内接受升级，期限见输出的 `expires_at`（Unix 毫秒）。sub2api 把 480p 的 4.5 任务与账号的绑定保留 15 天，覆盖这个期限；其他任务的绑定默认保留 24 小时。
 - 按 `kling-v4-5-preview`、1080p、草稿时长和 1 条输出计费，每次升级都单独计费。sub2api 提交前先查询草稿任务，读取草稿时长。
 - 草稿未完成、已失败、不符合条件或已过期时返回 400；草稿未知或属于其他调用方时返回 404。这些错误都不计费。
 
@@ -519,6 +519,9 @@ curl --fail-with-body --silent --show-error \
 
 例如输出 5 秒，两个参考视频分别为 2.2 秒和 3.1 秒，则计费时长是 `5 + ceil(5.3) = 11` 秒。不能只按输出 5 秒估算。
 
+- 请求省略分辨率时，sub2api 按反代实际生成的档位查价、预留和记账：`mode: pro` 为 1080p，其他请求取模型目录中该模型文生或图生的默认分辨率，例如 3.0、2.6 为 1080p，4.0 为 720p。4.5 默认 480p，3.0 Turbo、Flash 和动作控制默认 720p，4.0 全能参考默认 1080p。传统接口把这个分辨率写入转发正文的 `resolution`，4.0 专用文生、图生入口写入 `settings.resolution`；请求里已有的分辨率不会改动。
+- 多条输出按提交时请求的条数计费。任务实际输出少于请求条数时（`warnings[]` 中的 `Kling produced X of Y requested outputs`），费用不会自动调整。
+
 - 费用在提交被接受时记录，不等视频成功；提交报错但回执的 `submission_state` 为 `accepted` 时同样立即记录。回执为 `submission_unknown` 时先不记账：提交后 24 小时内，同一 API Key 的状态查询看到任务成功时补记一次。后续失败是否退款，以实际账单和管理员处理为准，不能自行假设会自动退费。
 - 查询状态本身不创建新视频；除上面的补记外，查询不会新增 Kling 生成用量。查询仍受 Key 状态、权限和额度校验影响。
 - `channel: auto` 由后面的反代执行每日积分及网页/CLI 切换策略，调用方无需指定账号。
@@ -652,7 +655,7 @@ KLING_TASK_KIND=image2video python3 poll_kling.py '替换成图生视频的task_
 | 403 / 权限错误 | Key 所属分组、用户权限和生图/视频权限开关 |
 | 403 / code 1103 | 需要会员账号：4.5 的多条输出和草稿升级都要求反代账号是会员 |
 | 404 / 模型不可用 | 路径是否带 `/kling/v1`；分组白名单是否放行模型 |
-| 404 / `Video request not found` | 是否使用创建任务的同一 API Key、分组和正确查询接口；任务绑定默认保留 24 小时，过期后同样返回 404 |
+| 404 / `Video request not found` | 是否使用创建任务的同一 API Key、分组和正确查询接口；任务绑定默认保留 24 小时（480p 的 4.5 任务为 15 天），过期后同样返回 404 |
 | 404 / `Draft source task not found` | `draft_id` 是否来自同一 API Key 创建的 4.5 任务，任务绑定是否已过期 |
 | 400 / `Unsupported field` | 是否误用了 `model`、`image_url`、`seconds`、`model_mode` 等其他协议字段 |
 | 400 / 素材能力错误 | 槽位名称、张数、时长、音频互斥及模型能力是否匹配 |
@@ -701,7 +704,7 @@ Dreamina 生成先发起报价，再确认积分上限：
 2. `POST /dreamina/v1/{images|videos}/{id}/approve`，正文为 `{"approved_credit_ceiling": 报价积分上限}`。确认扣费需要分组已设置相应价格。
 3. `GET /dreamina/v1/{images|videos}/{id}` 查询状态，成功后在同一路径追加 `/content` 下载，`?index=N` 选择第 N 条输出（从 0 开始，最大 15）。参考素材通过 `POST /dreamina/v1/assets` 上传。
 
-- 参考素材和任务按 API Key 隔离：其他 Key 上传的参考素材不能使用（400），其他 Key 的任务返回 404 `DREAMINA_TASK_NOT_FOUND`。每个调用方的参考素材有配额，超出时返回 429 `DREAMINA_REFERENCE_QUOTA` 或 `DREAMINA_REFERENCE_STORAGE_FULL`。
+- 参考素材和任务按 API Key 隔离：其他 Key 上传的参考素材不能使用（400），其他 Key 的任务返回 404 `DREAMINA_TASK_NOT_FOUND`。更新前上传的参考素材和创建的任务没有记录 API Key，同一用户在同一分组内仍可继续使用，无需重新上传或重新创建。每个调用方的参考素材有配额，超出时返回 429 `DREAMINA_REFERENCE_QUOTA` 或 `DREAMINA_REFERENCE_STORAGE_FULL`。
 - 报价覆盖所有请求的输出，sub2api 按实际交付的条数结算。
 - 参数错误返回 400。反代判定的错误原样返回，`error.field` 指出出错的字段。
 - `/content` 支持单个 `Range` 请求，返回 206；范围无效时返回 416 并带 `Content-Range`。响应带 `Accept-Ranges`。首个字节最多可能要等 15 分钟，客户端超时应留足时间。
