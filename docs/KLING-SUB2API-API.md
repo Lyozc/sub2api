@@ -1,6 +1,6 @@
 # 通过 sub2api 调用 Kling API
 
-更新日期：2026-11-25。本文针对当前部署的二开 sub2api，以及其后面的 kling-multi 账号池反代。以第三方应用调用视频生成为主。
+更新日期：2026-12-31。本文针对当前部署的二开 sub2api，以及其后面的 kling-multi 账号池反代。以第三方应用调用视频生成为主。
 
 ## 1. 调用地址与密钥
 
@@ -35,7 +35,7 @@ export SUB2API_API_KEY='替换成你在sub2api创建的API_Key'
 1. 在 sub2api 创建平台为 **Kling** 的上游账号，Base URL 填 `http://kling-relay:8020`。
 2. 上游账号凭据使用反代的 `Access Key|Secret Key`，由管理员保存；这串值不是发给下游用户的 API Key。
 3. 将该账号加入 Kling 分组，开启该分组的生图权限开关。当前实现也通过这个开关控制视频生成权限。
-4. 按实际能力同步并放行模型，配置视频模型价格、分辨率档位和分组倍率。
+4. 按实际能力同步并放行模型，配置视频模型价格、分辨率档位和分组倍率。没有价格的模型和分辨率会在提交前被拒绝（`kling_video_price_required`，见第 10 节）。
 5. 用户创建 API Key 并绑定该 Kling 分组，确保额度、订阅或余额满足调用条件。
 
 外部调用的分组由 API Key 决定。`X-Video-Studio-Group` 是网页工作台选择分组的机制，不能用它替换普通 API Key 的分组绑定。
@@ -157,13 +157,15 @@ curl --fail --location --output result.mp4 "$VIDEO_URL"
 | POST | `/kling/v1/videos/image2video` | 首尾帧、关键帧或全能参考视频 |
 | GET | `/kling/v1/videos/text2video/{task_id}` | 查询文生视频 |
 | GET | `/kling/v1/videos/image2video/{task_id}` | 查询图生视频/全能参考视频 |
+| POST | `/kling/v1/videos/draft-to-video` | 把 4.5 的 480p 草稿升级为 1080p 成片，见第 4 节「Kling 4.5 Preview」 |
+| GET | `/kling/v1/videos/draft-to-video/{task_id}` | 查询草稿升级任务 |
 | POST | `/kling/v1/images/generations` | 图像生成，需配置对应图像模型与权限 |
 | GET | `/kling/v1/images/generations/{task_id}` | 查询图像任务 |
 
 注意以下路径区别：
 
 - 不要将 sub2api 路径写成反代直连的 `/v1/videos/text2video`，应加上 `/kling` 前缀。
-- sub2api 的 `/v1/videos` 不是当前 Kling 对外接入入口。
+- Kling 分组的 API Key 也可以用 sub2api 的 `POST /v1/videos` 生成视频。正文用 `model` 字段，不能同时传 `model_name`；参数按网页视频台的模型能力校验，比 `/kling/v1` 更严。回执和查询结果是统一格式的 `id`、`status`、`outputs[]`：用 `GET /v1/videos/{id}` 查询，用 `GET /v1/videos/{id}/content?index=N` 下载第 N 条输出（从 0 开始）。4.5 的差异见第 4 节「Kling 4.5 Preview」。
 - 不要把 Kling 生成请求发到 `/v1/chat/completions`。
 - 当前 sub2api 没有注册 `/kling/v1/videos/{task_id}` 这个通用查询入口；应使用表中的对应任务查询路径。
 
@@ -179,7 +181,7 @@ curl --fail-with-body --silent --show-error \
 
 ### 4.0、Flash 与图片专用入口
 
-下表中的路径均追加在 `/kling/v1` 后。每个视频创建路径的末尾可填 `kling-4.0` 或 `kling-4.0-flash`。专用入口以 `contents`、`settings` 描述素材和输出，返回 `data.id`。普通 `/videos/...` 的创建回执仍使用 `data.task_id`。
+下表中的路径均追加在 `/kling/v1` 后。每个视频创建路径的末尾可填 `kling-4.0` 或 `kling-4.0-flash`；4.5 Preview 的专用入口见第 4 节「Kling 4.5 Preview」。专用入口以 `contents`、`settings` 描述素材和输出，返回 `data.id`。普通 `/videos/...` 的创建回执仍使用 `data.task_id`。
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
@@ -242,6 +244,7 @@ curl --fail-with-body --silent --show-error \
 | --- | --- | --- |
 | `kling-v4-flash` | 4.0 Flash；建议先用 `3 秒 + std + 720p` 接通流程 | 3–20 秒 |
 | `kling-v4` | 4.0；支持首尾帧及全能参考，取决于通道 | 3–30 秒 |
+| `kling-v4-5-preview` | 4.5 Preview；没有 std/pro 开关，480p 草稿或 1080p，始终生成原生音频，见本节「Kling 4.5 Preview」 | 3–45 秒 |
 | `kling-v3-omni` | 3.0 Omni；素材组合、音频和分辨率有额外限制 | 3–15 秒 |
 | `kling-v3` | 3.0；由账号实际通道能力决定是否可用 | 3–15 秒 |
 
@@ -252,10 +255,10 @@ curl --fail-with-body --silent --show-error \
 | `model_name` | string | 显式填写上述模型 ID |
 | `prompt` | string | 文生视频必填，图生视频也建议填写；4.0 长提示词上限由模型和通道判定 |
 | `duration` | integer / string | 正整数秒数，例如 `3` 或 `"3"`，默认 5 |
-| `mode` | string | `std` / `pro`，默认 `std`；Flash 用 `std` |
-| `resolution` | string | `720p` / `1080p` / `4k`，由模型和通道限制；Flash 当前用 `720p` |
+| `mode` | string | `std` / `pro`，默认 `std`；Flash 用 `std`；4.5 没有这个开关，传 `pro` 返回 400 |
+| `resolution` | string | `720p` / `1080p` / `4k`，由模型和通道限制；Flash 当前用 `720p`；4.5 只接受 `480p` / `1080p`，默认 `480p` |
 | `aspect_ratio` | string | 文生视频如 `16:9`、`9:16`、`1:1`；首尾帧可省略；全能参考的 `auto` 需要图像或视频素材 |
-| `sound` | string | `on` / `off`；示例默认关闭生成音频 |
+| `sound` | string | `on` / `off`；示例默认关闭生成音频；4.5 始终生成原生音频，传 `off` 只会得到一条警告 |
 | `enable_audio` | boolean | 音频开关的另一种写法；与 `sound` 同传时必须一致 |
 | `channel` | string | `auto` / `browser` / `paid`，建议使用 `auto` |
 | `image` | string | 普通首帧 URL 或图片 Base64，用于 `image2video` |
@@ -269,6 +272,104 @@ curl --fail-with-body --silent --show-error \
 | `cfg_scale` | number | 0–1，可选，模型支持时才传 |
 
 `mode: pro` 不要和 `720p` 组合；需要专业模式时选择支持它的模型及匹配的分辨率。没有明确需求时，先使用示例的 `std + 720p`。
+
+### Kling 4.5 Preview
+
+`model_name` 填 `kling-v4-5-preview`。反代也接受别名 `kling-v4-5`、`kling-4.5`、`kling-v4.5` 和 `kling-video-v4_5_preview`，sub2api 对这些别名统一按 `kling-v4-5-preview` 查价和记账。4.5 有三种调用方式：`/kling/v1/videos/text2video` 和 `/kling/v1/videos/image2video` 传统接口、下文的 4.5 专用入口，以及第 3 节介绍的 `/v1/videos`。
+
+| 参数 | 4.5 的取值 |
+| --- | --- |
+| `duration` | 3–45 的整数秒，默认 5 |
+| `resolution` | `480p`（草稿，默认）或 `1080p` |
+| `aspect_ratio` | `auto`、`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`。文生视频默认 `16:9`；图生视频默认沿用首帧比例，也可以指定 |
+| `mode` | 没有 std/pro。`std` 会被忽略；`pro` 在预留余额前返回 400 |
+| `sound` / `enable_audio` | 可以传，但 4.5 始终生成原生音频。传 `off` / `false` 时，任务数据的 `warnings[]` 会提示无法静音 |
+| `video_count` | 1–4，默认 1。大于 1 需要会员账号，否则返回 403（code 1103）。每条输出都计费 |
+| `image` / `image_tail` | 首帧和尾帧。短边至少 300 px，首帧宽高比须在 0.4–2.5 之间，否则返回 400；Base64 WebP 返回 400 |
+
+提示词上限取决于入口：
+
+- `/kling/v1` 的传统接口和 4.5 专用入口不检查长度，原样转发；反代接受最多 126 KiB 的 UTF-8 文本。
+- `/v1/videos` 和网页视频台最多 40000 个字符。
+- 图生视频提供首帧时，提示词可以为空。
+
+多图参考只能走 `/kling/v1`：传统接口传 `video_mode: "reference"` 和 `reference_images`，槽位为 `image_1`–`image_9`，共 2–9 张 PNG/JPEG；专用入口在 `contents` 中放 `refer_image` 条目。`/v1/videos` 和网页视频台不支持 4.5 多图参考。
+
+传统接口示例，POST `/kling/v1/videos/text2video`：
+
+```json
+{
+  "model_name": "kling-v4-5-preview",
+  "prompt": "雨后的街道，霓虹灯倒映在积水里，镜头缓慢前移",
+  "duration": 5,
+  "resolution": "480p",
+  "aspect_ratio": "16:9",
+  "video_count": 1
+}
+```
+
+`/v1/videos` 使用同样的参数，只把 `model_name` 换成 `model`。
+
+**4.5 专用入口**。路径追加在 `/kling/v1` 后：
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| POST | `/text-to-video/kling-4.5-preview` | 文生视频 |
+| POST | `/image-to-video/kling-4.5-preview` | 用首帧、尾帧或参考图生成视频 |
+| POST | `/draft-to-video/kling-4.5-preview` | 把 480p 草稿升级为 1080p 成片 |
+| GET | `/tasks/{ID}`、`/tasks?task_ids={ID1},{ID2}` | 查询，一次最多 100 项 |
+
+```json
+{
+  "prompt": "海边的灯塔，夜里灯光缓缓旋转，镜头慢慢拉远",
+  "contents": [{"type": "first_frame", "url": "https://your-cdn.example.com/lighthouse.jpg"}],
+  "settings": {"duration": 5, "resolution": "480p", "n": 1}
+}
+```
+
+- `contents` 可省略。条目为 `{"type": "first_frame" | "last_frame" | "refer_image", "url": "…"}`，可带 `id`。
+- `settings.duration` 为 3–45（默认 5），`settings.resolution` 为 `480p` / `1080p`（默认 `480p`），`settings.aspect_ratio` 为 `adaptive`、`auto` 或上表中的比例（默认 `auto`，带帧时沿用帧的比例），`settings.n` 为 1–4（默认 1）。
+- `options` 可带 `external_task_id` 和 `watermark_info: {"enabled": true}`；非空的 `options.callback_url` 返回 400。
+- 回执和查询格式与 4.0 专用入口相同：创建返回 `data.id`，结果在 `data[].outputs`。
+
+**草稿升级**。480p 的 4.5 任务完成后，每条输出都是一个草稿，可以升级为 1080p 成片。`draft_id` 为 `<task_id>-<index>`，取自 `task_result.videos[].id`（专用入口为 `outputs[].id`）。两种写法：
+
+- 专用入口：POST `/kling/v1/draft-to-video/kling-4.5-preview`，正文 `{"draft_id": "example-task-id-0", "settings": {"resolution": "1080p"}}`，`settings` 和 `options` 可省略；用 `/kling/v1/tasks` 查询。
+- 传统写法：POST `/kling/v1/videos/draft-to-video`，正文 `{"draft_id": "example-task-id-0"}`；用 GET `/kling/v1/videos/draft-to-video/{task_id}` 查询。
+
+两种写法的规则相同：
+
+- sub2api 把升级请求发给创建草稿的反代账号，也就是草稿任务绑定的账号。该账号必须是会员，否则返回 403（code 1103）。
+- 只有创建草稿的 API Key 能升级；同一用户的其他 API Key 得到 404。
+- 反代在草稿完成后 14 天内接受升级，期限见输出的 `expires_at`（Unix 毫秒）。sub2api 的任务绑定默认只保留 24 小时，超过后升级请求返回 404 `Draft source task not found`，即使 `expires_at` 还没到。
+- 按 `kling-v4-5-preview`、1080p、草稿时长和 1 条输出计费，每次升级都单独计费。sub2api 提交前先查询草稿任务，读取草稿时长。
+- 草稿未完成、已失败、不符合条件或已过期时返回 400；草稿未知或属于其他调用方时返回 404。这些错误都不计费。
+
+**结果字段**：
+
+- `task_result.videos[]`（专用入口为 `outputs[]`）每项有 `id`（`<task_id>-<index>`）、`url`、`watermark_url`、`cover_url` 和 `duration`；可升级的草稿另有 `expires_at`（Unix 毫秒）。
+- 任务数据在已知时带 `credits_consumed`，还可能带 `warnings[]`：无法静音的提示，或 `Kling produced X of Y requested outputs: <原因>`，表示实际输出少于请求条数。
+- 失败原因在 `task_status_msg`（专用入口为 `message`）。
+- `/v1/videos` 的 `outputs[]` 每项有 `index`、`id`、`duration`，草稿另有 `expires_at`；`warnings[]` 原样返回。用 `GET /v1/videos/{id}/content?index=N` 下载。
+
+**计费**：
+
+| 入口 | sub2api 的记账方式 |
+| --- | --- |
+| 传统接口、4.5 专用文生和图生入口 | 提交被接受时记账。价格取 `kling-v4-5-preview` 在请求分辨率下的视频价格，省略分辨率时按 480p；计费秒数为 `duration`（默认 5）× 输出条数 |
+| `/v1/videos`、网页视频台 | 同上；创建回执的 `billable_duration_seconds` 就是计费秒数 |
+| 草稿升级（两种写法） | 提交被接受时按 1080p、草稿时长和 1 条输出记账 |
+| 提交报错，回执为 `accepted` | 按上面的规则立即记账 |
+| 提交报错，回执为 `submission_unknown` | 先不记账；提交后 24 小时内，同一 API Key 的查询看到任务成功时记账一次 |
+
+条数按提交时的请求计算。`warnings[]` 显示实际输出较少时，sub2api 不会自动按实际条数调整费用。
+
+以下两种 400 都在预留余额前返回：
+
+- 4.5 请求传 `mode: "pro"`：`invalid_request_error`。去掉 `mode` 或改传 `std`。
+- `kling_video_price_required`：分组没有为该模型和分辨率配置视频价格。省略分辨率的 4.5 请求按 480p 查价，草稿升级按 1080p 查价。请管理员配置对应价格。
+
+提交失败时的回执与重试规则见第 8 节。
 
 ## 5. 图生视频示例
 
@@ -385,7 +486,7 @@ curl --fail-with-body --silent --show-error \
 
 素材条目统一为 `{"name":"槽位名","url":"素材地址或图片Base64"}`。槽位不能重复；按实际模型支持的数量和类型提供。不要额外附加 `duration` 等媒体条目字段，参考视频时长由服务端核验。
 
-- 图片支持公开 HTTP(S) URL、原始 Base64 或 `data:image/...;base64,...`；当前反代支持 PNG/JPEG/WebP，单张解码后最多 10 MiB。
+- 图片支持公开 HTTP(S) URL、原始 Base64 或 `data:image/...;base64,...`；当前反代支持 PNG/JPEG/WebP，单张解码后最多 10 MiB。4.5 例外：Base64 WebP 返回 400，多图参考只收 PNG/JPEG，首尾帧短边至少 300 px，首帧宽高比须在 0.4–2.5 之间。
 - 图片尺寸、比例、张数由模型能力限制。反代 JSON 请求体上限 60 MiB，sub2api 或前置代理可以配置更小的限制。
 - 视频、音频必须提供可直接下载的公开 HTTP(S) URL，不能提供本地文件路径、`blob:`、局域网地址或需登录的页面链接。
 - 当前 sub2api 会下载并核验参考视频：单个最多 100 MiB，检测时长需大于 0 且不超过 120 秒；这不是模型保证接受 120 秒参考素材，模型仍可进一步限制。
@@ -401,7 +502,7 @@ curl --fail-with-body --silent --show-error \
 | `processing` | 生成中，继续查询 |
 | `succeed` | 成功，读取 `task_result.videos` |
 | `failed` | 失败，查看 `task_status_msg`，停止轮询 |
-| `submission_unknown` | 提交结果未知，停止自动重提，联系管理员核对原任务 |
+| `submission_unknown` | 提交结果未知。停止自动重提；保留任务 ID，稍后用同一 API Key 再查，查询看到成功时才记账 |
 
 查询必须使用创建任务时的 **同一 API Key**，保留原分组绑定。当前任务归属校验包含用户、API Key、分组及上游账号；同一用户换另一把 Key，也可能查不到原任务。
 
@@ -418,8 +519,8 @@ curl --fail-with-body --silent --show-error \
 
 例如输出 5 秒，两个参考视频分别为 2.2 秒和 3.1 秒，则计费时长是 `5 + ceil(5.3) = 11` 秒。不能只按输出 5 秒估算。
 
-- 费用在接受生成任务后记录；当前不是等视频成功后才记账。后续失败是否退款，以实际账单和管理员处理为准，不能自行假设会自动退费。
-- 查询状态本身不创建新视频，当前不会新增 Kling 生成用量；查询仍受 Key 状态、权限和额度校验影响。
+- 费用在提交被接受时记录，不等视频成功；提交报错但回执的 `submission_state` 为 `accepted` 时同样立即记录。回执为 `submission_unknown` 时先不记账：提交后 24 小时内，同一 API Key 的状态查询看到任务成功时补记一次。后续失败是否退款，以实际账单和管理员处理为准，不能自行假设会自动退费。
+- 查询状态本身不创建新视频；除上面的补记外，查询不会新增 Kling 生成用量。查询仍受 Key 状态、权限和额度校验影响。
 - `channel: auto` 由后面的反代执行每日积分及网页/CLI 切换策略，调用方无需指定账号。
 - `browser` 固定网页通道，`paid` 固定官方 CLI 通道；`paid` 是通道名，不表示账户上存在独立于网页总积分的第二份余额。
 - sub2api 向下游结算的费用与 Kling 账号池里的积分是两层账目，不能直接用账号积分差推算下游价格。
@@ -428,14 +529,40 @@ curl --fail-with-body --silent --show-error \
 
 为每个新任务保存一个 `Idempotency-Key`，并将业务编号、请求正文、API Key 标识和任务回执关联保存。不同任务使用不同编号；相同编号不要搭配不同正文。
 
-当前外部 `/kling/v1` 将这个编号按 API Key 和被选中的上游账号做隔离后，再传给反代。**这不是整个网关链路严格“只生成一次”的保证**：重试时重新选到其他上游账号，编号的上游作用域可能变化；不能据此自动反复 POST。
+外部 `/kling/v1` 将这个编号按 API Key 和被选中的上游账号做隔离后，再传给反代。**这不是整个网关链路严格“只生成一次”的保证**：重试时可能选到其他上游账号，编号的上游作用域随之变化，反代会把它当作新任务。草稿升级固定在草稿所在账号执行，不受影响。是否重试按下面的提交回执判断，不要自动反复 POST。
+
+反代报错时，错误正文的 `error.data` 可能带提交回执：
+
+```json
+{
+  "error": {
+    "type": "kling_upstream_error",
+    "code": 5000,
+    "message": "示例错误信息",
+    "data": {
+      "submission_id": "example-submission-id",
+      "task_id": "example-task-id",
+      "submission_state": "accepted"
+    }
+  }
+}
+```
+
+| `submission_state` | 含义与处理 |
+| --- | --- |
+| `accepted` | 任务已创建，Kling 已计费，sub2api 也已记账。保存 `task_id` 并查询，不要重提 |
+| `submission_unknown` | 不确定 Kling 是否接单。保存 `task_id` 并查询，不要重提；查询看到成功时才记账 |
+| `rejected` | 任务没有发出。HTTP 状态为 429 或 5xx 时，可以用同一 `Idempotency-Key` 和同一正文重试；其他状态先修正请求 |
+
+`/v1/videos` 和网页视频台的回执另带 `id`，即之后查询用的统一任务编号。
 
 | 场景 | 建议处理 |
 | --- | --- |
 | 已取得任务 ID，查询暂时超时/5xx | 保存 ID，稍后继续 GET 查询，不要重新生成 |
-| 提交超时、断线或 5xx，未取得任务 ID | 标记为提交待核对，先检查管理台与反代日志；不要立即换编号重提 |
+| 提交报错，`error.data` 带回执 | 按上表的 `submission_state` 处理 |
+| 提交超时、断线或 5xx，没有回执 | 调用方断开后 sub2api 仍会把这次提交做完，接单后照常记账。不要换编号重提；保存 `Idempotency-Key` 和提交时间，请管理员按编号核对 |
 | 明确的 400 参数错误、401 鉴权错误等 | 修正错误；按新业务提交保存新的请求记录 |
-| 429 | 尊重限流提示；GET 可退避重试，POST 先判断是否已接单 |
+| 429 | 尊重 `Retry-After`；GET 可退避重试，POST 先看回执，`rejected` 时可用同一编号重试 |
 
 外部 `/kling/v1` 当前没有网页工作台那套 `/submissions/{key}` 回执恢复入口，也不会把调用方的 `Prefer: respond-async` 请求头转发给反代。不要直接套用反代 8020 端口文档里的快速回执和恢复流程。
 
@@ -523,18 +650,22 @@ KLING_TASK_KIND=image2video python3 poll_kling.py '替换成图生视频的task_
 | --- | --- |
 | 401 / `Invalid API key` | 是否使用 sub2api 用户 API Key，是否过期/禁用；不要传上游 JWT 或 Access/Secret 拼接串 |
 | 403 / 权限错误 | Key 所属分组、用户权限和生图/视频权限开关 |
+| 403 / code 1103 | 需要会员账号：4.5 的多条输出和草稿升级都要求反代账号是会员 |
 | 404 / 模型不可用 | 路径是否带 `/kling/v1`；分组白名单是否放行模型 |
-| 404 / `Video request not found` | 是否使用创建任务的同一 API Key、分组和正确查询接口 |
+| 404 / `Video request not found` | 是否使用创建任务的同一 API Key、分组和正确查询接口；任务绑定默认保留 24 小时，过期后同样返回 404 |
+| 404 / `Draft source task not found` | `draft_id` 是否来自同一 API Key 创建的 4.5 任务，任务绑定是否已过期 |
 | 400 / `Unsupported field` | 是否误用了 `model`、`image_url`、`seconds`、`model_mode` 等其他协议字段 |
 | 400 / 素材能力错误 | 槽位名称、张数、时长、音频互斥及模型能力是否匹配 |
 | 400 / `invalid_reference_video` | 视频地址能否直接下载、是否重定向、大小和媒体元数据是否有效 |
+| 400 / `kling_video_price_required` | 分组没有为该模型和分辨率配置视频价格；省略分辨率的 4.5 请求按 480p 查价，草稿升级按 1080p 查价 |
+| 400 / 4.5 不支持的 `mode` | 4.5 没有 std/pro；去掉 `mode` 或改传 `std` |
 | 402 / 余额或额度不足 | sub2api 用户余额、Key 配额、订阅或上游账号积分 |
 | 429 | 并发、速率限制或当前账号容量 |
-| 502 / 上游错误 | 查看 `error.message`，结合 sub2api 运维日志与 Kling 反代任务历史排查 |
+| 502 / 上游错误 | 查看 `error.message` 和 `error.data` 回执；有 `task_id` 时按任务查询，没有回执时按第 8 节处理 |
 | 一直 `processing` | 保留任务 ID，查看原任务状态；不要重复 POST 生成 |
 | 图生人物或首帧不符合预期 | 需要固定首帧时使用 `image`；全能参考只提供人物/场景参考，不保证逐像素一致 |
 
-成功响应通常是 Kling 的 `code/message/data` 格式，网关错误通常是 `{"error":{"type":"...","message":"..."}}`；客户端应同时检查 HTTP 状态和 JSON 正文。
+成功响应通常是 Kling 的 `code/message/data` 格式，网关错误通常是 `{"error":{"type":"...","message":"..."}}`；反代返回的错误另带 `error.code`（Kling 错误码）和 `error.data`（提交回执，见第 8 节）。客户端应同时检查 HTTP 状态和 JSON 正文。
 
 ## 11. 外部接口与网页视频台的区别
 
@@ -553,19 +684,24 @@ KLING_TASK_KIND=image2video python3 poll_kling.py '替换成图生视频的task_
 
 - 不提供 OpenAI Chat Completions 风格的视频生成功能。
 - 支持批量输出的视频模型可在传统接口传 `video_count`，专用视频接口传 `settings.n`；接受 1–4 的整数。按输出条数乘每条计费秒数结算，控制条数以模型及通道声明为准。动作控制单次输出一条。
-- 当前反代不支持 `callback_url` 和 `external_task_id`；使用任务编号轮询。
+- 当前反代不支持 `callback_url`，4.5 专用入口传非空的 `options.callback_url` 返回 400。`external_task_id` 只有 4.5 专用入口的 `options` 接受。查询都使用任务编号轮询。
 - 图片文件不使用 `multipart/form-data` 直接上传到这些视频端点；用公开图片 URL 或图片 Base64。
 - 视频参考会影响计费时长，模型支持的素材组合还受上游实时能力限制。
-- 4.0 专用入口使用 `/tasks` 查询和 `data[].outputs`；普通 `/videos/...` 接口使用对应的分类查询及 `data.task_result`。两种接口都能提交各自格式的全能参考任务。
+- 4.0 和 4.5 专用入口使用 `/tasks` 查询和 `data[].outputs`；普通 `/videos/...` 接口使用对应的分类查询及 `data.task_result`。4.0 的两种接口都能提交各自格式的全能参考任务。
 
 请求中的示例素材 URL 请换为业务方自己的公开素材。
 
 ## Dreamina 模型目录与生成
 
-使用启用了媒体生成的 Kling 分组 API Key。查询 `GET /dreamina/v1/models?type=image` 或 `?type=video` 获取当前账号的模型 ID 和模式。Kling 4.5 Preview 和 3.0 Turbo 使用 `/kling/v1/videos/text2video` 或 `/kling/v1/videos/image2video`，`model_name` 分别为 `kling-v4-5-preview` 和 `kling-v3-turbo`。
+使用启用了媒体生成的 Kling 分组 API Key。查询 `GET /dreamina/v1/models?type=image` 或 `?type=video` 获取当前账号的模型 ID、模式和各模式的提示词上限（最多 100000 个字符）。Kling 4.5 Preview 和 3.0 Turbo 使用 `/kling/v1/videos/text2video` 或 `/kling/v1/videos/image2video`，`model_name` 分别为 `kling-v4-5-preview` 和 `kling-v3-turbo`；4.5 的其他入口见第 4 节「Kling 4.5 Preview」。
 
 Dreamina 生成先发起报价，再确认积分上限：
 
-1. `POST /dreamina/v1/images` 或 `/dreamina/v1/videos`，带唯一 `Idempotency-Key`。图片传 `model`、`content: [{"type":"text","text":"…"}]`、`ratio`、`resolution`，可选 `quality`。视频另传 `duration`，按模型目录提供 `mode` 和 `references`。
+1. `POST /dreamina/v1/images` 或 `/dreamina/v1/videos`，带唯一 `Idempotency-Key`。图片传 `model`、`content: [{"type":"text","text":"…"}]`、`ratio`、`resolution`，可选 `quality`。视频另传 `duration`。按模型目录提供 `mode` 和 `references`，图生图同样使用 `references`；`count` 可请求多条输出，上限以模型目录为准，最多 16 条。
 2. `POST /dreamina/v1/{images|videos}/{id}/approve`，正文为 `{"approved_credit_ceiling": 报价积分上限}`。确认扣费需要分组已设置相应价格。
-3. `GET /dreamina/v1/{images|videos}/{id}` 查询状态，成功后在同一路径追加 `/content` 下载。视频参考素材通过 `POST /dreamina/v1/assets` 上传。
+3. `GET /dreamina/v1/{images|videos}/{id}` 查询状态，成功后在同一路径追加 `/content` 下载，`?index=N` 选择第 N 条输出（从 0 开始，最大 15）。参考素材通过 `POST /dreamina/v1/assets` 上传。
+
+- 参考素材和任务按 API Key 隔离：其他 Key 上传的参考素材不能使用（400），其他 Key 的任务返回 404 `DREAMINA_TASK_NOT_FOUND`。每个调用方的参考素材有配额，超出时返回 429 `DREAMINA_REFERENCE_QUOTA` 或 `DREAMINA_REFERENCE_STORAGE_FULL`。
+- 报价覆盖所有请求的输出，sub2api 按实际交付的条数结算。
+- 参数错误返回 400。反代判定的错误原样返回，`error.field` 指出出错的字段。
+- `/content` 支持单个 `Range` 请求，返回 206；范围无效时返回 416 并带 `Content-Range`。响应带 `Accept-Ranges`。首个字节最多可能要等 15 分钟，客户端超时应留足时间。
