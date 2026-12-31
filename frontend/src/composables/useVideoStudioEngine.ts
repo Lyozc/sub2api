@@ -14,7 +14,7 @@ import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
 import { isGrokImageModel } from './studioModels'
 import { openStudioHistoryDb } from './studioHistory'
-import { GROK_VIDEO_RESOLUTIONS, videoCapabilities, videoDurationAllowed, videoAspectRatio, videoAudioAllowed, type VideoCapabilities, type VideoCapabilitySet, type VideoResolution } from './videoModelCapabilities'
+import { GROK_VIDEO_RESOLUTIONS, videoCapabilities, videoDurationAllowed, videoAspectRatio, videoAudioAllowed, videoFrameAcceptsWebp, type VideoCapabilities, type VideoCapabilitySet, type VideoResolution } from './videoModelCapabilities'
 import { prepareVideoFirstFrame, VideoFrameError } from './videoFirstFrame'
 
 import { emptyVideoReferences, copyVideoReferences, validateVideoReferences, publicReferenceURL, type VideoReferenceAsset, type VideoReferences } from './videoReferences'
@@ -296,7 +296,7 @@ export async function addKlingReferenceFiles(files: File[], kind = 'image', repl
       if (!slot) throw new Error('referenceLimitExceeded')
       names.add(slot)
       if (usesDreaminaVideo.value && !validDreaminaAsset(file, isMedia ? kind as 'video' | 'audio' : 'image')) throw new Error('dreaminaReferenceError')
-      const accepted=isMedia ? file : await prepareVideoFirstFrame(file,caps)
+      const accepted=isMedia ? file : await prepareVideoFirstFrame(file,caps,videoFrameAcceptsWebp(selectedModel))
       added.push({ name:slot,file:accepted,url:'' })
     }
     const proposed = isMedia ? { ...existing, media: [...existing.media, ...added] } : { ...existing, images: [...existing.images, ...added] }
@@ -422,7 +422,7 @@ export async function addRefImages(incoming: File[], replace = false) {
   preparingFirstFrame.value = true
   try {
     const option = models.value.find(o => o.id === model.value && (modelGroupId.value == null || o.group_id === modelGroupId.value))
-    const accepted = await prepareVideoFirstFrame(file, videoCapabilities(model.value, 'i2v', option?.capabilities))
+    const accepted = await prepareVideoFirstFrame(file, videoCapabilities(model.value, 'i2v', option?.capabilities), videoFrameAcceptsWebp(model.value))
     if (version !== imagePreparationVersion || !isCurrentSession(session)) return false
     refImages.value.forEach(item => URL.revokeObjectURL(item.url))
     refImages.value = [{ file: accepted, url: URL.createObjectURL(accepted) }]
@@ -477,20 +477,22 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
     if (caps.cfg_scale && settings.cfgScale !== null) payload.cfg_scale = settings.cfgScale
   } else if (task.resolution) payload.resolution = task.resolution
   const ratio = videoAspectRatio(task.videoSize || 'auto', /^kling/i.test(task.model))
-  if (ratio !== 'auto' && caps.ratios.includes(ratio)) payload.aspect_ratio = ratio
+  // Kling text-to-video treats an omitted ratio as 16:9, so a supported auto is
+  // sent. Image-to-video keeps the first frame's ratio when none is sent.
+  if (caps.ratios.includes(ratio) && (ratio !== 'auto' || (/^kling/i.test(task.model) && task.mode !== 'i2v'))) payload.aspect_ratio = ratio
   if (task.references) {
     const error = validateVideoReferences(task.references,caps.references,task.klingSettings?.sound)
     if (error) throw new Error(t(`videoStudio.${error}`))
     if (task.references.mode === 'reference' && ratio === 'auto') payload.aspect_ratio = caps.ratios.includes('auto') && (task.references.images.length || task.references.media.some(item=>item.name.startsWith('video_'))) ? 'auto' : '16:9'
     if (caps.sound && (task.references.keepOriginalSound || caps.references?.disable_generated_audio_with_video && task.references.media.some(item=>item.name.startsWith('video_')))) payload.sound = 'off'
     payload.video_mode = task.references.mode
-    payload.reference_images = await Promise.all(task.references.images.map(async item => ({ name:item.name, url:item.file ? await fileToDataUrl(await prepareVideoFirstFrame(item.file,caps)) : item.url })))
+    payload.reference_images = await Promise.all(task.references.images.map(async item => ({ name:item.name, url:item.file ? await fileToDataUrl(await prepareVideoFirstFrame(item.file,caps,videoFrameAcceptsWebp(task.model))) : item.url })))
     payload.reference_media = task.references.media.map(item=>({ name:item.name,url:item.url }))
     if (caps.references?.keep_original_sound) payload.keep_original_sound=task.references.keepOriginalSound
     if (task.references.preferMultiShots !== undefined) payload.prefer_multi_shots=task.references.preferMultiShots
   }
   if (!task.references && task.mode === 'i2v' && task.refImage) {
-    task.refImage = await prepareVideoFirstFrame(task.refImage, caps)
+    task.refImage = await prepareVideoFirstFrame(task.refImage, caps, videoFrameAcceptsWebp(task.model))
     payload.image = { url: await fileToDataUrl(task.refImage) }
   }
   // 按模型所属分组路由:工作台密钥每分组一把,X 头让 relay 选对应密钥/分组
@@ -1046,8 +1048,10 @@ export function extendFlow(source: VideoTask, text: string, duration: number) {
 }
 
 export function submitBatch(conversationId?: string, overrideQuantity?: number): VideoTask[] {
-  if (initError.value || !prompt.value.trim() || preparingFirstFrame.value) return []
+  if (initError.value || preparingFirstFrame.value) return []
   const caps = selectedVideoCapabilities()
+  // Some image-to-video models animate the first frame without a prompt.
+  if (!prompt.value.trim() && !(mode.value === 'i2v' && caps.prompt_optional)) return []
   if (!videoDurationAllowed(seconds.value, caps)) {
     appStore().showError(t('videoStudio.invalidModelDuration'))
     return []

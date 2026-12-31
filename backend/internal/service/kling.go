@@ -88,7 +88,7 @@ func NormalizeKlingStatus(status string) string {
 // KlingTaskResult is the normalized subset used for scheduling and billing.
 type KlingTaskResult struct {
 	TaskID          string
-	RawTask         json.RawMessage // Original item from a 4.0 lookup, including all outputs.
+	RawTask         json.RawMessage // Original task data (a 4.0 item or the traditional data object), including all outputs.
 	Status          string
 	Message         string
 	URL             string
@@ -174,6 +174,8 @@ func ParseKlingTaskResult(body []byte, endpoint KlingEndpoint) KlingTaskResult {
 		return out
 	}
 	out.TaskID = strings.TrimSpace(data.Get("task_id").String())
+	// Studio replies read warnings and every output from the original task data.
+	out.RawTask = json.RawMessage(data.Raw)
 	out.Status = NormalizeKlingStatus(data.Get("task_status").String())
 	out.Message = strings.TrimSpace(data.Get("task_status_msg").String())
 	if out.Status == "" {

@@ -997,6 +997,8 @@ export default {
     "sound": "Audio",
     "soundOn": "Audio on",
     "soundOff": "Audio off",
+    "soundNative": "Audio always on",
+    "soundNativeHint": "This model always generates audio. It cannot be turned off.",
     "advancedSettings": "Advanced parameters",
     "negativePrompt": "Negative prompt",
     "negativePromptPlaceholder": "Content to exclude from the video…",

@@ -105,7 +105,12 @@ func ValidateVideoReferences(body []byte) error {
 				}
 				images++
 				if strings.HasPrefix(raw.String(), "data:") {
-					if err := validateVideoFirstFrame(raw.String(), caps); err != nil {
+					slotCaps, label := caps, "first frame"
+					if name.String() == "tail_image" {
+						// The aspect ratio limit applies to the first frame only.
+						slotCaps.ImageMinAspect, slotCaps.ImageMaxAspect, label = 0, 0, "last frame"
+					}
+					if err := validateVideoFrame(raw.String(), slotCaps, label); err != nil {
 						return err
 					}
 				} else if err := ValidateVideoReferenceURL(raw.String()); err != nil {

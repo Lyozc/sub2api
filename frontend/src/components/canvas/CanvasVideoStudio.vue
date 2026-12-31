@@ -421,7 +421,14 @@
             </template>
           </WorkbenchPopover>
 
-          <template v-if="isKling && capabilities.sound">
+          <template v-if="isKling && capabilities.native_audio">
+            <span class="pollo-sep" aria-hidden="true"></span>
+            <span class="pollo-inline-btn is-active" role="note" :title="t('videoStudio.soundNativeHint')">
+              <span aria-hidden="true">♪</span>
+              <span>{{ t('videoStudio.soundNative') }}</span>
+            </span>
+          </template>
+          <template v-else-if="isKling && capabilities.sound">
             <span class="pollo-sep" aria-hidden="true"></span>
             <button
               type="button"
@@ -870,6 +877,8 @@ const now = ref(Date.now())
 const contextTaskId = ref<number | null>(null)
 const isKling = computed(() => /^kling/i.test(model.value))
 const capabilities = computed(selectedVideoCapabilities)
+// Image-to-video may animate the first frame without a prompt on some models.
+const promptOptional = computed(() => mode.value === 'i2v' && capabilities.value.prompt_optional === true)
 const hasAdvancedSettings = computed(
   () =>
     capabilities.value.modes.length ||
@@ -987,7 +996,7 @@ const canSend = computed(
     !aiLoading.value &&
     !initError.value &&
     !!selectedModel.value &&
-    !!prompt.value.trim() &&
+    (!!prompt.value.trim() || promptOptional.value) &&
     Array.from(prompt.value.trim()).length <= capabilities.value.prompt_max
 )
 const canPolish = computed(
@@ -1026,7 +1035,7 @@ const sendDisabledReason = computed(() => {
   if (mode.value === 'i2v' && (hasKlingReferenceControls() ? Boolean(selectedReferenceError()) : refImages.value.length === 0)) {
     return referenceHint.value || t('canvas.sendBlockedNoFirstFrame')
   }
-  if (!prompt.value.trim()) return t('canvas.sendBlockedNoPrompt')
+  if (!prompt.value.trim() && !promptOptional.value) return t('canvas.sendBlockedNoPrompt')
   if (prompt.value.trim().length > capabilities.value.prompt_max) return t('canvas.sendBlockedTooLong')
   return ''
 })

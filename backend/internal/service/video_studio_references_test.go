@@ -159,3 +159,13 @@ func TestKlingReferenceProbeRealMedia(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 7, billed)
 }
+
+func TestVideoStudioReferenceTailFrameSkipsFirstFrameAspect(t *testing.T) {
+	frame := videoStudioPNGDataURL(t, 600, 400)
+	wide := videoStudioPNGDataURL(t, 1000, 300)
+	frames := func(input, tail string) []byte {
+		return referenceTestBody("kling-v4-5-preview", "frames", []map[string]string{{"name": "input", "url": input}, {"name": "tail_image", "url": tail}}, nil, nil)
+	}
+	require.NoError(t, ValidateVideoReferences(frames(frame, wide)))
+	require.Error(t, ValidateVideoReferences(frames(wide, frame)))
+}

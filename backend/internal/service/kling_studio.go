@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,12 +31,27 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 	}
 	model := KlingRequestModel(body)
 	prompt := strings.TrimSpace(gjson.GetBytes(body, "prompt").String())
-	if !IsKlingVideoModel(model) || prompt == "" {
+	caps := VideoStudioCapabilities(model)[VideoStudioRequestMode(body)]
+	if !IsKlingVideoModel(model) || prompt == "" && (VideoStudioRequestMode(body) != "i2v" || !caps.PromptOptional) {
 		return "", nil, "", errors.New("a Kling video model and prompt are required")
 	}
 	if duration := gjson.GetBytes(body, "duration"); duration.Exists() {
 		if _, ok := positiveKlingDuration(duration); !ok {
 			return "", nil, "", errors.New("kling duration must be a positive integer number of seconds")
+		}
+	}
+	// Every requested output is billed, so a count the model cannot honor fails
+	// here instead of being dropped from the upstream request.
+	count := 0
+	if value := gjson.GetBytes(body, "video_count"); value.Exists() {
+		if value.Type != gjson.Number || value.Float() != float64(value.Int()) || value.Int() < 1 || value.Int() > 4 {
+			return "", nil, "", errors.New("kling video_count must be a whole number from 1 to 4")
+		}
+		if int(value.Int()) > max(1, caps.MaxOutputs) {
+			return "", nil, "", fmt.Errorf("video_count is not supported by %s", model)
+		}
+		if caps.MaxOutputs > 0 {
+			count = int(value.Int())
 		}
 	}
 	if gjson.GetBytes(body, "video_mode").Exists() || gjson.GetBytes(body, "reference_images").Exists() || gjson.GetBytes(body, "reference_media").Exists() {
@@ -54,12 +70,21 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 		if !gjson.GetBytes(body, "resolution").Exists() {
 			payload["resolution"] = VideoStudioCapabilities(model)[VideoStudioRequestMode(body)].DefaultResolution
 		}
+		if count > 0 {
+			payload["video_count"] = count
+		}
 		out, err := json.Marshal(payload)
 		return endpoint, out, model, err
 	}
-	aspect := gjson.GetBytes(body, "aspect_ratio").String()
+	ratio := strings.TrimSpace(gjson.GetBytes(body, "aspect_ratio").String())
+	aspect := ratio
 	switch aspect {
 	case "16:9", "9:16", "1:1", "21:9", "4:3", "3:4":
+	case "auto":
+		// Only models that list auto may choose their own ratio.
+		if !slices.Contains(caps.Ratios, "auto") {
+			aspect = "16:9"
+		}
 	default:
 		aspect = "16:9"
 	}
@@ -75,15 +100,34 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 	if image.IsObject() {
 		image = image.Get("url")
 	}
+	firstFrame := ""
 	if value := strings.TrimSpace(image.String()); value != "" && image.Type == gjson.String {
+		firstFrame = value
 		payload["image"] = value
-		if caps, known := VideoStudioCapabilities(model)["i2v"]; known && len(caps.Ratios) == 0 {
+		// The first frame sets the ratio unless the model accepts a chosen one.
+		// A model that also accepts auto keeps the frame's ratio when none is sent.
+		if caps, known := VideoStudioCapabilities(model)["i2v"]; known && (len(caps.Ratios) == 0 || ratio == "" && slices.Contains(caps.Ratios, "auto")) {
 			delete(payload, "aspect_ratio")
 		}
 		endpoint = KlingEndpointImage2Video
 		if model == "kling-4.0" {
 			endpoint = KlingEndpointKling4Image
 		}
+	}
+	// Only an actual first frame can stand in for the prompt.
+	if prompt == "" && firstFrame == "" {
+		return "", nil, "", errors.New("a Kling video model and prompt are required")
+	}
+	tailFrame := ""
+	if tail := gjson.GetBytes(body, "image_tail"); tail.Exists() && tail.Type != gjson.Null {
+		// Never accept and then drop a last frame from a billed request.
+		if tailFrame = videoFrameURL(tail); firstFrame == "" || tailFrame == "" {
+			return "", nil, "", errors.New("image_tail requires image and a last-frame image")
+		}
+		if caps, known := VideoStudioCapabilities(model)["i2v"]; known && (caps.References == nil || !slices.Contains(caps.References.ImageSlots, "tail_image")) {
+			return "", nil, "", fmt.Errorf("image_tail is not supported by %s", model)
+		}
+		payload["image_tail"] = tailFrame
 	}
 	var kling4Settings map[string]any
 	if model == "kling-4.0" {
@@ -94,9 +138,18 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 			"options":  map[string]any{},
 		}
 		if endpoint == KlingEndpointKling4Image {
-			payload["contents"] = []map[string]string{{"type": "first_frame", "url": image.String()}}
+			contents := []map[string]string{{"type": "first_frame", "url": image.String()}}
+			if tailFrame != "" {
+				contents = append(contents, map[string]string{"type": "last_frame", "url": tailFrame})
+			}
+			payload["contents"] = contents
 			delete(kling4Settings, "aspect_ratio")
 		}
+		if count > 0 {
+			kling4Settings["n"] = count
+		}
+	} else if count > 0 {
+		payload["video_count"] = count
 	}
 	if resolution := gjson.GetBytes(body, "resolution"); resolution.Exists() {
 		preview480 := VideoCapabilityModelID(model) == "kling-video-v4-5-preview" && resolution.String() == "480p"
@@ -204,7 +257,49 @@ func KlingStudioResponse(endpoint KlingEndpoint, result *KlingTaskResult) gin.H 
 	if status == "failed" || status == "submission_unknown" {
 		out["error"] = gin.H{"message": firstNonEmpty(result.Message, "Kling video generation failed")}
 	}
+	task := gjson.ParseBytes(result.RawTask)
+	// Relay notices, such as audio that cannot be silenced or fewer outputs
+	// than requested, must reach callers that never see the native body.
+	warnings := []string{}
+	for _, warning := range task.Get("warnings").Array() {
+		if text := strings.TrimSpace(warning.String()); warning.Type == gjson.String && text != "" {
+			warnings = append(warnings, text)
+		}
+	}
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
+	}
+	if status == "completed" {
+		// Every billed output is listed; content takes ?index=N for each one.
+		outputs := []gin.H{}
+		for index, video := range klingTaskVideos(task) {
+			output := gin.H{"index": index}
+			if id := strings.TrimSpace(video.Get("id").String()); id != "" {
+				output["id"] = id
+			}
+			if duration := video.Get("duration"); duration.Exists() {
+				output["duration"] = duration.Value()
+			}
+			// A 480p 4.5 draft can be upgraded until this Unix millisecond time.
+			if expires := video.Get("expires_at"); expires.Type == gjson.Number {
+				output["expires_at"] = expires.Int()
+			}
+			outputs = append(outputs, output)
+		}
+		if len(outputs) > 0 {
+			out["outputs"] = outputs
+		}
+	}
 	return out
+}
+
+// klingTaskVideos lists a task's outputs in upstream order for both the
+// traditional task_result.videos[] and the 4.0 outputs[] shapes.
+func klingTaskVideos(task gjson.Result) []gjson.Result {
+	if outputs := task.Get("outputs"); outputs.IsArray() {
+		return outputs.Array()
+	}
+	return task.Get("task_result.videos").Array()
 }
 
 // Use the same public-IP-pinned transport as Grok's public content proxy. CDN
@@ -215,7 +310,18 @@ func (s *OpenAIGatewayService) ForwardKlingStudioContent(ctx context.Context, c 
 	if result == nil || NormalizeKlingStatus(result.Status) != "succeed" || result.URL == "" {
 		return &KlingUpstreamError{StatusCode: http.StatusConflict, Message: "Kling task content is not ready"}
 	}
-	status, _ := json.Marshal(map[string]string{"status": "completed", "video_url": result.URL})
+	contentURL := result.URL
+	if c != nil && c.Request != nil {
+		if raw, ok := c.GetQuery("index"); ok {
+			videos := klingTaskVideos(gjson.ParseBytes(result.RawTask))
+			index, err := strconv.Atoi(raw)
+			if err != nil || index < 0 || index >= len(videos) || strings.TrimSpace(videos[index].Get("url").String()) == "" {
+				return &KlingUpstreamError{StatusCode: http.StatusNotFound, Message: "Kling task output not found"}
+			}
+			contentURL = strings.TrimSpace(videos[index].Get("url").String())
+		}
+	}
+	status, _ := json.Marshal(map[string]string{"status": "completed", "video_url": contentURL})
 	contentURL, err := grokMediaPublicVideoContentURL(status, result.TaskID)
 	if err != nil || contentURL == "" {
 		return errors.New("kling task returned an unsupported content URL")

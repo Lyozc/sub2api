@@ -395,4 +395,35 @@ describe('video conversations', () => {
     expect(engine.quantity.value).toBe(3)
   })
 
+  it('sends Kling 4.5 auto ratios and image-to-video without a prompt', async () => {
+    const chats = await import('../useVideoStudioConversations')
+    const engine = await import('../useVideoStudioEngine')
+    await chats.initVideoConversations()
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+    engine.models.value = [{ id: 'kling-v4-5-preview', group_id: 20, group_name: 'Kling' }]
+    engine.model.value = 'kling-v4-5-preview'
+    engine.modelGroupId.value = 20
+    engine.seconds.value = 5
+    engine.klingSettings.value = { mode: 'std', resolution: '480p', sound: '', negativePrompt: '', cfgScale: null }
+    engine.videoSize.value = 'auto'
+    engine.prompt.value = 'a quiet ocean'
+    expect(engine.submitBatch(chats.activeConversationId.value)).toHaveLength(1)
+    engine.mode.value = 'i2v'
+    engine.klingReferences.value = { ...engine.klingReferences.value, mode: 'frames', frames: [{ name: 'input', url: 'https://example.com/first.png' }] }
+    engine.prompt.value = ''
+    expect(engine.submitBatch(chats.activeConversationId.value)).toHaveLength(1)
+    const bodies = () => vi.mocked(fetch).mock.calls
+      .filter(([url]) => String(url).endsWith('/api/v1/video-studio/generations'))
+      .map(([, init]) => JSON.parse(String(init?.body)))
+    await vi.waitFor(() => expect(bodies()).toHaveLength(2))
+    // Text-to-video sends auto because an omitted ratio means 16:9 upstream.
+    expect(bodies()[0]).toMatchObject({ prompt: 'a quiet ocean', aspect_ratio: 'auto', resolution: '480p' })
+    // Image-to-video keeps the first frame's ratio and may omit the prompt.
+    expect(bodies()[1]).toMatchObject({ prompt: '', video_mode: 'frames', reference_images: [{ name: 'input', url: 'https://example.com/first.png' }] })
+    expect(bodies()[1]).not.toHaveProperty('aspect_ratio')
+    engine.model.value = 'kling-v4'
+    engine.models.value = [{ id: 'kling-v4', group_id: 20, group_name: 'Kling' }]
+    expect(engine.submitBatch(chats.activeConversationId.value)).toHaveLength(0)
+  })
+
 })

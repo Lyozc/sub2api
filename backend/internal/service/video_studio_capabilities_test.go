@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"image"
 	"image/png"
+	"strings"
 	"testing"
 )
 
@@ -156,4 +157,87 @@ func TestVideoStudioEstimatesMatchConfiguredModelBilling(t *testing.T) {
 	// A 480p fallback must not be presented as a configured 4K price.
 	quote := VideoStudioUnitPrices("kling-v4", &Group{RateMultiplier: 1, VideoPrice480P: &flat})
 	require.NotContains(t, quote, "4k")
+}
+
+func videoStudioPNGDataURL(t *testing.T, width, height int) string {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, height))))
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+func TestVideoStudioPromptLimits(t *testing.T) {
+	for _, tc := range []struct {
+		model string
+		limit int
+	}{
+		{"kling-v4-5-preview", 40000}, {"kling-v4", 40000}, {"kling-4.0", 40000}, {"kling-v4-flash", 40000}, {"kling-4.0-flash", 40000},
+		{"kling-v3", 2500}, {"kling-v2-6", 2500}, {"kling-video-o1", 2500},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			request := func(runes int) []byte {
+				body, err := json.Marshal(map[string]any{"model": tc.model, "duration": 5, "prompt": strings.Repeat("长", runes)})
+				require.NoError(t, err)
+				return body
+			}
+			require.NoError(t, ValidateVideoStudioRequest(request(tc.limit)))
+			require.Error(t, ValidateVideoStudioRequest(request(tc.limit+1)))
+		})
+	}
+}
+
+func TestVideoStudioKling45Parameters(t *testing.T) {
+	frame := videoStudioPNGDataURL(t, 600, 400)
+	wide := videoStudioPNGDataURL(t, 1000, 300) // Outside the 0.4-2.5 first-frame range.
+	small := videoStudioPNGDataURL(t, 200, 200)
+	for _, tc := range []struct {
+		name  string
+		extra map[string]any
+		valid bool
+	}{
+		{"auto text ratio", map[string]any{"aspect_ratio": "auto"}, true},
+		{"portrait text ratio", map[string]any{"aspect_ratio": "3:4"}, true},
+		{"image ratio", map[string]any{"image": map[string]string{"url": frame}, "aspect_ratio": "9:16"}, true},
+		{"image auto ratio", map[string]any{"image": map[string]string{"url": frame}, "aspect_ratio": "auto"}, true},
+		{"unknown ratio", map[string]any{"aspect_ratio": "7:4"}, false},
+		{"four outputs", map[string]any{"video_count": 4}, true},
+		{"five outputs", map[string]any{"video_count": 5}, false},
+		{"fractional outputs", map[string]any{"video_count": 2.5}, false},
+		{"string outputs", map[string]any{"video_count": "2"}, false},
+		{"empty image prompt", map[string]any{"prompt": "", "image": map[string]string{"url": frame}}, true},
+		{"empty text prompt", map[string]any{"prompt": " "}, false},
+		{"native audio off", map[string]any{"sound": "off"}, true},
+		{"native audio on at 480p", map[string]any{"sound": "on", "resolution": "480p"}, true},
+		{"boolean sound", map[string]any{"sound": true}, false},
+		{"wide last frame", map[string]any{"image": map[string]string{"url": frame}, "image_tail": map[string]string{"url": wide}}, true},
+		{"string last frame", map[string]any{"image": map[string]string{"url": frame}, "image_tail": frame}, true},
+		{"wide first frame", map[string]any{"image": map[string]string{"url": wide}}, false},
+		{"small last frame", map[string]any{"image": map[string]string{"url": frame}, "image_tail": small}, false},
+		{"remote last frame", map[string]any{"image": map[string]string{"url": frame}, "image_tail": "https://example.com/tail.png"}, false},
+		{"last frame without image", map[string]any{"image_tail": frame}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := map[string]any{"model": "kling-v4-5-preview", "duration": 5, "prompt": "ocean"}
+			for key, value := range tc.extra {
+				payload[key] = value
+			}
+			body, err := json.Marshal(payload)
+			require.NoError(t, err)
+			if err := ValidateVideoStudioRequest(body); tc.valid {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+	// Models without these declarations reject them instead of dropping them.
+	for _, body := range []string{
+		`{"model":"kling-v3","duration":5,"prompt":"ocean","video_count":2}`,
+		`{"model":"kling-v4","duration":5,"prompt":"ocean","aspect_ratio":"auto"}`,
+		`{"model":"kling-v2-6","duration":5,"prompt":"","image":{"url":"` + frame + `"}}`,
+		`{"model":"kling-v2-6","duration":5,"prompt":"ocean","image":{"url":"` + frame + `"},"image_tail":"` + frame + `"}`,
+	} {
+		require.Error(t, ValidateVideoStudioRequest([]byte(body)), body[:60])
+	}
+	require.NoError(t, ValidateVideoStudioRequest([]byte(`{"model":"kling-v3","duration":5,"prompt":"ocean","video_count":1}`)))
 }

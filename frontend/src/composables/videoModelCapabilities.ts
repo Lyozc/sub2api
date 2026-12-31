@@ -46,10 +46,16 @@ export interface VideoCapabilities {
   ratios: string[]
   modes: string[]
   sound: boolean
+  /** Audio is always generated; sound=off cannot silence it. */
+  native_audio?: boolean
   audio_resolutions: string[]
   negative_prompt: boolean
   cfg_scale: boolean
   prompt_max: number
+  /** Image-to-video may send an empty prompt with a first frame. */
+  prompt_optional?: boolean
+  /** Largest video_count; absent means one output per request. */
+  max_outputs?: number
   image_max_bytes: number
   image_min_edge: number
   image_min_aspect?: number
@@ -94,8 +100,15 @@ export function videoCapabilities(model: string, mode: 't2v' | 'i2v' | 'referenc
     resolutions: [...videoModelResolutions(model)], default_resolution: '720p',
     ratios: ['auto', '16:9', '9:16', '1:1'], modes: [], sound: false,
     audio_resolutions: [], negative_prompt: false, cfg_scale: false,
-    prompt_max: /^kling/i.test(model) ? 2500 : 4000, image_max_bytes: 10 * 1024 * 1024, image_min_edge: 0,
+    prompt_max: fallbackPromptMax(model), image_max_bytes: 10 * 1024 * 1024, image_min_edge: 0,
   }
+}
+// Kling 4.0 and 4.5 accept long prompts (Kling counts 16000 tokens); older
+// Kling models stop at 2500 characters. Catalog entries take precedence.
+const LONG_PROMPT_KLING = /^kling-(?:video-)?v?4(?:[._-][05])?(?:[._-](?:flash|preview))?$/i
+function fallbackPromptMax(model: string): number {
+  if (!/^kling/i.test(model)) return 4000
+  return LONG_PROMPT_KLING.test(model.trim()) ? 40000 : 2500
 }
 export function videoDurationAllowed(value: unknown, caps: VideoCapabilities): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && caps.durations.includes(value)
@@ -111,6 +124,11 @@ export function videoAspectRatio(size: string, kling = false): string {
   const factor = gcd(w, h), ratio = `${w / factor}:${h / factor}`
   return kling && ratio === '7:3' ? '21:9' : ratio
 }
+// Kling's upload accepts PNG and JPEG only, so its frames never travel as WebP.
+export function videoFrameAcceptsWebp(model: string): boolean {
+  return !/^kling/i.test(model.trim())
+}
+
 export function videoAudioAllowed(caps: VideoCapabilities, resolution: string): boolean {
   return caps.sound && caps.audio_resolutions.includes(resolution || caps.default_resolution)
 }
