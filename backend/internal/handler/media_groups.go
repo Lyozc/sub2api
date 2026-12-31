@@ -157,6 +157,9 @@ func (h *GatewayHandler) ResolveMediaGroup(c *gin.Context, key *service.APIKey) 
 	} else {
 		model = middleware.MediaRequestModel(c)
 	}
+	if kind == service.MediaVideo && service.IsKling45Model(model) {
+		model = service.KlingModel45
+	}
 	if model == "" || !key.Group.ModelAllowlist.Allows(model) {
 		return nil
 	}
@@ -267,6 +270,9 @@ func admitVideoOption(c *gin.Context, m mediaModel) bool {
 	}
 	caps, ok := m.Capabilities[mode]
 	resolution := strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "resolution").String()))
+	if gjson.GetBytes(body, "draft_id").Exists() && service.IsKling45Model(m.ID) {
+		resolution = "1080p"
+	}
 	if resolution == "" {
 		resolution = caps.DefaultResolution
 	}

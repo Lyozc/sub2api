@@ -72,6 +72,10 @@ func GroupModelAllowlist() gin.HandlerFunc {
 
 		blocked := ""
 		for _, candidate := range models {
+			if (c.FullPath() == "/v1/videos" || c.FullPath() == "/api/v1/video-studio/generations") &&
+				(apiKey.Group.Platform == service.PlatformKling || apiKey.Group.Platform == service.MediaVideo) && service.IsKling45Model(candidate) {
+				candidate = service.KlingModel45
+			}
 			if !allowlist.Allows(candidate) {
 				blocked = candidate
 				break

@@ -65,7 +65,7 @@ export default {
   getKey: "创建密钥",
   auth: "在服务端设置环境变量 SUB2API_KEY，所有请求均使用下方请求头。示例中的 TASK_ID 是创建结果里的完整 id，包含前缀。",
   catalog: "使用密钥查询当前分组开放的视频模型。capabilities 按模式列出时长（秒）、分辨率和画幅。示例不代表你的分组已开放该模型。",
-  klingNote: "使用 Kling 分组密钥。上游受理任务后计费，查询和下载不重复计费。带参考视频的任务可能计入输入时长。首尾帧请使用 PNG 或 JPEG。Kling 4.5 还支持 video_count（1–4，按输出条数计费）和 image_tail（尾帧）。任务完成后 outputs[] 列出全部输出，用 /content?index=N（从 0 开始）下载对应的一条。warnings[] 返回提示信息，例如音频无法关闭。提交报错时，error.data 仍可能给出任务：id（用于查询的编号）、task_id 和 submission_state。accepted 表示任务已创建并计费，submission_unknown 表示任务可能已创建。两种情况都用 id 查询，不要重新提交 submission_unknown 的任务。",
+  klingNote: "使用 Kling 分组密钥。上游受理任务后计费，查询和下载不重复计费。带参考视频的任务可能计入输入时长。首尾帧请使用 PNG 或 JPEG。Kling 4.5 还支持 video_count（1–4，按输出条数计费）和 image_tail（尾帧）。任务完成后 outputs[] 列出全部输出，用 /content?index=N（从 0 开始）下载对应的一条。warnings[] 返回提示信息，例如音频无法关闭。提交报错时，error.data 仍可能给出任务：id（用于查询的编号）、task_id 和 submission_state。accepted 表示任务已创建并计费，submission_unknown 表示任务可能已创建。两种情况都用 id 查询，不要重新提交 submission_unknown 的任务。Kling 4.5 多图参考请传 video_mode=reference 和按顺序命名为 image_1 到 image_9 的 2–9 张 reference_images。升级样片时向 /v1/videos 只传 model 和 draft_id（取自 outputs[].id）。14 天内可用原会员账号升级，按 1080p 另行计费。",
   dreaminaNote: "使用已开通即梦模型且配置了对应分辨率价格的分组密钥。每个新报价必须使用唯一的 Idempotency-Key，同一请求重试请复用原值。仅报价不生成，确认后才提交，成功后计费。",
   museNote: "使用 Muse 分组密钥。完成后查询或下载时结算一次。提交超时不要直接重发，以免生成多个任务。",
   createInfo: "请求体使用 JSON。duration 为整数秒，resolution 为分辨率，aspect_ratio 为宽高比。返回任务编号后请立即保存。",

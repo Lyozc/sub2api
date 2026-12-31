@@ -344,3 +344,43 @@ func TestForwardKlingStudioContentSelectsOutput(t *testing.T) {
 		require.Equal(t, "media", w.Body.String())
 	}
 }
+
+func TestKling45StudioReferenceAndDraft(t *testing.T) {
+	for _, model := range []string{"kling-4-5", "kling-4.5", "kling-v4-5", "kling-v4.5", "kling-video-v4_5_preview", KlingModel45} {
+		require.True(t, IsKlingVideoModel(model))
+		request := []byte(`{"model":"` + model + `","video_mode":"reference","reference_images":[{"name":"image_1","url":"https://example.com/a.png"},{"name":"image_2","url":"https://example.com/b.jpg"}],"duration":45,"prompt":"<<<image_1>>>","video_count":4,"aspect_ratio":"auto"}`)
+		require.NoError(t, ValidateVideoStudioRequest(request))
+		ep, out, id, err := BuildKlingStudioRequest(request)
+		require.NoError(t, err)
+		require.Equal(t, KlingEndpointImage2Video, ep)
+		require.Equal(t, KlingModel45, id)
+		require.Equal(t, KlingModel45, gjson.GetBytes(out, "model_name").String())
+		require.Equal(t, "image_2", gjson.GetBytes(out, "reference_images.1.name").String())
+		require.Equal(t, int64(4), gjson.GetBytes(out, "video_count").Int())
+		require.Equal(t, "480p", gjson.GetBytes(out, "resolution").String())
+		draft := []byte(`{"model":"` + model + `","draft_id":"sample-2","resolution":"1080p"}`)
+		require.NoError(t, ValidateVideoStudioRequest(draft))
+		ep, out, id, err = BuildKlingStudioRequest(draft)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"draft_id":"sample-2"}`, string(out))
+		require.Equal(t, KlingModel45, id)
+		require.Equal(t, KlingEndpointDraftToVideo, ep)
+		query, native, err := ParseKlingStudioTaskID(KlingStudioTaskID(ep, "final"))
+		require.NoError(t, err)
+		require.Equal(t, KlingEndpointQueryDraftToVideo, query)
+		require.Equal(t, "final", native)
+	}
+	for _, body := range []string{
+		`{"model":"kling-v3","draft_id":"sample-0"}`,
+		`{"model":"kling-4-5","draft_id":"sample-0","video_count":2}`,
+		`{"model":"kling-4-5","draft_id":"sample-0","resolution":"480p"}`,
+		`{"model":"kling-4-5","draft_id":"sample-0","duration":3,"prompt":"ignored"}`,
+		`{"model":"kling-4-5","draft_id":"sample"}`,
+		`{"model":"kling-4-5","prompt":"x","duration":4,"video_mode":"reference","reference_images":[{"name":"image_1","url":"https://example.com/a.png"}]}`,
+		`{"model":"kling-4-5","prompt":"x","duration":4,"video_mode":"reference","reference_images":[{"name":"image_2","url":"https://example.com/a.png"},{"name":"image_1","url":"https://example.com/b.png"}]}`,
+	} {
+		require.Error(t, ValidateVideoStudioRequest([]byte(body)), body)
+		_, _, _, err := BuildKlingStudioRequest([]byte(body))
+		require.Error(t, err, body)
+	}
+}

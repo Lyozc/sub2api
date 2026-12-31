@@ -426,4 +426,60 @@ describe('video conversations', () => {
     expect(engine.submitBatch(chats.activeConversationId.value)).toHaveLength(0)
   })
 
+
+  it('submits one numbered sheet batch and keeps one receipt', async () => {
+    const chats = await import('../useVideoStudioConversations')
+    const engine = await import('../useVideoStudioEngine')
+    await chats.initVideoConversations()
+    engine.models.value = [{ id: 'kling-4-5', group_id: 20, group_name: 'Kling' }]
+    engine.model.value = 'kling-4-5'
+    engine.modelGroupId.value = 20
+    engine.mode.value = 'i2v'
+    engine.prompt.value = '<<<image_1>>> in the rain'
+    engine.seconds.value = 8
+    engine.klingSettings.value.resolution = '480p'
+    engine.klingReferences.value.mode = 'reference'
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+    expect(engine.addKlingReferenceURL('https://example.com/a.png', 'image')).toBe(true)
+    expect(engine.submitBatch(chats.activeConversationId.value, 3)).toHaveLength(0)
+    expect(engine.addKlingReferenceURL('https://example.com/b.png', 'image')).toBe(true)
+    expect(engine.submitBatch(chats.activeConversationId.value, 3)).toHaveLength(1)
+    expect(engine.activeVideoTaskCount.value).toBe(3)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toMatchObject({
+      video_count: 3, video_mode: 'reference', reference_images: [
+        { name: 'image_1', url: 'https://example.com/a.png' }, { name: 'image_2', url: 'https://example.com/b.png' }
+      ]
+    })
+  })
+
+  it('downloads only delivered outputs and upgrades a selected draft once in the original group', async () => {
+    const chats = await import('../useVideoStudioConversations')
+    const engine = await import('../useVideoStudioEngine')
+    await chats.initVideoConversations()
+    const model = 'kling-v4-5-preview'
+    engine.models.value = [{ id: model, group_id: 20, group_name: 'Kling', unit_prices: { '1080p': 0.3 } }]
+    engine.tasks.value = [task({ status: 'failed', model, conversationId: chats.activeConversationId.value, resolution: '480p', requestedOutputs: 3 })]
+    const expires = Date.now() + 3600000
+    const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+      if (init.method === 'POST') return new Promise(() => undefined)
+      if (url.includes('/content?index=')) return { ok: true, blob: async () => new Blob(['\0\0\0\x14ftypisom\0\0\x02\0isom\0\0\0\x0cmdatdata'], { type: 'video/mp4' }) }
+      return { ok: true, json: async () => ({ status: 'completed', warnings: ['2 of 3'], outputs: [0,1].map(index => ({ index, id: 'existing-job-' + index, expires_at: expires })) }) }
+    })
+    vi.stubGlobal('fetch', fetcher)
+    engine.retryTask(123)
+    await vi.waitFor(() => expect(engine.history.value).toHaveLength(2))
+    expect(fetcher.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['existing-job', 'content?index=0', 'content?index=1'])
+    expect(engine.history.value.map(row => row.draftId).sort()).toEqual(['existing-job-0','existing-job-1'])
+    const second = engine.tasks.value.find(row => row.outputIndex === 1)!
+    expect(second.billingNote).toBe('2 of 3')
+    expect(engine.klingUpgradePrice(second, expires)).toBeUndefined()
+    expect(engine.upgradeKlingDraft(second, 0.1)).toBe(false)
+    expect(engine.upgradeKlingDraft(second, 0.3)).toBe(true)
+    expect(engine.upgradeKlingDraft(second, 0.3)).toBe(false)
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4))
+    const request = fetcher.mock.calls[3][1]
+    expect(request.headers).toMatchObject({ 'X-Video-Studio-Group': '20', 'Idempotency-Key': expect.any(String) })
+    expect(JSON.parse(String(request.body))).toEqual({ model, draft_id: 'existing-job-1', resolution: '1080p' })
+  })
 })

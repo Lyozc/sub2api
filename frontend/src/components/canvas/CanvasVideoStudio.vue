@@ -451,7 +451,7 @@
           >
             <template #trigger>
               <Icon name="inbox" size="xs" aria-hidden="true" /><span class="chip-text">{{
-                t(klingReferences.mode === 'frames' ? (usesDreaminaVideo ? 'videoStudio.dreaminaFrames' : 'videoStudio.referenceFrames') : 'videoStudio.referenceOmni')
+                t(klingReferences.mode === 'frames' ? (usesDreaminaVideo ? 'videoStudio.dreaminaFrames' : isKling45(model) ? 'videoStudio.klingFrames' : 'videoStudio.referenceFrames') : isKling45(model) ? 'videoStudio.sheetMode' : 'videoStudio.referenceOmni')
               }}</span>
             </template>
             <VideoReferenceControls @pick="refPopover?.close(); showPicker = true" />
@@ -481,6 +481,9 @@
                 :ratios="aspectOptions"
                 :labels="parameterLabels"
               />
+              <p v-if="isKling45(model)" class="settings-note">
+                {{ t(quantity > 1 ? 'videoStudio.klingBatchHint' : 'videoStudio.klingTierHint') }}
+              </p>
             </div>
             <template #footer="{ close }">
               <div class="output-footer">
@@ -498,7 +501,7 @@
               <Icon name="cog" size="xs" aria-hidden="true" /><span class="chip-text advanced-label">{{ L.advanced }}</span>
             </template>
             <template v-if="isKling && hasAdvancedSettings"
-              ><div v-if="capabilities.modes.length" class="setting-field">
+              ><div v-if="capabilities.modes.length && !isKling45(model)" class="setting-field">
                 <h3>{{ t('videoStudio.generationMode') }}</h3>
                 <div class="setting-choices">
                   <button
@@ -741,6 +744,7 @@ import {
   videoStoryboardQueue
 } from '@/composables/studioVideoQueue'
 import {
+  isKling45,
   KLING_VIDEO_RESOLUTIONS,
   videoDurationAllowed,
   nearestVideoDuration,
@@ -881,7 +885,7 @@ const capabilities = computed(selectedVideoCapabilities)
 const promptOptional = computed(() => mode.value === 'i2v' && capabilities.value.prompt_optional === true)
 const hasAdvancedSettings = computed(
   () =>
-    capabilities.value.modes.length ||
+    (!isKling45(model.value) && capabilities.value.modes.length) ||
     capabilities.value.sound ||
     capabilities.value.negative_prompt ||
     capabilities.value.cfg_scale

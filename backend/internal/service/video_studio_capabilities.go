@@ -56,6 +56,9 @@ func ValidateVideoStudioRequest(body []byte) error {
 	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
 		return fmt.Errorf("invalid video request")
 	}
+	if gjson.GetBytes(body, "draft_id").Exists() {
+		return validateKlingStudioDraft(body)
+	}
 	model := gjson.GetBytes(body, "model").String()
 	mode := VideoStudioRequestMode(body)
 	if err := ValidateVideoReferences(body); err != nil {

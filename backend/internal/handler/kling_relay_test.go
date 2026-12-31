@@ -499,3 +499,62 @@ func TestKlingRelayDraftLookupSettlesItsSourceOnce(t *testing.T) {
 	require.Len(t, f.usage.logs, 2, "the source once at 480p, then the upgrade at 1080p")
 	require.Equal(t, []string{"480p", "1080p"}, []string{*f.usage.logs[0].VideoResolution, *f.usage.logs[1].VideoResolution})
 }
+
+func TestKling45UnifiedSheetToStudioUpgrade(t *testing.T) {
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/videos/image2video":
+			if gjson.GetBytes(body, "reference_images.1.name").String() != "image_2" || gjson.GetBytes(body, "model_name").String() != service.KlingModel45 {
+				t.Errorf("wrong sheet %s", body)
+			}
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"source","task_status":"submitted"}}`)
+		case "GET /v1/videos/source":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"source","task_status":"succeed","task_result":{"videos":[{"id":"source-0","url":"https://v.example/a.mp4","duration":"8","expires_at":1999999999000}]}}}`)
+		case "POST /v1/videos/draft-to-video":
+			if string(body) != `{"draft_id":"source-0"}` {
+				t.Errorf("unexpected draft %s", body)
+			}
+			_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"final","task_status":"submitted"}}`)
+		case "GET /v1/videos/draft-to-video/final":
+			_, _ = io.WriteString(w, klingRelaySucceeded("final"))
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	key := klingRelayKey()
+	c, w := f.context(context.Background(), "POST", "/v1/videos", `{"model":"kling-4-5","duration":8,"video_mode":"reference","prompt":"rain","reference_images":[{"name":"image_1","url":"https://v.example/a.png"},{"name":"image_2","url":"https://v.example/b.png"}]}`, key)
+	f.h.UnifiedKlingVideo(c)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Equal(t, "klingi2v:source", gjson.GetBytes(w.Body.Bytes(), "id").String())
+	for i, submit := range []gin.HandlerFunc{f.h.KlingStudioGeneration, f.h.UnifiedKlingVideo} {
+		c, w = f.context(context.Background(), "POST", "/v1/videos", `{"model":"kling-v4-5","draft_id":"source-0"}`, key)
+		submit(c)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.Equal(t, "klingdraft:final", gjson.GetBytes(w.Body.Bytes(), "id").String())
+		require.Len(t, f.usage.logs, i+2)
+		require.InDelta(t, 2.4, f.usage.logs[i+1].ActualCost, 1e-9)
+		c, w = f.context(context.Background(), "GET", "/v1/videos/klingdraft:final", "", key)
+		c.Params = gin.Params{{Key: "request_id", Value: "klingdraft:final"}}
+		f.h.UnifiedKlingQuery(c, false)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.Equal(t, "completed", gjson.GetBytes(w.Body.Bytes(), "status").String())
+	}
+	f.slots.assertReleased(t)
+}
+
+func TestKling45DraftAdmissionRequiresFinalPrice(t *testing.T) {
+	m := mediaModel{ID: service.KlingModel45, Capabilities: service.VideoStudioCapabilities(service.KlingModel45), UnitPrices: map[string]float64{"480p": 0.1}}
+	for _, priced := range []bool{false, true} {
+		if priced {
+			m.UnitPrices["1080p"] = 0.3
+		}
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("POST", "/v1/videos", strings.NewReader(`{"model":"kling-4-5","draft_id":"source-0"}`))
+		require.Equal(t, priced, admitVideoOption(c, m))
+		if !priced {
+			require.Equal(t, 400, w.Code)
+		}
+	}
+}

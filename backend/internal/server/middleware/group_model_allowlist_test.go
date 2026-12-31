@@ -500,3 +500,27 @@ func TestGroupModelAllowlistDuplicateIdenticalModelsAllowed(t *testing.T) {
 		t.Fatalf("expected handler to run once, got %v", *calls)
 	}
 }
+
+func TestGroupModelAllowlistKling45VideoAliases(t *testing.T) {
+	for _, platform := range []string{service.PlatformKling, service.MediaVideo} {
+		key := allowlistAPIKey(true, service.KlingModel45)
+		key.Group.Platform = platform
+		r, _ := newGroupModelAllowlistTestRouter(key, "/v1")
+		r.POST("/v1/videos", func(c *gin.Context) { c.Status(200) })
+		for _, tc := range []struct {
+			path, model string
+			status      int
+		}{
+			{"/v1/videos", "kling-4-5", 200}, {"/v1/videos", "kling-v4", 404}, {"/v1/messages", "kling-4-5", 404},
+		} {
+			w := doJSON(t, r, "POST", tc.path, `{"model":"`+tc.model+`"}`)
+			if w.Code != tc.status {
+				t.Fatalf("%s %s %s: got %d", platform, tc.path, tc.model, w.Code)
+			}
+		}
+		key.Group.ModelAllowlist.Models = []string{"kling-v4"}
+		if w := doJSON(t, r, "POST", "/v1/videos", `{"model":"kling-4-5"}`); w.Code != 404 {
+			t.Fatal("alias bypassed group restrictions")
+		}
+	}
+}

@@ -104,9 +104,15 @@
           ></span
         ><time :datetime="new Date(task.submittedAt).toISOString()">{{ timeLabel }}</time>
       </div>
-      <p v-if="task.references" class="reference-task-note">{{ t(task.references.mode === 'frames' ? (task.provider === 'dreamina' ? 'videoStudio.dreaminaFrames' : 'videoStudio.referenceFrames') : 'videoStudio.referenceOmni') }} · {{ t('videoStudio.referenceTaskSummary', { images: task.references.images.length, media: task.references.media.length }) }}</p>
+      <p v-if="task.references" class="reference-task-note">{{ t(task.references.mode === 'frames' ? (task.provider === 'dreamina' ? 'videoStudio.dreaminaFrames' : isKling45(task.model) ? 'videoStudio.klingFrames' : 'videoStudio.referenceFrames') : isKling45(task.model) ? 'videoStudio.sheetMode' : 'videoStudio.referenceOmni') }} · {{ t('videoStudio.referenceTaskSummary', { images: task.references.images.length, media: task.references.media.length }) }}</p>
       <p v-if="task.billingNote" class="reference-task-note">{{ task.billingNote }}</p>
+      <p v-if="task.draftExpiresAt" class="reference-task-note">
+        {{ task.draftExpiresAt <= now ? t('videoStudio.draftExpired') : t('videoStudio.draftDeadline', { date: new Date(task.draftExpiresAt).toLocaleString() }) }}
+      </p>
       <div class="card-actions">
+        <button v-if="upgradePrice != null" type="button" class="action" data-testid="kling-upgrade" @click="quote = upgradePrice">
+          {{ t('videoStudio.upgradeDraft') }} · {{ formatVideoUsdAmount(upgradePrice * task.seconds) }}
+        </button>
         <button v-if="extension" type="button" class="action" @click="openExtension">
           <Icon name="film" size="xs" />{{ t('videoStudio.flowExtend') }}
         </button>
@@ -214,6 +220,9 @@
         </div>
       </div>
     </div>
+    <ConfirmDialog v-if="quote != null" :show="true" :title="t('videoStudio.upgradeDraft')"
+      :message="t('videoStudio.upgradeCost', { seconds: task.seconds, cost: formatVideoUsdAmount(quote * task.seconds) })"
+      :confirm-text="t('videoStudio.upgradeDraft')" @cancel="quote = undefined" @confirm="confirmUpgrade" />
     <BaseDialog v-if="extension" :show="showExtension" :title="t('videoStudio.flowExtend')" @close="showExtension = false">
       <form class="space-y-4" @submit.prevent="submitExtension">
         <p class="text-sm">{{ task.model }} · {{ task.resolution }} · {{ aspectLabel }}</p>
@@ -237,9 +246,10 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import { videoAspectRatio, videoCapabilities } from '@/composables/videoModelCapabilities'
-import { approveDreaminaVideo, extendFlow, flowExtensionOptions, formatVideoUsdAmount, retryTask, stopWaiting, archiveVideoTask, recordVideoMetadata, type VideoTask } from '@/composables/useVideoStudioEngine'
+import { isKling45, videoAspectRatio, videoCapabilities } from '@/composables/videoModelCapabilities'
+import { klingUpgradePrice, upgradeKlingDraft, approveDreaminaVideo, extendFlow, flowExtensionOptions, formatVideoUsdAmount, retryTask, stopWaiting, archiveVideoTask, recordVideoMetadata, type VideoTask } from '@/composables/useVideoStudioEngine'
 import { captureVideoElementFrame } from '@/composables/videoFrameCapture'
 
 const props = defineProps<{ task: VideoTask; now: number; starred?: boolean }>()
@@ -254,6 +264,13 @@ const emit = defineEmits<{
   delete: [task: VideoTask]
 }>()
 const { t } = useI18n()
+const quote = ref<number>()
+const upgradePrice = computed(() => props.task.draftId ? klingUpgradePrice(props.task, props.now) : undefined)
+function confirmUpgrade() {
+  const price = quote.value
+  quote.value = undefined
+  if (price != null) upgradeKlingDraft(props.task, price)
+}
 const extension = computed(() => props.task.provider === 'flow' ? flowExtensionOptions(props.task) : undefined)
 const showExtension = ref(false)
 const extensionPrompt = ref('')

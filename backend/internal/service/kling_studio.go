@@ -18,7 +18,30 @@ import (
 var klingVideoModelPattern = regexp.MustCompile(`^kling-(v[1-4]([.-][0-9]+)*(-flash|-omni|-preview|-turbo)?|4\.0|o1)$`)
 
 func IsKlingVideoModel(model string) bool {
-	return klingVideoModelPattern.MatchString(strings.ToLower(strings.TrimSpace(model)))
+	return IsKling45Model(model) || klingVideoModelPattern.MatchString(strings.ToLower(strings.TrimSpace(model)))
+}
+
+// Upgrades restore inputs and duration from a bound output. Reject unrelated
+// generation fields so a paid request cannot silently ignore edits.
+func validateKlingStudioDraft(body []byte) error {
+	if !IsKling45Model(gjson.GetBytes(body, "model").String()) {
+		return errors.New("draft_id requires Kling 4.5")
+	}
+	if _, _, err := KlingDraftSourceTaskID(body); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	var err error
+	gjson.ParseBytes(body).ForEach(func(key, value gjson.Result) bool {
+		name := key.String()
+		if seen[name] || !(name == "model" || name == "draft_id" || name == "resolution" && value.String() == "1080p") {
+			err = errors.New("an upgrade accepts only model, draft_id and optional 1080p resolution")
+			return false
+		}
+		seen[name] = true
+		return true
+	})
+	return err
 }
 
 // BuildKlingStudioRequest maps the workbench payload to Kling's native API.
@@ -30,6 +53,16 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 		return "", nil, "", err
 	}
 	model := KlingRequestModel(body)
+	if gjson.GetBytes(body, "draft_id").Exists() {
+		if err := validateKlingStudioDraft(body); err != nil {
+			return "", nil, "", err
+		}
+		payload, err := json.Marshal(map[string]string{"draft_id": gjson.GetBytes(body, "draft_id").String()})
+		return KlingEndpointDraftToVideo, payload, KlingModel45, err
+	}
+	if IsKling45Model(model) {
+		model = KlingModel45
+	}
 	prompt := strings.TrimSpace(gjson.GetBytes(body, "prompt").String())
 	caps := VideoStudioCapabilities(model)[VideoStudioRequestMode(body)]
 	if !IsKlingVideoModel(model) || prompt == "" && (VideoStudioRequestMode(body) != "i2v" || !caps.PromptOptional) {
@@ -219,6 +252,8 @@ func KlingStudioTaskID(endpoint KlingEndpoint, taskID string) string {
 	switch endpoint {
 	case KlingEndpointKling4Text, KlingEndpointKling4Image, KlingEndpointQueryKling4:
 		return "kling4:" + taskID
+	case KlingEndpointDraftToVideo, KlingEndpointQueryDraftToVideo:
+		return "klingdraft:" + taskID
 	case KlingEndpointImage2Video, KlingEndpointQueryImage:
 		return "klingi2v:" + taskID
 	default:
@@ -230,6 +265,8 @@ func ParseKlingStudioTaskID(id string) (KlingEndpoint, string, error) {
 	endpoint := KlingEndpointQueryVideo
 	if strings.HasPrefix(id, "kling4:") {
 		endpoint, id = KlingEndpointQueryKling4, strings.TrimPrefix(id, "kling4:")
+	} else if strings.HasPrefix(id, "klingdraft:") {
+		endpoint, id = KlingEndpointQueryDraftToVideo, strings.TrimPrefix(id, "klingdraft:")
 	} else if strings.HasPrefix(id, "klingi2v:") {
 		endpoint, id = KlingEndpointQueryImage, strings.TrimPrefix(id, "klingi2v:")
 	}

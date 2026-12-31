@@ -74,6 +74,9 @@ func VideoCapabilityModelID(model string) string {
 		id = strings.TrimPrefix(id, "kling-")
 		id = strings.TrimPrefix(id, "v")
 		id = strings.ReplaceAll(id, ".", "-")
+		if id == "4-5" {
+			id = "4-5-preview"
+		}
 		if id == "3" || id == "4" {
 			id += "-0"
 		}

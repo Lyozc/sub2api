@@ -14,7 +14,7 @@ import { useAppStore } from '@/stores/app'
 import { sessionOwnerKey, StudioSessionChangedError } from './studioSession'
 import { isGrokImageModel } from './studioModels'
 import { openStudioHistoryDb } from './studioHistory'
-import { GROK_VIDEO_RESOLUTIONS, videoCapabilities, videoDurationAllowed, videoAspectRatio, videoAudioAllowed, videoFrameAcceptsWebp, type VideoCapabilities, type VideoCapabilitySet, type VideoResolution } from './videoModelCapabilities'
+import { isKling45, GROK_VIDEO_RESOLUTIONS, videoCapabilities, videoDurationAllowed, videoAspectRatio, videoAudioAllowed, videoFrameAcceptsWebp, type VideoCapabilities, type VideoCapabilitySet, type VideoResolution } from './videoModelCapabilities'
 import { prepareVideoFirstFrame, VideoFrameError } from './videoFirstFrame'
 
 import { emptyVideoReferences, copyVideoReferences, validateVideoReferences, publicReferenceURL, type VideoReferenceAsset, type VideoReferences } from './videoReferences'
@@ -87,6 +87,11 @@ export interface VideoTask {
   remoteId: string
   flowSourceId?: string
   canExtend?: boolean
+  draftId?: string
+  draftExpiresAt?: number
+  upgradeFrom?: string
+  outputIndex?: number
+  requestedOutputs?: number
   submissionKey?: string
   submissionUnconfirmed?: boolean
   submissionRecovering?: boolean
@@ -137,6 +142,11 @@ export interface VideoHistoryItem {
   provider?: VideoModelOption['provider']
   remoteId?: string
   canExtend?: boolean
+  draftId?: string
+  draftExpiresAt?: number
+  upgradeFrom?: string
+  outputIndex?: number
+  requestedOutputs?: number
   prompt: string
   seconds: number
   resolution: string
@@ -296,7 +306,7 @@ export async function addKlingReferenceFiles(files: File[], kind = 'image', repl
       if (!slot) throw new Error('referenceLimitExceeded')
       names.add(slot)
       if (usesDreaminaVideo.value && !validDreaminaAsset(file, isMedia ? kind as 'video' | 'audio' : 'image')) throw new Error('dreaminaReferenceError')
-      const accepted=isMedia ? file : await prepareVideoFirstFrame(file,caps,videoFrameAcceptsWebp(selectedModel))
+      const accepted=isMedia ? file : await prepareVideoFirstFrame(file,frameLimits(caps,slot),videoFrameAcceptsWebp(selectedModel))
       added.push({ name:slot,file:accepted,url:'' })
     }
     const proposed = isMedia ? { ...existing, media: [...existing.media, ...added] } : { ...existing, images: [...existing.images, ...added] }
@@ -320,7 +330,8 @@ export async function addKlingReferenceFiles(files: File[], kind = 'image', repl
 export const tasks = ref<VideoTask[]>([])
 export const generating = ref(false)
 export const activeVideoTaskCount = computed(() =>
-  tasks.value.filter(tk => !tk.archived && (tk.status === 'pending' || tk.status === 'processing')).length
+  tasks.value.reduce((sum, tk) => sum + (!tk.archived && (tk.status === 'pending' || tk.status === 'processing')
+    ? (tk.upstreamDone ? 1 : tk.requestedOutputs ?? 1) : 0), 0)
 )
 let pendingBatchCount = 0
 export const history = ref<VideoHistoryItem[]>([])
@@ -455,7 +466,14 @@ async function fileToDataUrl(file: File): Promise<string> {
   })
 }
 
+function frameLimits(caps: VideoCapabilities, slot: string) {
+  return slot === 'tail_image' ? { ...caps, image_min_aspect: undefined, image_max_aspect: undefined } : caps
+}
+
 async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
+  if (task.upgradeFrom) {
+    return postVideoTask(task, { model: task.model, draft_id: task.upgradeFrom, resolution: '1080p' })
+  }
   const option = models.value.find(o => o.id === task.model && (task.groupId == null || o.group_id === task.groupId))
   const caps = task.flowSourceId ? option?.capabilities?.extend : videoCapabilities(task.model, task.references?.mode === 'reference' ? 'reference' : task.mode, option?.capabilities)
   if (!caps) throw new Error(t('videoStudio.flowUnavailable'))
@@ -467,6 +485,7 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
     prompt: task.prompt,
     duration: task.seconds
   }
+  if (task.requestedOutputs) payload.video_count = task.requestedOutputs
   if (task.flowSourceId) payload.source_task_id = task.flowSourceId
   if (/^kling/i.test(task.model)) {
     const settings = task.klingSettings || defaultKlingSettings()
@@ -486,7 +505,7 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
     if (task.references.mode === 'reference' && ratio === 'auto') payload.aspect_ratio = caps.ratios.includes('auto') && (task.references.images.length || task.references.media.some(item=>item.name.startsWith('video_'))) ? 'auto' : '16:9'
     if (caps.sound && (task.references.keepOriginalSound || caps.references?.disable_generated_audio_with_video && task.references.media.some(item=>item.name.startsWith('video_')))) payload.sound = 'off'
     payload.video_mode = task.references.mode
-    payload.reference_images = await Promise.all(task.references.images.map(async item => ({ name:item.name, url:item.file ? await fileToDataUrl(await prepareVideoFirstFrame(item.file,caps,videoFrameAcceptsWebp(task.model))) : item.url })))
+    payload.reference_images = await Promise.all(task.references.images.map(async item => ({ name:item.name, url:item.file ? await fileToDataUrl(await prepareVideoFirstFrame(item.file,frameLimits(caps,item.name),videoFrameAcceptsWebp(task.model))) : item.url })))
     payload.reference_media = task.references.media.map(item=>({ name:item.name,url:item.url }))
     if (caps.references?.keep_original_sound) payload.keep_original_sound=task.references.keepOriginalSound
     if (task.references.preferMultiShots !== undefined) payload.prefer_multi_shots=task.references.preferMultiShots
@@ -495,6 +514,10 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
     task.refImage = await prepareVideoFirstFrame(task.refImage, caps, videoFrameAcceptsWebp(task.model))
     payload.image = { url: await fileToDataUrl(task.refImage) }
   }
+  return postVideoTask(task, payload)
+}
+
+async function postVideoTask(task: VideoTask, payload: Record<string, unknown>): Promise<{ remoteId: string }> {
   // 按模型所属分组路由:工作台密钥每分组一把,X 头让 relay 选对应密钥/分组
   const headers: Record<string, string> = { ...sessionAuthHeader(task), 'Content-Type': 'application/json', 'Idempotency-Key': task.submissionKey || '' }
   if (task.groupId && task.groupId > 0) headers['X-Video-Studio-Group'] = String(task.groupId)
@@ -516,7 +539,7 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
       body: encoded,
       signal: controller.signal
     })
-    const body = await res.json().catch(() => null) as { error?: { message?: string }; message?: string; id?: string; request_id?: string; task_id?: string; billable_duration_seconds?: number } | null
+    const body = await res.json().catch(() => null) as { error?: { message?: string }; message?: string; id?: string; request_id?: string; task_id?: string; billable_duration_seconds?: number; warnings?: string[] } | null
     if (!res.ok) {
       const kept = keptSubmissionId(body)
       if (kept) {
@@ -531,6 +554,7 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
     const remoteId = body?.id || body?.request_id || body?.task_id
     if (!remoteId) throw new Error(t('videoStudio.submitFailed'))
     task.submissionUnconfirmed = false
+    if (isKling45(task.model) && body?.warnings?.length) task.billingNote = body.warnings.join(' · ')
     if (body?.billable_duration_seconds && task.references?.media.some(item=>item.name.startsWith('video_'))) { task.billableDuration=body.billable_duration_seconds; task.billingNote=t('videoStudio.referenceBillableDuration',{ seconds:body.billable_duration_seconds }) }
     return { remoteId }
   } finally {
@@ -540,6 +564,8 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
 }
 
 interface TaskStatus {
+  outputs?: { index: number; id?: string; expires_at?: number }[]
+  warnings?: string[]
   can_extend?: boolean
   status?: string
   state?: string
@@ -737,7 +763,7 @@ async function fetchVideoBlob(task: VideoTask): Promise<Blob> {
     try {
       const url = task.provider === 'dreamina'
         ? dreaminaURL(task, `${dreaminaTaskPath(task)}/content`)
-        : api(`/api/v1/video-studio/tasks/${encodeURIComponent(task.remoteId)}/content`)
+        : api(`/api/v1/video-studio/tasks/${encodeURIComponent(task.remoteId)}/content${task.outputIndex == null ? '' : `?index=${task.outputIndex}`}`)
       const res = await fetch(url, {
         headers: { ...sessionAuthHeader(task), ...taskGroupHeaders(task) },
         signal: controller.signal
@@ -928,12 +954,14 @@ async function runTask(task: VideoTask) {
         tasks.value = [...tasks.value]
       }
     }
-    const deadline = Date.now() + POLL_TIMEOUT_MS
+    const deadline = Date.now() + (isKling45(task.model) ? 24 * 60 * 60 * 1000 : POLL_TIMEOUT_MS)
     for (;;) {
       if (!isCurrentSession(task)) return
       if (stoppedTasks.has(task.taskId)) throw new Error(t('videoStudio.stoppedWaiting'))
       if (Date.now() > deadline) throw new Error(t('videoStudio.pollTimeout'))
-      if (!pollImmediately) await new Promise(r => setTimeout(r, Math.min(30000, POLL_INTERVAL_MS * 2 ** pollErrors)))
+      const age = Date.now() - task.submittedAt
+      const interval = isKling45(task.model) && age > 120000 ? (age > 3600000 ? 300000 : 60000) : POLL_INTERVAL_MS
+      if (!pollImmediately) await new Promise(r => setTimeout(r, Math.max(interval, Math.min(30000, POLL_INTERVAL_MS * 2 ** pollErrors))))
       pollImmediately = false
       if (!isCurrentSession(task)) return
       if (stoppedTasks.has(task.taskId)) throw new Error(t('videoStudio.stoppedWaiting'))
@@ -967,12 +995,13 @@ async function runTask(task: VideoTask) {
       if (phase === 'done') {
         // 视频已生成并计费:下载失败只影响取片,不把上游任务整个判死
         task.upstreamDone = true
+        const delivered = isKling45(task.model) ? klingOutputs(task, statusRaw) : [task]
         if (task.provider === 'flow') task.canExtend = statusRaw.can_extend === true
         tasks.value = [...tasks.value]
         await Promise.resolve(taskPersister?.()).catch(() => {
           if (isCurrentSession(task)) appStore().showError(t('videoStudio.saveFailed'))
         })
-        await finishDownload(task)
+        await Promise.all(delivered.map(finishDownload))
         return
       }
       if (phase === 'failed') {
@@ -1032,6 +1061,59 @@ export function cancelPending() {
     }
   })
   tasks.value = [...tasks.value]
+}
+
+// A single paid submission can yield several independently downloadable drafts.
+// Persist all output identities before downloading so recovery only retries GETs.
+function klingOutputs(task: VideoTask, status: TaskStatus) {
+  if (status.warnings?.length) task.billingNote = status.warnings.join(' · ')
+  const outputs = status.outputs?.slice(0, task.requestedOutputs ?? 1)
+  if (!outputs?.length) return [task]
+  const delivered = outputs.map((output, index) => {
+    const row = index === 0 ? task : reactive<VideoTask>({
+      ...task, taskId: Number.parseInt(studioId().replace(/-/g, '').slice(0, 13), 16),
+      submittedAt: task.submittedAt + index, submissionKey: undefined, requestedOutputs: undefined
+    })
+    row.outputIndex = index
+    row.draftId = row.resolution === '480p' && output.expires_at ? output.id : undefined
+    row.draftExpiresAt = row.draftId ? output.expires_at : undefined
+    return row
+  })
+  tasks.value = [...delivered.slice(1), ...tasks.value]
+  return delivered
+}
+
+export function klingUpgradePrice(source: VideoTask, now: number) {
+  if (!isKling45(source.model) || source.resolution !== '480p' || !source.draftId ||
+      !source.draftExpiresAt || source.draftExpiresAt <= now || !source.groupId ||
+      source.status !== 'done' || source.assetDeleted || source.archived) return
+  const option = models.value.find(o => o.id === source.model && o.group_id === source.groupId)
+  const price = option?.unit_prices?.['1080p']
+  if (price != null && Number.isFinite(price) && price >= 0) return price
+}
+
+export function upgradeKlingDraft(source: VideoTask, quotedPrice: number) {
+  const price = klingUpgradePrice(source, Date.now())
+  if (price == null || price !== quotedPrice || !tasks.value.some(row => row.taskId === source.taskId && row.draftId === source.draftId) ||
+      tasks.value.some(row => row.upgradeFrom === source.draftId && row.groupId === source.groupId && !row.upstreamFailed)) {
+    appStore().showError(t('videoStudio.draftUnavailable'))
+    return false
+  }
+  if (activeVideoTaskCount.value >= MAX_CONCURRENT_VIDEO_TASKS) {
+    appStore().showError(t('videoStudio.concurrencyLimit', { max: MAX_CONCURRENT_VIDEO_TASKS }))
+    return false
+  }
+  const task = reactive<VideoTask>({
+    taskId: Number.parseInt(studioId().replace(/-/g, '').slice(0, 13), 16),
+    remoteId: '', submissionKey: videoSubmissionKey(), status: 'pending', upgradeFrom: source.draftId,
+    model: source.model, groupId: source.groupId, videoSize: source.videoSize, resolution: '1080p',
+    unitPrice: price, prompt: source.prompt, seconds: source.seconds, mode: 't2v',
+    klingSettings: { ...defaultKlingSettings(), resolution: '1080p' },
+    submittedAt: Date.now(), ...currentSession(), conversationId: source.conversationId
+  })
+  tasks.value = [task, ...tasks.value]
+  void runTask(task)
+  return true
 }
 
 export function flowExtensionOptions(task: VideoTask) {
@@ -1098,8 +1180,9 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
     if (error) { appStore().showError(t(`videoStudio.${error}`)); return [] }
   }
   const promptText = prompt.value.trim()
+  const batch = isKling45(model.value) && n > 1 && n <= (caps.max_outputs ?? 1)
   let submissionKeys: string[]
-  try { submissionKeys = Array.from({ length: n }, videoSubmissionKey) }
+  try { submissionKeys = Array.from({ length: batch ? 1 : n }, videoSubmissionKey) }
   catch (error) { appStore().showError(errText(error)); return [] }
   const created: VideoTask[] = []
   const owner = sessionOwnerKey()
@@ -1114,8 +1197,9 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
     appStore().showError(t('videoStudio.flowUnavailable'))
     return []
   }
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < submissionKeys.length; i++) {
     const task = reactive<VideoTask>({
+      requestedOutputs: batch ? n : undefined,
       taskId: Number.parseInt(studioId().replace(/-/g, '').slice(0, 13), 16),
       remoteId: '',
       submissionKey: submissionKeys[i],
@@ -1153,7 +1237,9 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
     if (!isCurrentSession({ owner, sessionEpoch: batchEpoch })) return
     pendingBatchCount = Math.max(0, pendingBatchCount - 1)
     generating.value = pendingBatchCount > 0
-    const ok = created.filter(tk => tk.status === 'done').length
+    const ok = batch
+      ? tasks.value.filter(tk => tk.remoteId && tk.remoteId === created[0].remoteId && tk.groupId === created[0].groupId && tk.status === 'done').length
+      : created.filter(tk => tk.status === 'done').length
     if (ok > 0) appStore().showSuccess(t('videoStudio.batchDone', { ok, total: n }))
   })
   return created
@@ -1280,7 +1366,8 @@ async function saveHistory(task: VideoTask) {
     ts: Date.now(),
     model: task.model,
     provider: task.provider,
-    remoteId: task.provider === 'flow' ? task.remoteId : undefined,
+    remoteId: task.provider === 'flow' || isKling45(task.model) ? task.remoteId : undefined,
+    draftId: task.draftId, draftExpiresAt: task.draftExpiresAt, upgradeFrom: task.upgradeFrom, outputIndex: task.outputIndex,
     canExtend: task.canExtend,
     prompt: task.prompt,
     seconds: task.seconds,

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { klingReferences, klingSettings, model, preparingFirstFrame, klingReferenceCapabilities, addKlingReferenceFiles, addKlingReferenceURL, removeKlingReference, moveKlingKeyframe, usesDreaminaVideo, usesFlowVideo, dreaminaAssetAccept, selectedReferenceError } from '@/composables/useVideoStudioEngine'
+import { isKling45 } from '@/composables/videoModelCapabilities'
 import { referenceImageLimit } from '@/composables/videoReferences'
 const { t } = useI18n()
 const referenceExample = '{{ref:1}}'
@@ -56,11 +57,14 @@ function addURL() { if (addKlingReferenceURL(url.value, kind.value)) url.value =
   <section class="reference-controls" data-testid="video-references">
     <label for="video-reference-mode">{{ t('videoStudio.referenceMode') }}</label>
     <select id="video-reference-mode" v-model="klingReferences.mode" data-testid="video-reference-mode" :disabled="preparingFirstFrame">
-      <option value="frames" :disabled="!allCaps.frames.references">{{ t(usesDreaminaVideo ? 'videoStudio.dreaminaFrames' : 'videoStudio.referenceFrames') }}</option>
-      <option value="reference" :disabled="!allCaps.reference.references">{{ t('videoStudio.referenceOmni') }}</option>
+      <option value="frames" :disabled="!allCaps.frames.references">{{ t(usesDreaminaVideo ? 'videoStudio.dreaminaFrames' : isKling45(model) ? 'videoStudio.klingFrames' : 'videoStudio.referenceFrames') }}</option>
+      <option value="reference" :disabled="!allCaps.reference.references">{{ t(isKling45(model) ? 'videoStudio.sheetMode' : 'videoStudio.referenceOmni') }}</option>
     </select>
     <button type="button" @click="emit('pick')">{{ t('videoStudio.materials') }}</button>
-    <p v-if="limits" class="reference-hint">
+    <p v-if="isKling45(model) && klingReferences.mode === 'reference'" class="reference-hint">
+      {{ t('videoStudio.sheetHint', { example: '<<<image_1>>>' }) }}
+    </p>
+    <p v-else-if="limits" class="reference-hint">
       {{ t('videoStudio.referenceLimits', { images: referenceImageLimit(limits, media), total: limits.max_total, videos: limits.video_slots.length, audio: limits.audio_slots.length }) }}
     </p>
     <p v-else class="reference-error" role="alert">{{ t('videoStudio.referenceUnsupported') }}</p>
@@ -107,7 +111,7 @@ function addURL() { if (addKlingReferenceURL(url.value, kind.value)) url.value =
     <label v-if="limits?.prefer_multi_shots && klingReferences.mode === 'reference'" class="reference-check">
       <input v-model="klingReferences.preferMultiShots" type="checkbox" :disabled="limits.multi_shots_required" />{{ t('videoStudio.preferMultiShots') }}
     </label>
-    <p class="reference-hint">
+    <p v-if="!isKling45(model)" class="reference-hint">
       {{ t(usesFlowVideo ? (klingReferences.mode === 'reference' ? 'videoStudio.flowReference' : 'videoStudio.flowFrames') : usesDreaminaVideo ? (klingReferences.mode === 'reference' ? 'videoStudio.dreaminaReferenceOrder' : 'videoStudio.dreaminaFrameRatio') : 'videoStudio.referenceCombinationHint', { example: referenceExample }) }}
     </p>
     <p v-if="!usesDreaminaVideo && media.some(item => item.name.startsWith('video_'))" class="reference-hint">{{ t('videoStudio.referenceVideoBilling') }}</p>

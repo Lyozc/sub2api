@@ -2,16 +2,34 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import VideoGenerationCard from '../VideoGenerationCard.vue'
-import { retryTask, stopWaiting, type VideoTask } from '@/composables/useVideoStudioEngine'
+import { upgradeKlingDraft, retryTask, stopWaiting, type VideoTask } from '@/composables/useVideoStudioEngine'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params?.cost ? `${key}:${params.cost}` : key }) }))
-vi.mock('@/composables/useVideoStudioEngine', () => ({ retryTask: vi.fn(), stopWaiting: vi.fn(), archiveVideoTask: vi.fn(), recordVideoMetadata: vi.fn() }))
+vi.mock('@/composables/useVideoStudioEngine', () => ({
+  upgradeKlingDraft: vi.fn(), klingUpgradePrice: (source: VideoTask, now: number) => source.draftExpiresAt! > now ? 0.3 : undefined,
+  formatVideoUsdAmount: (price: number) => '$' + price.toFixed(2), retryTask: vi.fn(), stopWaiting: vi.fn(), archiveVideoTask: vi.fn(), recordVideoMetadata: vi.fn() }))
 const task = (data: Partial<VideoTask> = {}): VideoTask => ({
   taskId: 12, remoteId: '', status: 'pending', prompt: 'test video',
   model: 'kling-v4-flash', seconds: 10, resolution: '720p', submittedAt: 1, ...data
 })
 
 describe('video generation receipt presentation', () => {
+  it('asks for confirmation with the final price before upgrading and hides expired drafts', async () => {
+    const source = task({ status: 'done', model: 'kling-v4-5-preview', resolution: '480p', draftId: 'draft-0', draftExpiresAt: 3000 })
+    const wrapper = mount(VideoGenerationCard, {
+      props: { now: 2000, task: source },
+      global: { stubs: { ConfirmDialog: { props: ['message'], template: '<button class="confirm" @click="$emit(\'confirm\')">{{message}}</button>' } } }
+    })
+    await wrapper.get('[data-testid="kling-upgrade"]').trigger('click')
+    expect(upgradeKlingDraft).not.toHaveBeenCalled()
+    expect(wrapper.get('.confirm').text()).toContain('$3.00')
+    await wrapper.get('.confirm').trigger('click')
+    expect(upgradeKlingDraft).toHaveBeenCalledWith(source, 0.3)
+    await wrapper.setProps({ now: 3000 })
+    expect(wrapper.find('[data-testid="kling-upgrade"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows acknowledgement recovery separately from a queued video and allows stopping', async () => {
     const value = reactive(task({ submissionRecovering: true, submissionUnconfirmed: true }))
     const wrapper = mount(VideoGenerationCard, { props: { task: value, now: 2000 } })

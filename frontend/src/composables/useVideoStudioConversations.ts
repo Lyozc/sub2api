@@ -211,6 +211,7 @@ export function importVideoHistory() {
       }
       tasks.value.push({
         taskId: item.taskId || item.id, historyId: item.id, remoteId: item.remoteId || '', canExtend: item.canExtend, conversationId: id,
+        draftId: item.draftId, draftExpiresAt: item.draftExpiresAt, upgradeFrom: item.upgradeFrom, outputIndex: item.outputIndex,
         status: 'done', prompt: item.prompt, model: item.model, provider: item.provider, seconds: item.seconds,
         resolution: item.resolution, klingSettings: item.klingSettings, submittedAt: item.ts, videoUrl: URL.createObjectURL(item.blob),
         groupId: item.groupId, videoSize: item.videoSize, refImage: item.refImage, mode: item.mode, references: copyVideoReferences(item.references), billableDuration: item.billableDuration, billingNote: item.billingNote,

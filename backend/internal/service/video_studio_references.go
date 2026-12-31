@@ -73,6 +73,10 @@ func ValidateVideoReferences(body []byte) error {
 	if limits == nil {
 		return fmt.Errorf("reference slots are unavailable for %s", model)
 	}
+	sheet := IsKling45Model(model) && mode.String() == "reference"
+	if sheet && gjson.GetBytes(body, "keep_original_sound").Exists() {
+		return fmt.Errorf("Kling 4.5 references take images only")
+	}
 	seen := map[string]bool{}
 	images, videos, total := 0, 0, 0
 	for _, field := range []string{"reference_images", "reference_media"} {
@@ -104,6 +108,9 @@ func ValidateVideoReferences(body []byte) error {
 					return fmt.Errorf("image slot %s is unsupported by %s", name.String(), model)
 				}
 				images++
+				if sheet && name.String() != fmt.Sprintf("image_%d", images) {
+					return fmt.Errorf("number reference images in order starting at image_1")
+				}
 				if strings.HasPrefix(raw.String(), "data:") {
 					slotCaps, label := caps, "first frame"
 					if name.String() == "tail_image" {
@@ -129,6 +136,9 @@ func ValidateVideoReferences(body []byte) error {
 			}
 			total++
 		}
+	}
+	if sheet && images < caps.MinReferences {
+		return fmt.Errorf("Kling 4.5 requires 2 to 9 reference images")
 	}
 	maxImages := limits.MaxImages
 	if videos > 0 && limits.MaxImagesWithVideo > 0 {

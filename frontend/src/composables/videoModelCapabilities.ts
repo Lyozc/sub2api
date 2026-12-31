@@ -72,11 +72,15 @@ function capabilityID(model: string) {
   if (id === 'muse-video-2.0') return 'muse-video'
   if (!id.startsWith('kling-')) return id
   id = id.replace(/^kling-(?:video-)?v?/, '').replace(/\./g, '-')
+  if (id === '4-5') id = '4-5-preview'
   if (id === '3' || id === '4') id += '-0'
   if (id === '4-flash') id = '4-0-flash'
   if (id === '3-omni' || id === '3-turbo') id = id.replace('3-', '3-0-')
   if (id === '2-5-turbo') id = '2-5'
   return `kling-video-${id === 'o1' ? '' : 'v'}${id}`
+}
+export function isKling45(model: string) {
+  return capabilityID(model) === 'kling-video-v4-5-preview'
 }
 export function videoCapabilities(model: string, mode: 't2v' | 'i2v' | 'reference' = 't2v', supplied?: VideoCapabilitySet): VideoCapabilities {
   const verified = (catalog as Record<string, VideoCapabilitySet>)[capabilityID(model)]?.[mode]

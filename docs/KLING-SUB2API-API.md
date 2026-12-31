@@ -275,7 +275,7 @@ curl --fail-with-body --silent --show-error \
 
 ### Kling 4.5 Preview
 
-`model_name` 填 `kling-v4-5-preview`。反代也接受别名 `kling-v4-5`、`kling-4.5`、`kling-v4.5` 和 `kling-video-v4_5_preview`，sub2api 对这些别名统一按 `kling-v4-5-preview` 查价和记账。4.5 有三种调用方式：`/kling/v1/videos/text2video` 和 `/kling/v1/videos/image2video` 传统接口、下文的 4.5 专用入口，以及第 3 节介绍的 `/v1/videos`。
+`model_name` 填 `kling-v4-5-preview`。反代和统一接口也接受别名 `kling-4-5`、`kling-v4-5`、`kling-4.5`、`kling-v4.5` 和 `kling-video-v4_5_preview`，sub2api 对这些别名统一按 `kling-v4-5-preview` 查价和记账。4.5 有三种调用方式：`/kling/v1/videos/text2video` 和 `/kling/v1/videos/image2video` 传统接口、下文的 4.5 专用入口，以及第 3 节介绍的 `/v1/videos`。
 
 | 参数 | 4.5 的取值 |
 | --- | --- |
@@ -293,7 +293,24 @@ curl --fail-with-body --silent --show-error \
 - `/v1/videos` 和网页视频台最多 40000 个字符。
 - 图生视频提供首帧时，提示词可以为空。
 
-多图参考只能走 `/kling/v1`：传统接口传 `video_mode: "reference"` 和 `reference_images`，槽位为 `image_1`–`image_9`，共 2–9 张 PNG/JPEG；专用入口在 `contents` 中放 `refer_image` 条目。`/v1/videos` 和网页视频台不支持 4.5 多图参考。
+**多图参考**。在网页视频台选「图生视频」→「多图参考」，依次添加 2–9 张 PNG 或 JPEG。网页会转换 WebP。网关把图片拼成一张首帧，成片开头可能短暂出现拼图。请写提示词，可以用 `<<<image_1>>>` 指代第一张图。不能和首尾帧、视频或音频参考混用。
+
+统一接口向 `POST /v1/videos` 发送以下请求。传统接口改用 `model_name`，专用入口在 `contents` 中放 `refer_image` 条目。
+
+```json
+{
+  "model": "kling-4-5",
+  "video_mode": "reference",
+  "reference_images": [
+    {"name": "image_1", "url": "https://example.com/actor.png"},
+    {"name": "image_2", "url": "https://example.com/garden.jpg"}
+  ],
+  "prompt": "<<<image_1>>> 中的人穿过 <<<image_2>>> 中的花园，脚步声渐远",
+  "duration": 8,
+  "resolution": "480p",
+  "video_count": 2
+}
+```
 
 传统接口示例，POST `/kling/v1/videos/text2video`：
 
@@ -332,12 +349,15 @@ curl --fail-with-body --silent --show-error \
 - `options` 可带 `external_task_id` 和 `watermark_info: {"enabled": true}`；非空的 `options.callback_url` 返回 400。
 - 回执和查询格式与 4.0 专用入口相同：创建返回 `data.id`，结果在 `data[].outputs`。
 
-**草稿升级**。480p 的 4.5 任务完成后，每条输出都是一个草稿，可以升级为 1080p 成片。`draft_id` 为 `<task_id>-<index>`，取自 `task_result.videos[].id`（专用入口为 `outputs[].id`）。两种写法：
+**草稿升级**。480p 的 4.5 任务完成后，每条输出都是一个草稿，可以升级为 1080p 成片。`draft_id` 为 `<task_id>-<index>`，取自 `task_result.videos[].id`（专用入口和统一接口为 `outputs[].id`）。
+
+- 统一接口向 `POST /v1/videos` 发送 `{"model":"kling-v4-5-preview","draft_id":"example-task-id-0"}`。可选填 `"resolution":"1080p"`，不可同时传提示词、素材、时长或条数。用回执中的完整 `id` 查询和下载，保留 `klingdraft:` 前缀。
+- 网页视频台在每条样片旁显示到期时间。原分组提供 1080p 单价时，可点「升级到 1080p」核对预估费用后提交。多条任务可逐条选择。
 
 - 专用入口：POST `/kling/v1/draft-to-video/kling-4.5-preview`，正文 `{"draft_id": "example-task-id-0", "settings": {"resolution": "1080p"}}`，`settings` 和 `options` 可省略；用 `/kling/v1/tasks` 查询。
 - 传统写法：POST `/kling/v1/videos/draft-to-video`，正文 `{"draft_id": "example-task-id-0"}`；用 GET `/kling/v1/videos/draft-to-video/{task_id}` 查询。
 
-两种写法的规则相同：
+各入口遵循相同规则。
 
 - sub2api 把升级请求发给创建草稿的反代账号，也就是草稿任务绑定的账号。该账号必须是会员，否则返回 403（code 1103）。
 - 只有创建草稿的 API Key 能升级；同一用户的其他 API Key 得到 404。
@@ -358,7 +378,7 @@ curl --fail-with-body --silent --show-error \
 | --- | --- |
 | 传统接口、4.5 专用文生和图生入口 | 提交被接受时记账。价格取 `kling-v4-5-preview` 在请求分辨率下的视频价格，省略分辨率时按 480p；计费秒数为 `duration`（默认 5）× 输出条数 |
 | `/v1/videos`、网页视频台 | 同上；创建回执的 `billable_duration_seconds` 就是计费秒数 |
-| 草稿升级（两种写法） | 提交被接受时按 1080p、草稿时长和 1 条输出记账 |
+| 草稿升级（所有入口） | 提交被接受时按 1080p、草稿时长和 1 条输出记账 |
 | 提交报错，回执为 `accepted` | 按上面的规则立即记账 |
 | 提交报错，回执为 `submission_unknown` | 先不记账；提交后 24 小时内，同一 API Key 的查询看到任务成功时记账一次 |
 
@@ -678,7 +698,7 @@ KLING_TASK_KIND=image2video python3 poll_kling.py '替换成图生视频的task_
 | 鉴权 | sub2api 用户 API Key | 网站登录 JWT |
 | 模型字段 | `model_name` | `model`，网页会进一步映射 |
 | 分组 | API Key 绑定的 Kling 分组 | 网页按 `X-Video-Studio-Group` 选择可用视频分组 |
-| 返回编号 | 传统格式 `data.task_id` | 标准化的 `id`，部分带 `klingi2v:` / `kling4:` 前缀 |
+| 返回编号 | 传统格式 `data.task_id` | 标准化的 `id`，部分带 `klingi2v:` / `kling4:` / `klingdraft:` 前缀 |
 | 提交恢复 | 参见第 8 节，不能假设有网页恢复能力 | 网页有独立持久化回执及原任务恢复机制 |
 
 第三方系统对接使用本文的外部接口。不要从网页开发者工具复制登录态接口后，只把登录 JWT 换成用户 API Key。
