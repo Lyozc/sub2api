@@ -215,7 +215,7 @@ describe('video conversations', () => {
 
   it.each([
     ['grok-imagine-video', '1080p'],
-    ['kling-v4', '4k'],
+    ['kling-v4-flash', '4k'],
     ['kling-v4-flash', '1080p'],
   ] as const)('blocks unsupported %s resolution %s before creating or sending tasks', async (model, selectedResolution) => {
     const engine = await import('../useVideoStudioEngine')
@@ -248,7 +248,7 @@ describe('video conversations', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('creates the chosen number of independent tasks and rejects invalid counts', async () => {
+  it('submits one billed multi-output request and rejects invalid counts', async () => {
     vi.mocked(fetch).mockResolvedValue({ ok: false, status: 400, json: async () => ({ message: 'invalid request' }) } as Response)
     const engine = await import('../useVideoStudioEngine')
     const chats = await import('../useVideoStudioConversations')
@@ -266,12 +266,42 @@ describe('video conversations', () => {
     expect(fetch).not.toHaveBeenCalled()
     engine.quantity.value = 3
     expect(chats.sendVideoMessage()).toBe(true)
-    expect(chats.conversationTasks.value).toHaveLength(3)
-    expect(new Set(chats.conversationTasks.value.map(task => task.taskId)).size).toBe(3)
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
-    for (const call of vi.mocked(fetch).mock.calls) {
-      expect(JSON.parse(String(call[1]?.body))).toMatchObject({ duration: 23, model: 'kling-v4' })
-    }
+    expect(chats.conversationTasks.value).toHaveLength(1)
+    expect(chats.conversationTasks.value[0].requestedOutputs).toBe(3)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toMatchObject({ duration: 23, model: 'kling-v4', video_count: 3 })
+  })
+
+  it('uploads media with studio auth and sends a motion source without inventing a duration', async () => {
+    const engine = await import('../useVideoStudioEngine')
+    const chats = await import('../useVideoStudioConversations')
+    await chats.initVideoConversations()
+    const file = new File(['0000ftypisom'], 'sample.mp4', { type: 'video/mp4' })
+    const url = 'https://cdn.example/clip.mp4?signature=x'
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ code: 0, data: { kind: 'video', url } }) } as Response)
+    engine.models.value = [{ id: 'kling-v4', group_id: 20, group_name: 'Kling' }, { id: 'kling-v3', group_id: 20, group_name: 'Kling' }]
+    engine.model.value = 'kling-v4'
+    engine.modelGroupId.value = 20
+    engine.klingReferences.value.mode = 'reference'
+    expect(await engine.addKlingReferenceFiles([file], 'video')).toBe(true)
+    const [route, request] = vi.mocked(fetch).mock.calls[0]
+    expect(String(route)).toContain('/api/v1/video-studio/kling/reference-media?model=kling-v4')
+    expect(request?.body).toBe(file)
+    expect(request?.headers).toMatchObject({ 'Content-Type': 'video/mp4', 'X-Video-Studio-Group': '20' })
+    expect(engine.activeKlingReferences().media).toEqual([{ name: 'video_1', url }])
+    engine.model.value = 'kling-v3'
+    engine.mode.value = 'i2v'
+    engine.motionEnabled.value = true
+    engine.klingSettings.value.resolution = '720p'
+    engine.motionDraft.value = { ...engine.newMotion(), image: 'https://cdn.example/person.png', video: url }
+    engine.seconds.value = 5
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ message: "fixture" }) } as Response)
+    expect(chats.sendVideoMessage()).toBe(true)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    const payload = JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body))
+    expect(payload).toMatchObject({ video_mode: 'motion', video_url: url, model: 'kling-v3', character_orientation: 'video' })
+    expect(payload).not.toHaveProperty('duration')
+    expect(payload).not.toHaveProperty('reference_media')
   })
 
   it('reuses request parameters without generating until the user submits', async () => {

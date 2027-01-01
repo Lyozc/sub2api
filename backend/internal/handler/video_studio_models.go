@@ -134,6 +134,15 @@ func (h *GatewayHandler) buildVideoCatalog(ctx context.Context, groups []service
 		if g.ModelAllowlistEnabled() {
 			ids = g.ModelAllowlist.FilterForListing(ids)
 		}
+		var live map[string]service.KlingModel
+		if g.Platform == service.PlatformKling && gateway != nil && requested == "" {
+			if models, err := gateway.KlingGroupModels(ctx, g.ID); err == nil {
+				live = map[string]service.KlingModel{}
+				for _, model := range models {
+					live[model.ID] = model
+				}
+			}
+		}
 		for _, id := range ids {
 			id = strings.TrimSpace(id)
 			if id == "" || requested != "" && id != requested || seen[id] || !isVideoStudioModel(id, g.Platform) {
@@ -158,6 +167,13 @@ func (h *GatewayHandler) buildVideoCatalog(ctx context.Context, groups []service
 				proPrices = service.VideoStudioUnitPrices(id+"-pro", &pricingGroup)
 			}
 			caps := service.VideoStudioCapabilities(id)
+			if live != nil {
+				m, exists := live[id]
+				if !exists {
+					continue
+				}
+				caps = m.VideoModes(caps)
+			}
 			prices := service.VideoStudioUnitPrices(id, &pricingGroup)
 			if unified {
 				if service.IsFlowModel(id) || g.Platform == service.PlatformMuse && !service.IsMuseModel(id) {

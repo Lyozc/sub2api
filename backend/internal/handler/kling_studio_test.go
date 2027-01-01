@@ -247,7 +247,7 @@ func TestUnifiedKling45BillsEachOutputAndRelaysWarnings(t *testing.T) {
 	require.Len(t, usage.logs, 1, "polls must not charge again")
 	for _, body := range []string{
 		`{"model":"kling-v4-5-preview","prompt":"cat","video_count":5}`,
-		`{"model":"kling-v3","prompt":"cat","video_count":2}`,
+		`{"model":"kling-v3","prompt":"cat","video_count":5}`,
 		`{"model":"kling-v4-5-preview","prompt":"cat","image_tail":{"url":"data:image/png;base64,AA=="}}`,
 	} {
 		c, w = newContext(body)

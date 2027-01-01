@@ -97,6 +97,15 @@
             <h2>{{ t('videoDocs.native') }}</h2>
             <p>{{ t('videoDocs.nativeNote') }}</p>
             <ApiCodeBlock :code="nativeEndpoints" />
+            <template v-if="provider === 'kling'">
+              <h3><b class="post">POST</b> /kling/v1/reference-media</h3>
+              <p>{{ t('videoDocs.klingMedia') }}</p>
+              <ApiCodeBlock :code="klingUpload" />
+              <h3><b class="post">POST</b> /kling/v1/videos/motion-control</h3>
+              <p>{{ t('videoDocs.klingMotion') }}</p>
+              <ApiCodeBlock :code="klingMotion" />
+              <p>{{ t('videoDocs.klingModes') }}</p>
+            </template>
           </section>
           <section id="errors">
             <h2>{{ t('videoDocs.errors') }}</h2>
@@ -165,8 +174,22 @@ const actions = computed(() => (['approve', 'status', 'download'] as const).filt
 const sections = computed(() => ['start', 'submit', ...actions.value, ...(provider.value === 'flow' ? [] : ['native']), 'errors', 'debug'])
 const active = ref('start')
 const errors = { '400 / 422': 'bad', '401 / 403 / 404': 'denied', '402 / 409': 'pay', '429 / 502 / 504': 'busy' }
+const klingUpload = ['video/mp4 motion.mp4', 'audio/mpeg ambience.mp3'].map(example => {
+  const [mime, file] = example.split(' ')
+  return `curl --fail-with-body -sS "${host}/kling/v1/reference-media" -H "Authorization: Bearer $SUB2API_KEY" -H "Content-Type: ${mime}" --data-binary "@${file}"`
+}).join('\n')
+const klingMotion = JSON.stringify({ model_name: 'kling-v3', image_url: 'https://cdn.example.com/person.png', video_url: 'https://cdn.example.com/motion.mp4', character_orientation: 'video', resolution: '720p', keep_original_sound: false }, null, 2)
 const nativeEndpoints = `Kling
 GET  /kling/v1/models
+POST /kling/v1/reference-media
+POST /kling/v1/images/{generations|image2image|text2image}
+GET  /kling/v1/images/{task_id}
+POST /kling/v1/videos/{motion-control|draft-to-video}
+GET  /kling/v1/videos/{task_id}
+GET  /kling/v1/tasks?task_ids={id}
+POST /kling/v1/{text-to-video|image-to-video|draft-to-video}/kling-4.5-preview
+GET  /kling/v1/elements
+POST /kling/v1/elements
 POST /kling/v1/videos/text2video
 POST /kling/v1/videos/image2video
 GET  /kling/v1/videos/{text2video|image2video}/{task_id}

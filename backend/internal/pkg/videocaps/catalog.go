@@ -30,6 +30,8 @@ type VideoReferenceLimits struct {
 var videoCapabilitiesJSON []byte
 
 type VideoCapabilities struct {
+	HDR                  bool                  `json:"hdr,omitempty"`
+	MotionLibrary        bool                  `json:"motion_library,omitempty"`
 	Durations            []int                 `json:"durations"`
 	Resolutions          []string              `json:"resolutions"`
 	DefaultResolution    string                `json:"default_resolution"`

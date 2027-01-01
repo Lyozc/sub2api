@@ -49,6 +49,8 @@ const (
 	KlingEndpointElements             KlingEndpoint = "elements"
 	KlingEndpointText2Video           KlingEndpoint = "text2video"
 	KlingEndpointImage2Video          KlingEndpoint = "image2video"
+	KlingEndpointImageEdit            KlingEndpoint = "image_edit"
+	KlingEndpointQueryImageTask       KlingEndpoint = "query_image_task"
 	KlingEndpointImagesGeneration     KlingEndpoint = "images_generation"
 	KlingEndpointKling4Text           KlingEndpoint = "kling4_text"
 	KlingEndpointKling4Image          KlingEndpoint = "kling4_image"
@@ -86,7 +88,7 @@ func DefaultKlingModelIDs() []string {
 	// dropped by the web upstream. CLI-only models use their relay IDs.
 	return []string{
 		"kling-v4", "kling-v4-flash", "kling-v4-5-preview", "kling-v3-omni", "kling-v3", "kling-v3-turbo", "kling-v2-6", "kling-v2-5-turbo",
-		"kolors", "kling-image-v4_0", "kling-image-v3_0", "gemini-3.1-flash-image", "gemini-3-pro-image", "gpt-image-2", "gpt-image-2.5",
+		"kling-o1", "kolors-v2-1", "kolors-v3", "kling-image-o1", "kling-image-v4_0", "kling-image-v3_0", "gemini-3.1-flash-image", "gemini-3-pro-image", "gpt-image-2", "gpt-image-2.5",
 	}
 }
 
@@ -271,6 +273,10 @@ func klingPath(endpoint KlingEndpoint, taskID string) string {
 			return "/v1/videos/image2video/" + url.PathEscape(taskID)
 		}
 		return "/v1/videos/image2video"
+	case KlingEndpointImageEdit:
+		return "/v1/images/image2image"
+	case KlingEndpointQueryImageTask:
+		return "/v1/images/" + url.PathEscape(taskID)
 	case KlingEndpointImagesGeneration:
 		return "/v1/images/generations"
 	case KlingEndpointQueryImageGeneration:
@@ -310,7 +316,7 @@ func klingPath(endpoint KlingEndpoint, taskID string) string {
 
 func klingIsQuery(endpoint KlingEndpoint) bool {
 	switch endpoint {
-	case KlingEndpointQueryMotion, KlingEndpointQueryVideo, KlingEndpointQueryImage, KlingEndpointQueryImageGeneration,
+	case KlingEndpointQueryImageTask, KlingEndpointQueryMotion, KlingEndpointQueryVideo, KlingEndpointQueryImage, KlingEndpointQueryImageGeneration,
 		KlingEndpointQueryKling4, KlingEndpointQueryDraftToVideo, KlingEndpointQueryVideoTask:
 		return true
 	default:
@@ -378,9 +384,7 @@ func (s *OpenAIGatewayService) KlingSubmissionContext(ctx context.Context) (cont
 	return context.WithTimeout(context.WithoutCancel(ctx), timeout+time.Minute)
 }
 
-// ForwardKling forwards one request and writes the compatible upstream body to
-// the client. It returns normalized task data for the caller's billing logic.
-func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context, account *Account, endpoint KlingEndpoint, taskID string, body []byte) (*KlingTaskResult, error) {
+func (s *OpenAIGatewayService) doKling(ctx context.Context, account *Account, method, path, contentType string, body io.Reader, size int64) (*http.Response, error) {
 	if account == nil || !account.IsKling() {
 		return nil, errors.New("kling account is required")
 	}
@@ -397,24 +401,15 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 		}
 		baseURL = strings.TrimRight(validated, "/")
 	}
-	path := klingPath(endpoint, taskID)
-	if path == "" {
-		return nil, errors.New("unsupported kling endpoint")
-	}
-	method := http.MethodPost
-	if endpoint == KlingEndpointElements && c != nil {
-		method = c.Request.Method
-	} else if klingIsQuery(endpoint) {
-		method = http.MethodGet
-	}
-	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(WithHTTPUpstreamRedirectsDisabled(ctx), method, baseURL+path, body)
 	if err != nil {
 		return nil, err
 	}
+	req.ContentLength = size
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	if method == http.MethodPost || method == http.MethodPatch {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 		if key, ok := ctx.Value(klingSubmissionKeyContext{}).(string); ok && key != "" {
 			req.Header.Set("Idempotency-Key", key)
 		}
@@ -422,10 +417,19 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	// Never propagate caller-selected headers or account overrides as a tenant identity.
 	req.Header.Del("X-Kling-Caller")
+	req.Header.Del("X-Video2api-Caller")
+	req.Header.Del("X-Caller-Id")
 	if caller, ok := ctx.Value(klingCallerContext{}).(string); ok && caller != "" {
 		req.Header.Set("X-Kling-Caller", caller)
-	} else if endpoint == KlingEndpointElements {
+	} else if strings.HasPrefix(path, "/v1/elements") {
 		return nil, errors.New("missing Kling element caller")
+	}
+	req.Header.Del("X-Kling-Motion-Duration-Ms")
+	if ms, ok := ctx.Value(klingMotionMS{}).(int64); ok && path == "/v1/videos/motion-control" {
+		req.Header.Set("X-Kling-Motion-Duration-Ms", strconv.FormatInt(ms, 10))
+	}
+	if contentType != "" && method != http.MethodGet {
+		req.Header.Set("Content-Type", contentType)
 	}
 	var resp *http.Response
 	if s != nil && s.httpUpstream != nil {
@@ -437,6 +441,23 @@ func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context,
 	} else {
 		resp, err = http.DefaultClient.Do(req)
 	}
+	return resp, err
+}
+
+// ForwardKling forwards one request and writes the compatible upstream body to
+// the client. It returns normalized task data for the caller's billing logic.
+func (s *OpenAIGatewayService) ForwardKling(ctx context.Context, c *gin.Context, account *Account, endpoint KlingEndpoint, taskID string, body []byte) (*KlingTaskResult, error) {
+	path := klingPath(endpoint, taskID)
+	if path == "" {
+		return nil, errors.New("unsupported kling endpoint")
+	}
+	method := http.MethodPost
+	if endpoint == KlingEndpointElements && c != nil {
+		method = c.Request.Method
+	} else if klingIsQuery(endpoint) {
+		method = http.MethodGet
+	}
+	resp, err := s.doKling(ctx, account, method, path, "application/json", bytes.NewReader(body), int64(len(body)))
 	if err != nil {
 		return nil, err
 	}

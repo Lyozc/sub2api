@@ -65,7 +65,7 @@
             /></span>
             <span class="rail-text">
               <strong>{{ task.prompt }}</strong>
-              <small>{{ task.model }} · {{ task.seconds }}s</small>
+              <small>{{ task.model }} · {{ task.motion ? t('videoStudio.motionMode') : task.seconds + 's' }}</small>
             </span>
           </button>
         </li>
@@ -282,7 +282,8 @@
           @insert-prompt="onSlashPrompt"
           @action="onSlashAction"
         />
-        <div v-if="mode === 'i2v'" class="ref-strip" :aria-busy="preparingFirstFrame">
+        <KlingMotionFields v-if="motionActive" />
+        <div v-else-if="mode === 'i2v'" class="ref-strip" :aria-busy="preparingFirstFrame">
           <template v-if="hasKlingReferenceControls()">
             <figure v-for="item in klingRefThumbs" :key="item.name" class="ref-thumb">
               <img :src="item.url" :alt="item.name" referrerpolicy="no-referrer" />
@@ -319,7 +320,7 @@
         <div class="composer-main pollo-omni-top">
           <button
             type="button"
-            class="plus-button pollo-ref-slot"
+            v-if="!motionActive" class="plus-button pollo-ref-slot"
             :aria-label="L.upload"
             :title="L.upload"
             :disabled="!conversationsReady || preparingFirstFrame"
@@ -372,13 +373,16 @@
               v-for="value in ['t2v', 'i2v'] as const"
               :key="value"
               type="button"
-              :class="{ selected: mode === value }"
-              :aria-pressed="mode === value"
+              :class="{ selected: !motionActive && mode === value }"
+              :aria-pressed="!motionActive && mode === value"
               @click="setCreationMode(value)"
             >
               <Icon :name="value === 't2v' ? 'edit' : 'inbox'" size="xs" aria-hidden="true" />{{
                 t(value === 't2v' ? 'videoStudio.modeText2Video' : 'videoStudio.modeImage2Video')
               }}
+            </button>
+            <button v-if="motionAvailable" type="button" data-testid="motion-mode" :class="{ selected: motionActive }" :aria-pressed="motionActive" @click="enableMotion">
+              {{ t('videoStudio.motionMode') }}
             </button>
             <button type="button" data-testid="video-reverse" aria-pressed="false" @click="reverseOpen = true">
               <Icon name="film" size="xs" aria-hidden="true" />{{ t('videoStudio.reverse.title') }}
@@ -444,7 +448,7 @@
           </template>
 
           <WorkbenchPopover
-            v-if="mode === 'i2v' && hasKlingReferenceControls()"
+            v-if="!motionActive && mode === 'i2v' && hasKlingReferenceControls()"
             ref="refPopover"
             :label="L.references"
             :width="400"
@@ -459,7 +463,7 @@
 
           <span class="pollo-sep" aria-hidden="true"></span>
 
-          <WorkbenchPopover class="video-output" :label="L.output" :width="380">
+          <WorkbenchPopover v-if="!motionActive" class="video-output" :label="L.output" :width="380">
             <template #trigger>
               <span class="chip-text">{{ outputSummary }}</span>
               <Icon name="slidersHorizontal" size="xs" aria-hidden="true" />
@@ -481,6 +485,9 @@
                 :ratios="aspectOptions"
                 :labels="parameterLabels"
               />
+              <label v-if="capabilities.hdr && ['1080p', '4k'].includes(selectedResolution)" class="settings-note">
+                <input v-model="klingSettings.hdr" type="checkbox" /> HDR
+              </label>
               <p v-if="isKling45(model)" class="settings-note">
                 {{ t(quantity > 1 ? 'videoStudio.klingBatchHint' : 'videoStudio.klingTierHint') }}
               </p>
@@ -723,6 +730,7 @@ import ChatDrawToolbarSelect from './chatdraw/ChatDrawToolbarSelect.vue'
 import VideoGenerationCard from './VideoGenerationCard.vue'
 import VideoReverseStudio from './VideoReverseStudio.vue'
 import VideoParameterControls from './VideoParameterControls.vue'
+import KlingMotionFields from './KlingMotionFields.vue'
 import VideoReferenceControls from './VideoReferenceControls.vue'
 import StudioVideoSequencePlayer from './StudioVideoSequencePlayer.vue'
 import CanvasImagePicker from './CanvasImagePicker.vue'
@@ -752,6 +760,7 @@ import {
 } from '@/composables/videoModelCapabilities'
 import {
   SECONDS,
+  motionEnabled, motionActive, motionAvailable, motionReady, motionDraft, newMotion,
   klingSettings,
   defaultKlingSettings,
   validVideoDuration,
@@ -994,7 +1003,7 @@ const canSend = computed(
     validVideoQuantity(quantity.value) &&
     (!usesDreaminaVideo.value || quantity.value === 1) &&
     cfgValid.value &&
-    (mode.value !== 'i2v' || (hasKlingReferenceControls() ? !selectedReferenceError() : refImages.value.length > 0)) &&
+    (motionActive.value ? motionReady() : mode.value !== 'i2v' || (hasKlingReferenceControls() ? !selectedReferenceError() : refImages.value.length > 0)) &&
     activeVideoTaskCount.value + quantity.value <= MAX_CONCURRENT_VIDEO_TASKS &&
     !preparingFirstFrame.value &&
     !aiLoading.value &&
@@ -1021,7 +1030,7 @@ const canSubmitQueue = computed(
     validVideoQuantity(quantity.value) &&
     (!usesDreaminaVideo.value || quantity.value === 1) &&
     cfgValid.value &&
-    (mode.value !== 'i2v' || (hasKlingReferenceControls() ? !selectedReferenceError() : refImages.value.length > 0)) &&
+    (motionActive.value ? motionReady() : mode.value !== 'i2v' || (hasKlingReferenceControls() ? !selectedReferenceError() : refImages.value.length > 0)) &&
     activeVideoTaskCount.value < MAX_CONCURRENT_VIDEO_TASKS &&
     !preparingFirstFrame.value &&
     !aiLoading.value &&
@@ -1036,7 +1045,8 @@ const sendDisabledReason = computed(() => {
   }
   if (!modelsReady.value || !selectedModel.value || initError.value) return t('canvas.sendBlockedNoModel')
   if (usesFlowVideo.value && estimatedUnitPrice.value == null) return t('videoStudio.flowUnavailable')
-  if (mode.value === 'i2v' && (hasKlingReferenceControls() ? Boolean(selectedReferenceError()) : refImages.value.length === 0)) {
+  if (motionActive.value && !motionReady()) return t('videoStudio.motionRequired')
+  if (!motionActive.value && mode.value === 'i2v' && (hasKlingReferenceControls() ? Boolean(selectedReferenceError()) : refImages.value.length === 0)) {
     return referenceHint.value || t('canvas.sendBlockedNoFirstFrame')
   }
   if (!prompt.value.trim() && !promptOptional.value) return t('canvas.sendBlockedNoPrompt')
@@ -1054,6 +1064,7 @@ const estimatedUnitPrice = computed(() => {
 })
 const hasBillableVideoReference = computed(() => !usesDreaminaVideo.value && mode.value === 'i2v' && hasKlingReferenceControls() && klingReferences.value.mode === 'reference' && klingReferences.value.media.some(item => item.name.startsWith('video_')))
 const estimatedCost = computed(() => {
+  if (motionActive.value) return t('videoStudio.motionBySource')
   if (!durationValid.value || !validVideoQuantity(quantity.value)) return ''
   const price = estimatedUnitPrice.value
   if (price == null) return t('videoStudio.costUnavailable')
@@ -1062,6 +1073,7 @@ const estimatedCost = computed(() => {
   })
 })
 const estimateBreakdown = computed(() => {
+  if (motionActive.value) return ''
   if (estimatedUnitPrice.value == null || !durationValid.value || !validVideoQuantity(quantity.value)) return ''
   if (hasBillableVideoReference.value) return t('videoStudio.referenceCostPending')
   return t('videoStudio.costBreakdown', {
@@ -1106,6 +1118,7 @@ watch(
         if (saved.kling?.mode === 'pro') settings.mode = 'pro'
         if (klingResolutionOptions.includes(saved.kling?.resolution)) settings.resolution = saved.kling.resolution
         if (['on', 'off'].includes(saved.kling?.sound)) settings.sound = saved.kling.sound
+        if (saved.kling?.hdr === true && capabilities.value.hdr) settings.hdr = true
         if (typeof saved.kling?.negativePrompt === 'string')
           settings.negativePrompt = saved.kling.negativePrompt.slice(0, 2500)
         if (typeof saved.kling?.cfgScale === 'number' && saved.kling.cfgScale >= 0 && saved.kling.cfgScale <= 1)
@@ -1146,7 +1159,8 @@ watch(
   [capabilities, selectedResolution],
   () => {
     const caps = capabilities.value
-    if (usesDreaminaVideo.value) quantity.value = 1
+    if (usesDreaminaVideo.value || motionActive.value) quantity.value = 1
+    if (!caps.hdr || !['1080p','4k'].includes(selectedResolution.value)) klingSettings.value.hdr = false
     if (!caps.resolutions.includes(selectedResolution.value))
       selectedResolution.value = caps.default_resolution || caps.resolutions[0] || ''
     if (!audioAllowed.value && klingSettings.value.sound === 'on') klingSettings.value.sound = 'off'
@@ -1198,7 +1212,7 @@ watch(
         option.value === videoSize.value ||
         (Number.isFinite(w / h) && Math.abs(option.width / option.height - w / h) < 0.001)
     )
-    videoSize.value = (equivalent || aspectOptions.value[0]).value
+    if (aspectOptions.value.length) videoSize.value = (equivalent || aspectOptions.value[0]).value
   },
   { immediate: true }
 )
@@ -1221,7 +1235,18 @@ function startNew() {
   if (compactViewport.matches) railCollapsed.value = true
   void nextTick(() => promptInput.value?.focus())
 }
+watch([model, modelGroupId], () => {
+  motionEnabled.value = false
+  motionDraft.value = newMotion()
+}, { flush: 'sync' })
+function enableMotion() {
+  reverseOpen.value = false
+  mode.value = 'i2v'
+  quantity.value = 1
+  motionEnabled.value = true
+}
 function setCreationMode(value: 't2v' | 'i2v') {
+  motionEnabled.value = false
   reverseOpen.value = false
   // 保留已上传的首帧参考图，避免手滑切到文生视频再切回时丢失参考图（文生视频提交时会自动忽略参考图）。
   mode.value = value
@@ -1380,6 +1405,7 @@ const outputSummary = computed(() => {
     .join(' · ')
 })
 const inlineEstimatedCost = computed(() => {
+  if (motionActive.value) return ''
   if (usesDreaminaVideo.value || !durationValid.value || !validVideoQuantity(quantity.value)) return ''
   const price = estimatedUnitPrice.value
   if (price == null) return ''

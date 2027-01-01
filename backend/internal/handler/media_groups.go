@@ -100,7 +100,7 @@ func (h *GatewayHandler) ResolveMediaGroup(c *gin.Context, key *service.APIKey) 
 		path = "/v1/images/generations/:request_id/approve"
 	case "/api/v1/image-studio/tasks/:request_id/content":
 		path = "/v1/images/generations/:request_id/content"
-	case "/api/v1/video-studio/dreamina/assets":
+	case "/api/v1/video-studio/dreamina/assets", "/api/v1/video-studio/kling/reference-media":
 		path = "/v1/videos/assets"
 	case "/api/v1/video-studio/generations", "/api/v1/video-studio/dreamina/quotes":
 		path = "/v1/videos"
@@ -177,7 +177,11 @@ func (h *GatewayHandler) ResolveMediaGroup(c *gin.Context, key *service.APIKey) 
 			continue
 		}
 		if route == "asset" {
-			if item.Provider != "dreamina" {
+			if c.FullPath() == "/api/v1/video-studio/kling/reference-media" {
+				if item.Platform != service.PlatformKling || item.Provider == "dreamina" {
+					return nil
+				}
+			} else if item.Provider != "dreamina" {
 				return nil
 			}
 		} else if kind == service.MediaVideo {

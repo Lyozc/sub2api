@@ -1,6 +1,6 @@
 # 通过 sub2api 调用 Kling API
 
-更新日期：2026-12-31。本文针对当前部署的二开 sub2api，以及其后面的 kling-multi 账号池反代。以第三方应用调用视频生成为主。
+更新于 2027-01-01。本文针对当前部署的二开 sub2api，以及其后面的 kling-multi 账号池反代。以第三方应用调用视频生成为主。
 
 ## 1. 调用地址与密钥
 
@@ -17,7 +17,7 @@
 | Kling 接口前缀 | `/kling/v1` |
 | 客户端凭据 | 在 **sub2api 的 API Key 页面**创建、绑定 Kling 分组的用户 API Key |
 | 请求头 | `Authorization: Bearer <SUB2API_API_KEY>` |
-| 请求格式 | `Content-Type: application/json` |
+| 请求格式 | 生成使用 `application/json`，上传使用原始媒体字节 |
 
 调用方直接使用 sub2api API Key。sub2api 负责生成上游 Kling JWT；不需要给调用方提供 Kling Access Key / Secret Key、账号密码、CLI 授权文件或反代管理 Key。
 
@@ -152,7 +152,12 @@ curl --fail --location --output result.mp4 "$VIDEO_URL"
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| GET | `/kling/v1/models` | 查询 sub2api 的 Kling 模型目录 |
+| GET | `/kling/v1/models` | 查询分组可用的上游模型和工具能力 |
+| POST | `/kling/v1/reference-media` | 上传单个本地音视频，同步读取 `data.url` |
+| POST | `/kling/v1/videos/motion-control` | 驱动视频或动作库编号 |
+| GET | `/kling/v1/videos/{task_id}` | 通用视频查询 |
+| POST | `/kling/v1/images/image2image`、`/kling/v1/images/text2image` | 图生图、文生图 |
+| GET | `/kling/v1/images/{task_id}` | 通用图片查询 |
 | POST | `/kling/v1/videos/text2video` | 文生视频 |
 | POST | `/kling/v1/videos/image2video` | 首尾帧、关键帧或全能参考视频 |
 | GET | `/kling/v1/videos/text2video/{task_id}` | 查询文生视频 |
@@ -167,7 +172,7 @@ curl --fail --location --output result.mp4 "$VIDEO_URL"
 - 不要将 sub2api 路径写成反代直连的 `/v1/videos/text2video`，应加上 `/kling` 前缀。
 - Kling 分组的 API Key 也可以用 sub2api 的 `POST /v1/videos` 生成视频。正文用 `model` 字段，不能同时传 `model_name`；参数按网页视频台的模型能力校验，比 `/kling/v1` 更严。回执和查询结果是统一格式的 `id`、`status`、`outputs[]`：用 `GET /v1/videos/{id}` 查询，用 `GET /v1/videos/{id}/content?index=N` 下载第 N 条输出（从 0 开始）。4.5 的差异见第 4 节「Kling 4.5 Preview」。
 - 不要把 Kling 生成请求发到 `/v1/chat/completions`。
-- 当前 sub2api 没有注册 `/kling/v1/videos/{task_id}` 这个通用查询入口；应使用表中的对应任务查询路径。
+- 传统视频和图片任务也可以按类型查询。原生 `data.id` 使用 `/kling/v1/tasks?task_ids=...`。
 
 模型目录的请求示例：
 
@@ -177,7 +182,27 @@ curl --fail-with-body --silent --show-error \
   -H "Authorization: Bearer $SUB2API_API_KEY"
 ```
 
-这个接口返回 OpenAI 风格的 `{"object":"list","data":[...]}` 模型目录。**当前实现是静态兼容目录，不是账号池实时能力查询，也不是分组完整能力声明**。列表包含某模型不代表该 Key 的分组一定允许调用，更不代表所有素材组合都可用。
+这个接口返回 OpenAI 风格的 `{"object":"list","data":[...]}` 模型目录。网关按中继账号缓存上游声明 60 秒，应用账号映射及分组白名单。可查看 `capabilities.tools` 和 `capabilities.by_tool`，具体组合仍需满足分组价格、可用会员和实际接单账号的条件。目录暂不可用时返回 503。统一视频目录 `GET /v1/video-models` 另按可计费档位过滤。
+
+### 上传本地音视频
+
+单次发送一个非空文件，最多 30 MiB。MP4 用 `video/mp4`，MOV 用 `video/quicktime`，MP3 用 `audio/mpeg`，WAV 用 `audio/wav` 或 `audio/x-wav`。请直接发送带 Content-Length 的原始字节，不要使用 JSON、multipart、压缩或分块传输。
+
+```bash
+curl --fail-with-body -sS "$SUB2API_URL/kling/v1/reference-media" \
+  -H "Authorization: Bearer $SUB2API_API_KEY" \
+  -H 'Content-Type: video/mp4' --data-binary @motion.mp4
+
+curl --fail-with-body -sS "$SUB2API_URL/kling/v1/reference-media" \
+  -H "Authorization: Bearer $SUB2API_API_KEY" \
+  -H 'Content-Type: audio/mpeg' --data-binary @ambience.mp3
+```
+
+```json
+{"code":0,"message":"","request_id":"example","data":{"kind":"video","url":"https://your-cdn.example.com/motion.mp4"}}
+```
+
+保留 `data.url` 的完整查询参数。将它填入 4.0 全能参考的 `reference_media` 中 `video_1`、`audio_1` 的 `url`，或者将视频链接作为动作控制的 `video_url`。上传本身不创建任务，不需要幂等键或轮询。生成时使用新的幂等键并保存正文，重试时使用原链接和原键。上传需要上游已登录的 CLI 账号。缺少长度返回 411，空文件或超限返回 413，格式不符返回 415。工作台使用登录态接口 `POST /api/v1/video-studio/kling/reference-media?model=kling-v4` 和分组头。即梦仍用独立的 `/dreamina/v1/assets`。
 
 ### 4.0、Flash 与图片专用入口
 
@@ -217,7 +242,7 @@ curl --fail-with-body --silent --show-error \
 
 `single` 使用 `n`，默认一张。连贯组图传 `result_type: "series"` 和 `series_amount`，例如 `3`。当前账号 CLI 声明每任务最多 9 张。传统 `/images/generations` 也接受 `model_name: "kling-image-v4_0"`。图像按请求张数记账，`8k` 的使用日志保存实际请求尺寸 `8K`，结算使用现有最高图像档（4K+）。管理员需设置该分组的 4K 图像价格，或配置 `kling-image-v4_0-8k` 图像模型价格（按次默认价或 `4K` 档）。两者均未配置时，网关在提交前返回 `kling_8k_price_required`。
 
-### 动作控制与图片主体库
+### 动作控制与主体库
 
 动作控制使用 `POST /kling/v1/videos/motion-control`，原任务用 `GET /kling/v1/videos/motion-control/{task_id}` 查询。当前支持 `kling-v2-6`、`kling-v3`，提供公开可下载的驱动视频和人物图片。例如：
 
@@ -232,9 +257,11 @@ curl --fail-with-body --silent --show-error \
 }
 ```
 
+也可删除 `video_url`，改用 `"motion_id":"已保存的动作编号"`。动作库使用单中继分组，按编号核验可灵返回的毫秒时长并绑定来源账号。无法确认时长、动作缺失或编号重复时拒绝生成。不要提交自报时长。统一接口 `POST /v1/videos` 使用 `model` 替换 `model_name`，增加 `"video_mode":"motion"`，查询及下载保留完整 `klingmotion:` 前缀。
+
 计费时长为服务端核验的动作视频时长向上取整。`character_orientation: "image"` 的源视频长度为 3–10 秒，`"video"` 为 3–30.5 秒。片长由源视频决定。此处不叠加普通视频默认输出秒数。
 
-图片主体库使用 `GET/POST /kling/v1/elements` 和 `GET/PATCH/DELETE /kling/v1/elements/{el-UUID}`。创建可传 `name`、`description`、`tags`、`cover` 和 `secondary`。后续使用创建回执中的不透明主体 ID 和同一把 sub2api Key。传统生成请求用 `elements: [{"id":"el-…","bindName":"Alice"}]`；专用入口的主体素材用 `type: "element"`、`id`（提示词引用名称）及 `element_id`（主体库 ID）。主体库操作和绑定主体的生成请求要求分组配置一个 Kling 中继账号。调用身份由网关按用户、API Key 与分组签发。网关接受图片主体；视频主体需先具备可用于计费的源视频时长。
+图片主体库使用 `GET/POST /kling/v1/elements` 和 `GET/PATCH/DELETE /kling/v1/elements/{el-UUID}`。创建可传 `name`、`description`、`tags`、`cover` 和 `secondary`。后续使用创建回执中的不透明主体 ID 和同一把 sub2api Key。传统生成请求用 `elements: [{"id":"el-…","bindName":"Alice"}]`；专用入口的主体素材用 `type: "element"`、`id`（提示词引用名称）及 `element_id`（主体库 ID）。主体库操作和绑定主体的生成请求要求分组配置一个 Kling 中继账号。调用身份由网关按用户、API Key 与分组签发。视频主体创建时用 `video` 替代 `cover` 和 `secondary`。网关先核验视频可下载及有效时长。视频生成前按当前调用方的主体库再次核验，参考时长和其他视频输入一起向上取整。
 
 ## 4. 视频模型与参数
 
@@ -508,7 +535,7 @@ curl --fail-with-body --silent --show-error \
 
 - 图片支持公开 HTTP(S) URL、原始 Base64 或 `data:image/...;base64,...`；当前反代支持 PNG/JPEG/WebP，单张解码后最多 10 MiB。4.5 例外：Base64 WebP 返回 400，多图参考只收 PNG/JPEG，首尾帧短边至少 300 px，首帧宽高比须在 0.4–2.5 之间。
 - 图片尺寸、比例、张数由模型能力限制。反代 JSON 请求体上限 60 MiB，sub2api 或前置代理可以配置更小的限制。
-- 视频、音频必须提供可直接下载的公开 HTTP(S) URL，不能提供本地文件路径、`blob:`、局域网地址或需登录的页面链接。
+- 视频、音频可使用前述上传链接，或提供可直接下载的公开 HTTP(S) URL，不能提供本地文件路径、`blob:`、局域网地址或需登录的页面链接。
 - 当前 sub2api 会下载并核验参考视频：单个最多 100 MiB，检测时长需大于 0 且不超过 120 秒；这不是模型保证接受 120 秒参考素材，模型仍可进一步限制。
 - 当前核验传输不自动跟随视频链接重定向。尽量提供直接返回视频内容的最终地址。
 - 提示词可使用「图片1」「视频1」「音频1」引用对应编号。
@@ -698,7 +725,7 @@ KLING_TASK_KIND=image2video python3 poll_kling.py '替换成图生视频的task_
 | 鉴权 | sub2api 用户 API Key | 网站登录 JWT |
 | 模型字段 | `model_name` | `model`，网页会进一步映射 |
 | 分组 | API Key 绑定的 Kling 分组 | 网页按 `X-Video-Studio-Group` 选择可用视频分组 |
-| 返回编号 | 传统格式 `data.task_id` | 标准化的 `id`，部分带 `klingi2v:` / `kling4:` / `klingdraft:` 前缀 |
+| 返回编号 | 传统格式 `data.task_id` | 标准化的 `id`，部分带 `klingmotion:` / `klingi2v:` / `kling4:` / `klingdraft:` 前缀 |
 | 提交恢复 | 参见第 8 节，不能假设有网页恢复能力 | 网页有独立持久化回执及原任务恢复机制 |
 
 第三方系统对接使用本文的外部接口。不要从网页开发者工具复制登录态接口后，只把登录 JWT 换成用户 API Key。
@@ -706,6 +733,7 @@ KLING_TASK_KIND=image2video python3 poll_kling.py '替换成图生视频的task_
 ## 12. 当前部署的功能边界
 
 - 不提供 OpenAI Chat Completions 风格的视频生成功能。
+- 4.0 可选 `4k`，`1080p` 或 `4k` 可选 `"hdr":"hdr"`（原生格式使用 `settings.dynamic_range`）。请按实际模型权限和分组价格选择。
 - 支持批量输出的视频模型可在传统接口传 `video_count`，专用视频接口传 `settings.n`；接受 1–4 的整数。按输出条数乘每条计费秒数结算，控制条数以模型及通道声明为准。动作控制单次输出一条。
 - 当前反代不支持 `callback_url`，4.5 专用入口传非空的 `options.callback_url` 返回 400。`external_task_id` 只有 4.5 专用入口的 `options` 接受。查询都使用任务编号轮询。
 - 图片文件不使用 `multipart/form-data` 直接上传到这些视频端点；用公开图片 URL 或图片 Base64。

@@ -22,15 +22,24 @@ import (
 	"go.uber.org/zap"
 )
 
-// KlingModels exposes the stable model catalog accepted by kling-multi.
+// Listing is scoped to the caller's group and the models its relays currently expose.
 func (h *OpenAIGatewayHandler) KlingModels(c *gin.Context) {
-	models := service.DefaultKlingModelIDs()
-	if key, ok := middleware.GetAPIKeyFromContext(c); ok && key != nil && key.Group != nil && key.Group.ModelAllowlistEnabled() {
-		models = key.Group.ModelAllowlist.FilterForListing(models)
-	}
-	data := make([]gin.H, 0, len(models))
-	for _, model := range models {
-		data = append(data, gin.H{"id": model, "object": "model", "owned_by": "kling"})
+	data := []gin.H{}
+	if key, ok := middleware.GetAPIKeyFromContext(c); ok && key != nil && key.Group != nil && key.GroupID != nil {
+		models, err := h.gatewayService.KlingGroupModels(c.Request.Context(), *key.GroupID)
+		if err != nil {
+			h.errorResponse(c, 503, "kling_catalog_unavailable", "Kling model discovery unavailable")
+			return
+		}
+		for _, m := range models {
+			if key.Group.ModelAllowlist.Allows(m.ID) {
+				data = append(data, gin.H{"id": m.ID, "type": m.Type, "object": "model", "owned_by": "kling", "capabilities": m.Capabilities})
+			}
+		}
+	} else {
+		for _, id := range service.DefaultKlingModelIDs() {
+			data = append(data, gin.H{"id": id, "object": "model", "owned_by": "kling"})
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"object": "list", "data": data})
 }
@@ -43,6 +52,9 @@ func (h *OpenAIGatewayHandler) KlingSubmit(c *gin.Context, endpoint service.Klin
 		return
 	}
 	model := service.KlingRequestModel(body)
+	if service.IsKling45Model(model) {
+		model = service.KlingModel45
+	}
 	switch endpoint {
 	case service.KlingEndpointImage4Generation:
 		model = "kling-image-v4_0"
@@ -57,7 +69,7 @@ func (h *OpenAIGatewayHandler) KlingSubmit(c *gin.Context, endpoint service.Klin
 			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "motion control supports kling-v3 or kling-v2-6")
 			return
 		}
-	case service.KlingEndpointImagesGeneration:
+	case service.KlingEndpointImageEdit, service.KlingEndpointImagesGeneration:
 		if model == "" {
 			model = "kling-v3"
 		}
@@ -110,11 +122,12 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 	isResource := endpoint == service.KlingEndpointElements
 	isCreation := !strings.HasPrefix(string(endpoint), "query") && !isResource
 	var elementRelay int64
-	if isResource || hasKlingElementRefs(body) {
+	libraryMotion := endpoint == service.KlingEndpointMotion && gjson.GetBytes(body, "motion_id").Exists()
+	if isResource || hasKlingElementRefs(body) || libraryMotion {
 		var err error
 		elementRelay, err = h.gatewayService.SingleKlingElementRelay(ctx, apiKey.GroupID)
 		if err != nil {
-			h.errorResponse(c, http.StatusServiceUnavailable, "kling_element_relay_unavailable", "Element library requires one configured Kling relay in this group")
+			h.errorResponse(c, http.StatusServiceUnavailable, "kling_element_relay_unavailable", "Library operations require one configured Kling relay in this group")
 			return
 		}
 	}
@@ -128,7 +141,7 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		zap.String("model", model),
 	)
 	var usage service.KlingRequestUsage
-	var draftSelection *service.AccountSelectionResult
+	var boundSelection *service.AccountSelectionResult
 	if isCreation {
 		if len(body) > 0 {
 			if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIImages, model, body); decision != nil && !decision.AllowNextStage {
@@ -141,6 +154,25 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 			return
 		}
 		var err error
+		if elementRelay != 0 {
+			boundSelection, err = h.selectKlingAccount(ctx, apiKey, subject.UserID, "", model)
+			if err != nil || boundSelection == nil || boundSelection.Account == nil {
+				h.errorResponse(c, 503, "kling_no_eligible_account", "No eligible Kling relay")
+				return
+			}
+			if boundSelection.ReleaseFunc != nil {
+				defer boundSelection.ReleaseFunc()
+			}
+			if boundSelection.Account.ID != elementRelay {
+				h.errorResponse(c, 503, "kling_element_relay_unavailable", "Library relay unavailable")
+				return
+			}
+			ctx, err = h.gatewayService.KlingMediaContext(ctx, boundSelection.Account, body, libraryMotion)
+			if err != nil {
+				h.errorResponse(c, 400, "invalid_reference_media", err.Error())
+				return
+			}
+		}
 		usage, err = service.PrepareKlingUsage(ctx, endpoint, model, body)
 		if err == nil {
 			// video2api must render the tier that is checked and billed.
@@ -166,12 +198,12 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		}
 		if service.IsKlingDraftEndpoint(endpoint) {
 			var ok bool
-			draftSelection, usage.VideoSeconds, ok = h.prepareKlingDraft(ctx, c, apiKey, subject, body)
+			boundSelection, usage.VideoSeconds, ok = h.prepareKlingDraft(ctx, c, apiKey, subject, body)
 			if !ok {
 				return
 			}
-			if draftSelection.ReleaseFunc != nil {
-				defer draftSelection.ReleaseFunc()
+			if boundSelection.ReleaseFunc != nil {
+				defer boundSelection.ReleaseFunc()
 			}
 		}
 		subscription, _ := middleware.GetSubscriptionFromContext(c)
@@ -194,7 +226,7 @@ func (h *OpenAIGatewayHandler) handleKlingResponse(c *gin.Context, endpoint serv
 		}
 		defer inflightDone()
 	}
-	selection := draftSelection
+	selection := boundSelection
 	if selection == nil {
 		selectionID := taskID
 		if isResource {
@@ -494,9 +526,11 @@ func (h *OpenAIGatewayHandler) KlingElements(c *gin.Context) {
 			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "request body must be a JSON object")
 			return
 		}
-		if gjson.GetBytes(body, "video").Exists() {
-			h.errorResponse(c, http.StatusBadRequest, "unsupported_video_element", "Video element duration cannot be verified for billing")
-			return
+		if source := gjson.GetBytes(body, "video"); source.Exists() {
+			if source.Type != gjson.String || service.ValidateKlingElementVideo(c.Request.Context(), source.String()) != nil {
+				h.errorResponse(c, 400, "invalid_reference_video", "Cannot verify video element duration")
+				return
+			}
 		}
 	}
 	h.handleKling(c, service.KlingEndpointElements, id, body, "")

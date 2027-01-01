@@ -11,6 +11,9 @@ import (
 )
 
 func VideoStudioRequestMode(body []byte) string {
+	if gjson.GetBytes(body, "video_mode").String() == "motion" {
+		return "motion"
+	}
 	if gjson.GetBytes(body, "video_mode").String() == "reference" {
 		return "reference"
 	}

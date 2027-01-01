@@ -507,7 +507,7 @@ func isPrepaidKlingTaskRead(c *gin.Context, apiKey *service.APIKey) bool {
 			trimmed = strings.TrimSuffix(trimmed, "/content")
 			reqID = strings.TrimSpace(trimmed)
 		}
-		if strings.HasPrefix(reqID, "kling4:") || strings.HasPrefix(reqID, "klingi2v:") || strings.HasPrefix(reqID, "klingdraft:") {
+		if strings.HasPrefix(reqID, "kling4:") || strings.HasPrefix(reqID, "klingi2v:") || strings.HasPrefix(reqID, "klingdraft:") || strings.HasPrefix(reqID, "klingmotion:") {
 			return true
 		}
 		if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformKling {

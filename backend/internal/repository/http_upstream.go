@@ -218,9 +218,20 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 
 	// 执行请求（按配置对上游 JSON 请求体做 gzip 压缩）
 	client := s.httpClientForUpstreamRequest(entry.client, req)
-	client = s.httpClientWithGzip(client)
-	client = httpClientWithGrokAccessDeniedFallback(client)
-	resp, err := doUpstreamRequest(client, req, s.upstreamDrainTimeout())
+	// A configured private relay must never fall back to plaintext on errors.
+	if req.URL.Scheme == "http" && req.URL.Port() == "8020" {
+		var relay *klingRelayTLS
+		relay, err = localKlingRelay()
+		if err == nil {
+			client, req, err = relay.upgrade(client, req)
+		}
+	}
+	var resp *http.Response
+	if err == nil {
+		client = s.httpClientWithGzip(client)
+		client = httpClientWithGrokAccessDeniedFallback(client)
+		resp, err = doUpstreamRequest(client, req, s.upstreamDrainTimeout())
+	}
 	if err != nil {
 		s.recordOpenAIHTTP2Failure(profile, entry.protocolMode, entry.proxyKey, err)
 		// 请求失败，立即减少计数

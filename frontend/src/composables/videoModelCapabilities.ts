@@ -40,6 +40,8 @@ export interface VideoReferenceLimits {
   multi_shots_required?: boolean
 }
 export interface VideoCapabilities {
+  hdr?: boolean
+  motion_library?: boolean
   durations: number[]
   resolutions: string[]
   default_resolution: string
@@ -66,7 +68,7 @@ export interface VideoCapabilities {
   reference_counts?: number[]
   references?: VideoReferenceLimits
 }
-export type VideoCapabilitySet = Partial<Record<'t2v' | 'i2v' | 'reference' | 'extend', VideoCapabilities>>
+export type VideoCapabilitySet = Partial<Record<'t2v' | 'i2v' | 'reference' | 'motion' | 'extend', VideoCapabilities>>
 function capabilityID(model: string) {
   let id = model.trim().toLowerCase().replace(/_/g, '-')
   if (id === 'muse-video-2.0') return 'muse-video'
@@ -82,7 +84,7 @@ function capabilityID(model: string) {
 export function isKling45(model: string) {
   return capabilityID(model) === 'kling-video-v4-5-preview'
 }
-export function videoCapabilities(model: string, mode: 't2v' | 'i2v' | 'reference' = 't2v', supplied?: VideoCapabilitySet): VideoCapabilities {
+export function videoCapabilities(model: string, mode: 't2v' | 'i2v' | 'reference' | 'motion' = 't2v', supplied?: VideoCapabilitySet): VideoCapabilities {
   const verified = (catalog as Record<string, VideoCapabilitySet>)[capabilityID(model)]?.[mode]
   const upstream = supplied?.[mode]
   const known = upstream || verified

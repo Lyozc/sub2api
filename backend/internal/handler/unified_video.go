@@ -37,7 +37,7 @@ func (h *OpenAIGatewayHandler) UnifiedKlingVideo(c *gin.Context) {
 		return
 	}
 	if service.IsKlingVideoModel(model.String()) {
-		if !gjson.GetBytes(body, "duration").Exists() && !gjson.GetBytes(body, "draft_id").Exists() {
+		if !gjson.GetBytes(body, "duration").Exists() && !gjson.GetBytes(body, "draft_id").Exists() && service.VideoStudioRequestMode(body) != "motion" {
 			body, err = sjson.SetBytes(body, "duration", 5)
 		}
 		if err == nil {

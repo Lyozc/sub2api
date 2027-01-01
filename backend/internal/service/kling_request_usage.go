@@ -62,7 +62,7 @@ func PrepareKlingUsage(ctx context.Context, endpoint KlingEndpoint, model string
 		usage.BillingModel = klingImage4BillingModel(usage.ImageInputSize)
 		return usage, nil
 	}
-	if endpoint == KlingEndpointImagesGeneration {
+	if endpoint == KlingEndpointImagesGeneration || endpoint == KlingEndpointImageEdit {
 		usage.ImageCount = 1
 		if n, other := gjson.GetBytes(body, "n"), gjson.GetBytes(body, "image_count"); n.Exists() && other.Exists() && n.Int() != other.Int() {
 			return usage, errors.New("n and image_count conflict")
@@ -117,12 +117,27 @@ func PrepareKlingUsage(ctx context.Context, endpoint KlingEndpoint, model string
 		if orientation != "image" && orientation != "video" {
 			return usage, errors.New("motion control requires character_orientation image or video")
 		}
-		if err := ValidateVideoReferenceURL(gjson.GetBytes(body, "image_url").String()); err != nil {
-			return usage, errors.New("motion control requires a public image_url")
+		image := gjson.GetBytes(body, "image_url").String()
+		if strings.HasPrefix(image, "data:image/") {
+			if err := validateVideoFrame(image, VideoStudioCapabilities(model)["motion"], "motion image"); err != nil {
+				return usage, err
+			}
+		} else if err := ValidateVideoReferenceURL(image); err != nil {
+			return usage, errors.New("motion control requires a public image_url or an uploaded image")
 		}
-		duration, err := klingReferenceProbe(ctx, gjson.GetBytes(body, "video_url").String())
-		if err != nil {
-			return usage, err
+		var duration float64
+		if gjson.GetBytes(body, "motion_id").Exists() {
+			ms, _ := ctx.Value(klingMotionMS{}).(int64)
+			if ms <= 0 || gjson.GetBytes(body, "video_url").Exists() {
+				return usage, errors.New("motion_id requires verified library metadata and no video_url")
+			}
+			duration = float64(ms) / 1000
+		} else {
+			var err error
+			duration, err = klingReferenceProbe(ctx, gjson.GetBytes(body, "video_url").String())
+			if err != nil {
+				return usage, err
+			}
 		}
 		if duration < 3 || duration > 30.5 || orientation == "image" && duration > 10 {
 			return usage, errors.New("motion source duration outside orientation limits")

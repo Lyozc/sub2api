@@ -558,3 +558,42 @@ func TestKling45DraftAdmissionRequiresFinalPrice(t *testing.T) {
 		}
 	}
 }
+
+func TestKlingBinaryMediaDoesNotCreateBillingReceipt(t *testing.T) {
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		if string(data) != "0000ftypisom" || r.Header.Get("Content-Type") != "video/mp4" || r.ContentLength != 12 || r.URL.Path != "/v1/reference-media" || len(r.Header.Get("X-Kling-Caller")) != 64 || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			t.Error("media request was not relayed intact")
+		}
+		_, _ = io.WriteString(w, `{"code":0,"data":{"kind":"video","url":"https://cdn.example/clip.mp4"}}`)
+	})
+	key := klingRelayKey()
+	for _, tc := range []struct {
+		mime string
+		size int64
+		want int
+	}{{"video/mp4", -1, 411}, {"audio/wav", 0, 413}, {"video/mp4", service.KlingMaxMediaBytes + 1, 413}, {"multipart/form-data", 12, 415}, {"video/mp4", 12, 200}} {
+		c, w := f.context(context.Background(), http.MethodPost, "/kling/v1/reference-media", "0000ftypisom", key)
+		c.Request.ContentLength = tc.size
+		c.Request.Header.Set("Content-Type", tc.mime)
+		f.h.KlingReferenceMedia(c)
+		require.Equal(t, tc.want, w.Code, w.Body.String())
+	}
+	require.Len(t, f.requests, 1)
+}
+
+func TestKlingLiveCatalogAndMapping(t *testing.T) {
+	f := newKlingRelayFixture(t, config.RunModeSimple, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"code":0,"data":{"models":[{"id":"kling-v4","type":"video","capabilities":{"tools":["text_to_video"],"by_tool":{"text_to_video":{"resolution":["1080p"],"imageCount":["1","2"]}}}},{"id":"kling-o1","type":"video"}]}}`)
+	})
+	key := klingRelayKey()
+	key.Group.ModelAllowlist = service.GroupModelAllowlist{Enabled: true, Models: []string{"kling-v4"}}
+	for i := 0; i < 2; i++ {
+		c, w := f.context(context.Background(), http.MethodGet, "/kling/v1/models", "", key)
+		f.h.KlingModels(c)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.Equal(t, "kling-v4", gjson.Get(w.Body.String(), "data.0.id").String())
+		require.Len(t, gjson.Get(w.Body.String(), "data").Array(), 1)
+	}
+	require.Len(t, f.requests, 1)
+}

@@ -139,6 +139,7 @@ docs/*
 !docs/recharge-offers.md
 !docs/build-low-memory.md
 !docs/media-release.md
+!docs/KLING-RELAY-TLS.md
 !docs/agent-resource-safety.md
 !docs/moego-json-batching.md
 !docs/admin-api-keys.md
@@ -181,3 +182,6 @@ issues/
 
 # Site-specific licensed artwork, not for redistribution.
 /frontend/src/components/home/cast/
+
+# Site-specific public TLS leaf for the private Kling relay
+/backend/resources/kling-relay.crt

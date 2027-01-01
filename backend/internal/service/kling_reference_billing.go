@@ -85,7 +85,7 @@ func KlingReferenceDurationSeconds(ctx context.Context, body []byte) (int, error
 }
 
 func sumKlingReferenceSeconds(ctx context.Context, body []byte, omni bool) (int, error) {
-	var sources []string
+	sources, _ := ctx.Value(klingElementSources{}).([]string)
 	for _, item := range gjson.GetBytes(body, "reference_media").Array() {
 		name, raw := item.Get("name").String(), item.Get("url").String()
 		if len(name) < 6 || name[:6] != "video_" {

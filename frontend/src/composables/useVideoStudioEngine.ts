@@ -59,6 +59,7 @@ function toOptions(ids: string[]): VideoModelOption[] {
 }
 
 export interface KlingVideoSettings {
+  hdr?: boolean
   mode: 'std' | 'pro'
   resolution: '' | '480p' | '720p' | '1080p' | '4k'
   sound: '' | 'on' | 'off'
@@ -113,6 +114,7 @@ export interface VideoTask {
   dreaminaContentUnavailable?: boolean
   seconds: number
   resolution: string
+  motion?: KlingMotion
   klingSettings?: KlingVideoSettings
   references?: VideoReferences
   submittedAt: number
@@ -150,6 +152,7 @@ export interface VideoHistoryItem {
   prompt: string
   seconds: number
   resolution: string
+  motion?: KlingMotion
   klingSettings?: KlingVideoSettings
   references?: VideoReferences
   blob: Blob
@@ -223,7 +226,69 @@ export const dreaminaAssetAccept = (kind: string) => dreaminaMimeTypes[kind === 
 function validDreaminaAsset(file: File, kind: keyof typeof dreaminaMimeTypes) {
   return file.size > 0 && file.size <= 32 * 1024 * 1024 && dreaminaMimeTypes[kind].includes(file.type)
 }
+export interface KlingMotion {
+  image: string
+  video: string
+  libraryId: string
+  source: 'clip' | 'library'
+  orientation: 'video' | 'image'
+  keepSound: boolean
+}
+export const newMotion = (): KlingMotion => ({
+  image: '', video: '', libraryId: '', source: 'clip', orientation: 'video', keepSound: false
+})
+export const motionDraft = ref<KlingMotion>(newMotion())
+export const motionEnabled = ref(false)
+export const motionAvailable = computed(() => {
+  const option = selectedOption()
+  return ['kling-v3', 'kling-v2-6'].includes(model.value) && (!option?.capabilities || !!option.capabilities.motion)
+})
+export const motionActive = computed(() => mode.value === 'i2v' && motionEnabled.value && motionAvailable.value)
+export function motionReady() {
+  const draft = motionDraft.value
+  return (publicReferenceURL(draft.image) || /^data:image\/(png|jpeg);base64,/.test(draft.image))
+    && (draft.source === 'clip' ? publicReferenceURL(draft.video)
+      : !!selectedVideoCapabilities().motion_library && /^[a-zA-Z0-9._:-]{1,128}$/.test(draft.libraryId))
+}
+
+async function uploadKlingMedia(file: File, kind: 'video' | 'audio', session: StudioSession, selectedModel: string, group?: number | null) {
+  if (!file.size || file.size > 30 * 1024 * 1024 || !dreaminaMimeTypes[kind].includes(file.type)) throw new Error('klingMediaFormat')
+  const headers: Record<string, string> = { ...sessionAuthHeader(session), 'Content-Type': file.type }
+  if (group) headers['X-Video-Studio-Group'] = String(group)
+  const response = await fetch(api('/api/v1/video-studio/kling/reference-media?model=' + encodeURIComponent(selectedModel)), {
+    method: 'POST', headers, body: file, signal: AbortSignal.timeout(360000)
+  }).catch(() => { throw new Error('klingUploadError') })
+  const result = await response.json().catch(() => null)
+  if (!response.ok || result?.code !== 0 || result?.data?.kind !== kind || !publicReferenceURL(result.data.url)) {
+    throw new Error(response.status === 415 || response.status === 413 ? 'klingMediaFormat' : 'klingUploadError')
+  }
+  return result.data.url as string
+}
+
+export async function addMotionFile(input: HTMLInputElement, field: 'image' | 'video') {
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || preparingFirstFrame.value || !motionActive.value) return
+  const session = currentSession(), version = ++imagePreparationVersion
+  const draft = motionDraft.value, name = model.value, group = modelGroupId.value
+  preparingFirstFrame.value = true
+  try {
+    const url = field === 'video' ? await uploadKlingMedia(file, 'video', session, name, group)
+      : await fileToDataUrl(await prepareVideoFirstFrame(file, selectedVideoCapabilities(), false))
+    if (isCurrentSession(session) && version === imagePreparationVersion && name === model.value && group === modelGroupId.value && motionActive.value) {
+      draft[field] = url
+    }
+  } catch (err) {
+    if (isCurrentSession(session) && version === imagePreparationVersion) appStore().showError(t('videoStudio.' +
+      (field === 'image' ? 'imageFormatError' : err instanceof Error && err.message === 'klingMediaFormat' ? 'klingMediaFormat' : 'klingUploadError')))
+  } finally {
+    if (version === imagePreparationVersion) preparingFirstFrame.value = false
+  }
+}
+
 export function clearKlingReferences() {
+  motionEnabled.value = false
+  motionDraft.value = newMotion()
   imagePreparationVersion++
   preparingFirstFrame.value = false
   const draft = klingReferences.value
@@ -296,7 +361,7 @@ export async function addKlingReferenceFiles(files: File[], kind = 'image', repl
   try {
     const existing=activeKlingReferences()
     const isMedia = kind === 'video' || kind === 'audio'
-    if (isMedia && !usesDreaminaVideo.value) return false
+    if (isMedia && !usesDreaminaVideo.value && !/^kling/i.test(selectedModel)) return false
     if (replace && ['input','tail_image'].includes(kind)) existing.images=existing.images.filter(item=>item.name !== kind)
     const current = isMedia ? existing.media : existing.images
     const slots = kind === 'video' ? caps.references.video_slots : kind === 'audio' ? caps.references.audio_slots : caps.references.image_slots
@@ -306,6 +371,12 @@ export async function addKlingReferenceFiles(files: File[], kind = 'image', repl
       if (!slot) throw new Error('referenceLimitExceeded')
       names.add(slot)
       if (usesDreaminaVideo.value && !validDreaminaAsset(file, isMedia ? kind as 'video' | 'audio' : 'image')) throw new Error('dreaminaReferenceError')
+      if (isMedia && !usesDreaminaVideo.value) {
+        if (version !== imagePreparationVersion || !isCurrentSession(session) || selectedModel !== model.value || selectedGroup !== modelGroupId.value) return false
+        const url = await uploadKlingMedia(file, kind, session, selectedModel, selectedGroup)
+        added.push({ name: slot, url })
+        continue
+      }
       const accepted=isMedia ? file : await prepareVideoFirstFrame(file,frameLimits(caps,slot),videoFrameAcceptsWebp(selectedModel))
       added.push({ name:slot,file:accepted,url:'' })
     }
@@ -422,9 +493,11 @@ export const preparingFirstFrame = ref(false)
 let imagePreparationVersion = 0
 export function selectedVideoCapabilities() {
   const option = models.value.find(o => o.id === model.value && (modelGroupId.value == null || o.group_id === modelGroupId.value))
+  if (motionActive.value) return videoCapabilities(model.value, 'motion', option?.capabilities)
   return videoCapabilities(model.value, mode.value === 'i2v' && hasKlingReferenceControls() && klingReferences.value.mode === 'reference' ? 'reference' : mode.value, option?.capabilities)
 }
 export async function addRefImages(incoming: File[], replace = false) {
+  if (motionActive.value) return false
   if (hasKlingReferenceControls()) return addKlingReferenceFiles(incoming, klingReferences.value.mode === 'reference' ? 'image' : 'input', replace)
   const file = incoming.find(f => f.type.startsWith('image/'))
   if (!file) return false
@@ -471,6 +544,14 @@ function frameLimits(caps: VideoCapabilities, slot: string) {
 }
 
 async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
+  if (task.motion) {
+    const motion = task.motion
+    return postVideoTask(task, {
+      model: task.model, prompt: task.prompt, video_mode: 'motion', image_url: motion.image,
+      ...(motion.source === 'library' ? { motion_id: motion.libraryId } : { video_url: motion.video }),
+      character_orientation: motion.orientation, resolution: task.resolution || '720p', keep_original_sound: motion.keepSound
+    })
+  }
   if (task.upgradeFrom) {
     return postVideoTask(task, { model: task.model, draft_id: task.upgradeFrom, resolution: '1080p' })
   }
@@ -490,6 +571,7 @@ async function submitTask(task: VideoTask): Promise<{ remoteId: string }> {
   if (/^kling/i.test(task.model)) {
     const settings = task.klingSettings || defaultKlingSettings()
     payload.resolution = settings.resolution || caps.default_resolution
+    if (settings.hdr) payload.hdr = 'hdr'
     if (caps.modes.includes(settings.mode)) payload.mode = settings.mode
     if (caps.sound && settings.sound) payload.sound = settings.sound === 'on' && !videoAudioAllowed(caps,selectedResolution) ? 'off' : settings.sound
     if (caps.negative_prompt && settings.negativePrompt) payload.negative_prompt = settings.negativePrompt
@@ -554,8 +636,12 @@ async function postVideoTask(task: VideoTask, payload: Record<string, unknown>):
     const remoteId = body?.id || body?.request_id || body?.task_id
     if (!remoteId) throw new Error(t('videoStudio.submitFailed'))
     task.submissionUnconfirmed = false
-    if (isKling45(task.model) && body?.warnings?.length) task.billingNote = body.warnings.join(' · ')
-    if (body?.billable_duration_seconds && task.references?.media.some(item=>item.name.startsWith('video_'))) { task.billableDuration=body.billable_duration_seconds; task.billingNote=t('videoStudio.referenceBillableDuration',{ seconds:body.billable_duration_seconds }) }
+    if (/^kling/i.test(task.model) && body?.warnings?.length) task.billingNote = body.warnings.join(' · ')
+    if (body?.billable_duration_seconds && (task.motion || task.references?.media.some(item => item.name.startsWith('video_')))) {
+      task.billableDuration = body.billable_duration_seconds
+      if (task.motion) task.seconds = body.billable_duration_seconds
+      else if (!task.requestedOutputs) task.billingNote = t('videoStudio.referenceBillableDuration', { seconds: task.billableDuration })
+    }
     return { remoteId }
   } finally {
     window.clearTimeout(timer)
@@ -995,7 +1081,7 @@ async function runTask(task: VideoTask) {
       if (phase === 'done') {
         // 视频已生成并计费:下载失败只影响取片,不把上游任务整个判死
         task.upstreamDone = true
-        const delivered = isKling45(task.model) ? klingOutputs(task, statusRaw) : [task]
+        const delivered = isKling45(task.model) || task.requestedOutputs ? klingOutputs(task, statusRaw) : [task]
         if (task.provider === 'flow') task.canExtend = statusRaw.can_extend === true
         tasks.value = [...tasks.value]
         await Promise.resolve(taskPersister?.()).catch(() => {
@@ -1069,11 +1155,13 @@ function klingOutputs(task: VideoTask, status: TaskStatus) {
   if (status.warnings?.length) task.billingNote = status.warnings.join(' · ')
   const outputs = status.outputs?.slice(0, task.requestedOutputs ?? 1)
   if (!outputs?.length) return [task]
+  const perOutput = task.billableDuration && task.requestedOutputs ? task.billableDuration / task.requestedOutputs : task.billableDuration
   const delivered = outputs.map((output, index) => {
     const row = index === 0 ? task : reactive<VideoTask>({
       ...task, taskId: Number.parseInt(studioId().replace(/-/g, '').slice(0, 13), 16),
       submittedAt: task.submittedAt + index, submissionKey: undefined, requestedOutputs: undefined
     })
+    row.billableDuration = perOutput
     row.outputIndex = index
     row.draftId = row.resolution === '480p' && output.expires_at ? output.id : undefined
     row.draftExpiresAt = row.draftId ? output.expires_at : undefined
@@ -1157,7 +1245,8 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
     appStore().showError(t('videoStudio.invalidModelDuration'))
     return []
   }
-  const n = overrideQuantity ?? quantity.value
+  if (motionActive.value && !motionReady()) { appStore().showError(t('videoStudio.motionRequired')); return [] }
+  const n = motionActive.value ? 1 : overrideQuantity ?? quantity.value
   if (!validVideoQuantity(n) || (usesDreaminaVideo.value && n !== 1)) {
     appStore().showError(t('videoStudio.outputHint'))
     return []
@@ -1174,20 +1263,20 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
     || (modelGroupId.value == null ? models.value.find(o => o.id === model.value) : undefined)
   if (modelGroupId.value != null && !selectedOption) { appStore().showError(t('videoStudio.chooseModel')); return [] }
   if (Array.from(prompt.value.trim()).length > caps.prompt_max) { appStore().showError(t('videoStudio.promptTooLong',{ max: caps.prompt_max })); return [] }
-  const references = mode.value === 'i2v' && hasKlingReferenceControls() ? activeKlingReferences() : undefined
+  const references = !motionActive.value && mode.value === 'i2v' && hasKlingReferenceControls() ? activeKlingReferences() : undefined
   if (references) {
     const error=selectedReferenceError(references,caps)
     if (error) { appStore().showError(t(`videoStudio.${error}`)); return [] }
   }
   const promptText = prompt.value.trim()
-  const batch = isKling45(model.value) && n > 1 && n <= (caps.max_outputs ?? 1)
+  const batch = /^kling/i.test(model.value) && n > 1 && n <= (caps.max_outputs ?? 1)
   let submissionKeys: string[]
   try { submissionKeys = Array.from({ length: batch ? 1 : n }, videoSubmissionKey) }
   catch (error) { appStore().showError(errText(error)); return [] }
   const created: VideoTask[] = []
   const owner = sessionOwnerKey()
   const batchEpoch = sessionEpoch
-  const refImage = mode.value === 'i2v' ? refImages.value[0]?.file : undefined
+  const refImage = !motionActive.value && mode.value === 'i2v' ? refImages.value[0]?.file : undefined
   const effResolution = (/^kling/i.test(model.value) ? klingSettings.value.resolution : resolution.value) || caps.default_resolution
   const isProMode = selectedOption?.platform === 'kling' && caps.modes.includes(klingSettings.value.mode) && klingSettings.value.mode === 'pro'
   const rawPriceTable = isProMode ? selectedOption?.pro_unit_prices : selectedOption?.unit_prices
@@ -1199,6 +1288,7 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
   }
   for (let i = 0; i < submissionKeys.length; i++) {
     const task = reactive<VideoTask>({
+      motion: motionActive.value ? { ...motionDraft.value } : undefined,
       requestedOutputs: batch ? n : undefined,
       taskId: Number.parseInt(studioId().replace(/-/g, '').slice(0, 13), 16),
       remoteId: '',
@@ -1211,6 +1301,7 @@ export function submitBatch(conversationId?: string, overrideQuantity?: number):
       seconds: seconds.value,
       resolution: /^kling/i.test(model.value) ? klingSettings.value.resolution : resolution.value,
       klingSettings: /^kling/i.test(model.value) ? {
+        ...(caps.hdr && klingSettings.value.hdr && ['1080p', '4k'].includes(effResolution) ? { hdr: true } : {}),
         mode: caps.modes.includes(klingSettings.value.mode) ? klingSettings.value.mode : 'std',
         resolution: klingSettings.value.resolution,
         sound: caps.sound ? klingSettings.value.sound : '',
@@ -1372,6 +1463,7 @@ async function saveHistory(task: VideoTask) {
     prompt: task.prompt,
     seconds: task.seconds,
     resolution: task.resolution,
+    motion: task.motion ? { ...task.motion } : undefined,
     klingSettings: task.klingSettings ? { ...task.klingSettings } : undefined,
     blob: task.blob,
     sizeMB: Number((task.blob.size / 1024 / 1024).toFixed(1)),

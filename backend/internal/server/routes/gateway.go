@@ -521,12 +521,20 @@ func RegisterGatewayRoutes(
 	rootRoute(http.MethodGet, "/videos/:request_id/content", bodyLimit, videoContentHandler)
 
 	// Kling 官方兼容层使用独立前缀，避免与 Grok 的 /v1/videos/* 契约冲突。
+	r.POST("/kling/v1/reference-media", middleware.RequestBodyLimit(min(cfg.Gateway.MaxBodySize, service.KlingMaxMediaBytes)), clientRequestID, opsErrorLogger, endpointNorm, middleware.ForcePlatform(service.PlatformKling), gin.HandlerFunc(apiKeyAuth), requireGroupAnthropic, h.OpenAIGateway.KlingReferenceMedia)
 	kling := r.Group("/kling/v1")
 	kling.Use(bodyLimit, clientRequestID, opsErrorLogger, endpointNorm,
 		middleware.ForcePlatform(service.PlatformKling), gin.HandlerFunc(apiKeyAuth),
 		billableUsageResponse, groupModelAllowlist, rejectConflictingFields, requireGroupAnthropic)
 	{
 		kling.GET("/models", h.OpenAIGateway.KlingModels)
+		kling.GET("/videos/:task_id", func(c *gin.Context) { h.OpenAIGateway.KlingQuery(c, service.KlingEndpointQueryVideoTask) })
+		kling.GET("/images/:task_id", func(c *gin.Context) { h.OpenAIGateway.KlingQuery(c, service.KlingEndpointQueryImageTask) })
+		kling.POST("/images/image2image", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointImageEdit) })
+		kling.POST("/images/text2image", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointImagesGeneration) })
+		for _, name := range []string{"image2image", "text2image"} {
+			kling.GET("/images/"+name+"/:task_id", func(c *gin.Context) { h.OpenAIGateway.KlingQuery(c, service.KlingEndpointQueryImageGeneration) })
+		}
 		kling.POST("/image-generation/kling-4.0", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointImage4Generation) })
 		kling.POST("/text-to-video/kling-4.0-flash", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointFlashText) })
 		kling.POST("/image-to-video/kling-4.0-flash", func(c *gin.Context) { h.OpenAIGateway.KlingSubmit(c, service.KlingEndpointFlashImage) })

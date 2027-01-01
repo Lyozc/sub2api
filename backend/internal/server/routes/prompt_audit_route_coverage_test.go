@@ -54,14 +54,15 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/x_search":                 {"gateway_web_search.go"},
 	}
 	excluded := map[string]string{
+		"/kling/v1/reference-media":               "Binary media only. The generation endpoint audits the prompt when the URL is used.",
 		"/images/generations/:request_id/approve": "only the credit ceiling for the image quote audited in DreaminaQuote",
-		"/videos/assets":              "binary image, audio or video reference only. DreaminaQuote audits the generation prompt",
-		"/videos/:request_id/approve": "accepts only the credit ceiling for a stored Dreamina quote already audited at creation",
-		"/messages/count_tokens":      "tokenization only; it does not execute a model request",
-		"/images/batches/:id/cancel":  "control-plane cancellation with no user prompt",
-		"/stt":                        "speech transcription is not a text-generation prompt",
-		"/custom-voices":              "voice profile management has no model prompt",
-		"/files":                      "temporary MP4 staging upload only; prompt inspection occurs on the referencing model request",
+		"/videos/assets":                          "binary image, audio or video reference only. DreaminaQuote audits the generation prompt",
+		"/videos/:request_id/approve":             "accepts only the credit ceiling for a stored Dreamina quote already audited at creation",
+		"/messages/count_tokens":                  "tokenization only; it does not execute a model request",
+		"/images/batches/:id/cancel":              "control-plane cancellation with no user prompt",
+		"/stt":                                    "speech transcription is not a text-generation prompt",
+		"/custom-voices":                          "voice profile management has no model prompt",
+		"/files":                                  "temporary MP4 staging upload only; prompt inspection occurs on the referencing model request",
 	}
 
 	unclassified := make([]string, 0)

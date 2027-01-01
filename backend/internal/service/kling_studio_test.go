@@ -275,8 +275,11 @@ func TestBuildKlingStudioRequestKling45(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "16:9", gjson.GetBytes(body, "aspect_ratio").String())
 	require.False(t, gjson.GetBytes(body, "video_count").Exists())
+	_, body, _, err = BuildKlingStudioRequest([]byte(`{"model":"kling-v3","prompt":"cat","video_count":2}`))
+	require.NoError(t, err)
+	require.Equal(t, int64(2), gjson.GetBytes(body, "video_count").Int())
 	for _, request := range []string{
-		`{"model":"kling-v3","prompt":"cat","video_count":2}`,
+		`{"model":"kling-v3","prompt":"cat","video_count":5}`,
 		`{"model":"kling-v4-5-preview","prompt":"cat","video_count":5}`,
 		`{"model":"kling-v4-5-preview","prompt":"cat","video_count":"2"}`,
 		`{"model":"kling-v4-5-preview","prompt":"cat","video_count":1.5}`,

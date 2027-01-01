@@ -49,6 +49,9 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
 		return "", nil, "", errors.New("request body must be a JSON object")
 	}
+	if gjson.GetBytes(body, "video_mode").String() == "motion" {
+		return buildKlingMotionRequest(body)
+	}
 	if err := ValidateVideoReferences(body); err != nil {
 		return "", nil, "", err
 	}
@@ -83,7 +86,7 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 		if int(value.Int()) > max(1, caps.MaxOutputs) {
 			return "", nil, "", fmt.Errorf("video_count is not supported by %s", model)
 		}
-		if caps.MaxOutputs > 0 {
+		if caps.MaxOutputs > 0 && value.Int() > 1 {
 			count = int(value.Int())
 		}
 	}
@@ -95,7 +98,7 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 			endpoint = KlingEndpointText2Video
 		}
 		payload := map[string]any{"model_name": model, "prompt": prompt, "duration": strconv.Itoa(KlingRequestDurationSeconds(body)), "mode": "std"}
-		for _, field := range []string{"video_mode", "reference_images", "reference_media", "keep_original_sound", "prefer_multi_shots", "resolution", "sound", "negative_prompt", "cfg_scale", "mode", "aspect_ratio"} {
+		for _, field := range []string{"hdr", "video_mode", "reference_images", "reference_media", "keep_original_sound", "prefer_multi_shots", "resolution", "sound", "negative_prompt", "cfg_scale", "mode", "aspect_ratio"} {
 			if value := gjson.GetBytes(body, field); value.Exists() {
 				payload[field] = value.Value()
 			}
@@ -199,6 +202,16 @@ func BuildKlingStudioRequest(body []byte) (KlingEndpoint, []byte, string, error)
 			payload["resolution"] = resolution.String()
 		}
 	}
+	if hdr := gjson.GetBytes(body, "hdr"); hdr.Exists() {
+		if hdr.String() != "hdr" || VideoCapabilityModelID(model) != "kling-video-v4-0" {
+			return "", nil, "", errors.New("HDR requires Kling 4.0")
+		}
+		if native4 {
+			kling4Settings["dynamic_range"] = "hdr"
+		} else {
+			payload["hdr"] = "hdr"
+		}
+	}
 	for _, field := range []string{"mode", "sound", "negative_prompt", "cfg_scale"} {
 		value := gjson.GetBytes(body, field)
 		if !value.Exists() {
@@ -252,6 +265,8 @@ func KlingStudioTaskID(endpoint KlingEndpoint, taskID string) string {
 	switch endpoint {
 	case KlingEndpointKling4Text, KlingEndpointKling4Image, KlingEndpointQueryKling4:
 		return "kling4:" + taskID
+	case KlingEndpointMotion, KlingEndpointQueryMotion:
+		return "klingmotion:" + taskID
 	case KlingEndpointDraftToVideo, KlingEndpointQueryDraftToVideo:
 		return "klingdraft:" + taskID
 	case KlingEndpointImage2Video, KlingEndpointQueryImage:
@@ -265,6 +280,8 @@ func ParseKlingStudioTaskID(id string) (KlingEndpoint, string, error) {
 	endpoint := KlingEndpointQueryVideo
 	if strings.HasPrefix(id, "kling4:") {
 		endpoint, id = KlingEndpointQueryKling4, strings.TrimPrefix(id, "kling4:")
+	} else if strings.HasPrefix(id, "klingmotion:") {
+		endpoint, id = KlingEndpointQueryMotion, strings.TrimPrefix(id, "klingmotion:")
 	} else if strings.HasPrefix(id, "klingdraft:") {
 		endpoint, id = KlingEndpointQueryDraftToVideo, strings.TrimPrefix(id, "klingdraft:")
 	} else if strings.HasPrefix(id, "klingi2v:") {

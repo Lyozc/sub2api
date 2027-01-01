@@ -65,9 +65,9 @@ describe('video model resolution limits', () => {
     ['kling-v3.0-omni', ['', '720p', '1080p', '4k']],
     ['kling-video-v3_0_turbo', ['720p', '1080p']],
     ['kling-v4-5-preview', ['480p', '1080p']],
-    ['kling-v4', ['', '720p', '1080p']],
-    ['kling-v4-0', ['', '720p', '1080p']],
-    ['kling-4.0', ['', '720p', '1080p']],
+    ['kling-v4', ['', '720p', '1080p','4k']],
+    ['kling-v4-0', ['', '720p', '1080p','4k']],
+    ['kling-4.0', ['', '720p', '1080p','4k']],
     ['kling-v4-flash', ['', '720p']],
     ['kling-v4.0-flash', ['', '720p']],
     ['kling-video-v4_0_flash', ['', '720p']],
@@ -79,7 +79,7 @@ describe('video model resolution limits', () => {
   it('preserves compatible selections and resets stale settings to a supported value', () => {
     expect(compatibleVideoResolution('grok-imagine-video', '1080p')).toBe('720p')
     expect(compatibleVideoResolution('grok-imagine-video-1.5', '1080p')).toBe('1080p')
-    expect(compatibleVideoResolution('kling-v4', '4k')).toBe('720p')
+    expect(compatibleVideoResolution('kling-v4', '4k')).toBe('4k')
     expect(compatibleVideoResolution('kling-v4-flash', '1080p')).toBe('720p')
     expect(compatibleVideoResolution('kling-v3', '4k')).toBe('4k')
     expect(compatibleVideoResolution('kling-v4-flash', '')).toBe('')

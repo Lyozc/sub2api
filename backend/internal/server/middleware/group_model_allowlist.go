@@ -41,7 +41,7 @@ func GroupModelAllowlist() gin.HandlerFunc {
 			return
 		}
 
-		if isResponsesWebSocketRoute(c) || isStagedFilesUploadRoute(c) {
+		if isResponsesWebSocketRoute(c) || isStagedFilesUploadRoute(c) || c.FullPath() == "/api/v1/video-studio/kling/reference-media" {
 			// Responses WS 长连接由 ResponsesWebSocket 校验首帧与每个 response.create；
 			// /v1/files 仅流式暂存媒体且不携带 model，模型准入在引用该文件的推理请求上执行。
 			c.Next()
@@ -72,7 +72,7 @@ func GroupModelAllowlist() gin.HandlerFunc {
 
 		blocked := ""
 		for _, candidate := range models {
-			if (c.FullPath() == "/v1/videos" || c.FullPath() == "/api/v1/video-studio/generations") &&
+			if (strings.HasPrefix(c.FullPath(), "/kling/v1/") || c.FullPath() == "/v1/videos" || c.FullPath() == "/api/v1/video-studio/generations") &&
 				(apiKey.Group.Platform == service.PlatformKling || apiKey.Group.Platform == service.MediaVideo) && service.IsKling45Model(candidate) {
 				candidate = service.KlingModel45
 			}

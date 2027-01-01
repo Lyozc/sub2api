@@ -155,7 +155,7 @@ func RegisterVideoStudioRoutes(
 			c.Next()
 		}
 		validateFields := rejectConflictingFields
-		if canonicalPath == "/dreamina/v1/assets" {
+		if canonicalPath == "/dreamina/v1/assets" || canonicalPath == "/kling/v1/reference-media" {
 			validateFields = func(c *gin.Context) { c.Next() }
 		}
 		return []gin.HandlerFunc{
@@ -176,6 +176,7 @@ func RegisterVideoStudioRoutes(
 		studio.GET("/models", func(c *gin.Context) {
 			h.Gateway.VideoStudioModels(c, apiKeyService, h.OpenAIGateway)
 		})
+		studio.POST("/kling/reference-media", relayWithLimit("/kling/v1/reference-media", "", middleware.RequestBodyLimit(min(cfg.Gateway.MaxBodySize, service.KlingMaxMediaBytes)), h.OpenAIGateway.KlingReferenceMedia)...)
 		studio.POST("/generations", relay(handler.EndpointVideos, "", func(c *gin.Context) { handler.VideoStudioGenerationOnce(c, videoTarget) })...)
 		studio.GET("/submissions/:submission_id", handler.VideoStudioSubmission)
 		studio.GET("/tasks/:request_id", relay("/v1/videos", "", videoStatusTarget)...)

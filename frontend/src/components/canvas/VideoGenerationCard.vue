@@ -98,7 +98,7 @@
       <p class="card-prompt" :title="task.prompt">{{ task.prompt }}</p>
       <div class="card-meta">
         <span
-          >{{ task.seconds }}s · {{ aspectLabel
+          >{{ task.motion ? t('videoStudio.motionMode') : task.seconds + 's' }} · {{ task.motion ? (task.billableDuration ? task.billableDuration + 's' : t('videoStudio.motionBySource')) : aspectLabel
           }}<template v-if="actualResolution || resultSettings">
             · {{ actualResolution || resultSettings }}</template
           ></span
@@ -460,7 +460,7 @@ const billedCostLabel = computed(() => {
   }
   if (typeof task.unitPrice === 'number' && Number.isFinite(task.unitPrice)) {
     const hasUnverifiedVideoRef = task.references?.media.some(item => item.name.startsWith('video_')) && !task.billableDuration
-    if (hasUnverifiedVideoRef) return ''
+    if (hasUnverifiedVideoRef || (task.motion && !task.billableDuration)) return ''
     const duration = task.billableDuration ?? task.seconds
     const cost = formatCardUsd(task.unitPrice * duration)
     return cost ? t('videoStudio.billedCost', { cost }) : ''

@@ -141,3 +141,54 @@ func TestKlingVideoMultiplicity(t *testing.T) {
 	_, err := PrepareKlingUsage(context.Background(), KlingEndpointMotion, "kling-v3", []byte(`{"video_count":2}`))
 	require.Error(t, err)
 }
+
+func TestKlingMotionBilledUsingTrustedMetadata(t *testing.T) {
+	body := []byte(`{"model":"kling-v3","video_mode":"motion","motion_id":"demo","image_url":"https://cdn.example/a.png","character_orientation":"video","resolution":"720p"}`)
+	ep, raw, model, err := BuildKlingStudioRequest(body)
+	require.NoError(t, err)
+	require.Equal(t, KlingEndpointMotion, ep)
+	_, err = PrepareKlingUsage(context.Background(), ep, model, raw)
+	require.Error(t, err)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v1/motions/demo", r.URL.Path)
+		_, _ = w.Write([]byte(`{"code":0,"data":{"duration_ms":10400}}`))
+	}))
+	defer server.Close()
+	a := &Account{Platform: PlatformKling, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "ak|sk", "base_url": server.URL}}
+	s := &OpenAIGatewayService{}
+	ctx, err := s.KlingMediaContext(context.Background(), a, raw, true)
+	require.NoError(t, err)
+	u, err := PrepareKlingUsage(ctx, ep, model, raw)
+	require.NoError(t, err)
+	require.Equal(t, 11, u.VideoSeconds)
+	_, err = PrepareKlingUsage(ctx, ep, model, []byte(strings.ReplaceAll(string(raw), `"video"`, `"image"`)))
+	require.Error(t, err)
+	q, id, err := ParseKlingStudioTaskID(KlingStudioTaskID(ep, "task"))
+	require.NoError(t, err)
+	require.Equal(t, KlingEndpointQueryMotion, q)
+	require.Equal(t, "task", id)
+}
+
+func TestKlingElementDurationFromScopedLibrary(t *testing.T) {
+	orig := klingReferenceProbe
+	t.Cleanup(func() { klingReferenceProbe = orig })
+	klingReferenceProbe = func(_ context.Context, url string) (float64, error) {
+		require.Equal(t, "https://cdn.example/asset.mp4", url)
+		return 3.7, nil
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "caller", r.Header.Get("X-Kling-Caller"))
+		_, _ = w.Write([]byte(`{"code":0,"data":[{"id":"el-a","status":"ready","type":"video","video":"https://cdn.example/asset.mp4"}]}`))
+	}))
+	defer server.Close()
+	s := &OpenAIGatewayService{}
+	a := &Account{Platform: PlatformKling, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "ak|sk", "base_url": server.URL}}
+	body := []byte(`{"duration":5,"elements":[{"id":"el-a","bindName":"actor"}]}`)
+	ctx, err := s.KlingMediaContext(WithKlingCaller(context.Background(), "caller"), a, body, false)
+	require.NoError(t, err)
+	u, err := PrepareKlingUsage(ctx, KlingEndpointImage2Video, "kling-v4", body)
+	require.NoError(t, err)
+	require.Equal(t, 9, u.VideoSeconds)
+	_, err = s.KlingMediaContext(ctx, a, []byte(`{"elements":[{"id":"not-owned"}]}`), false)
+	require.Error(t, err)
+}

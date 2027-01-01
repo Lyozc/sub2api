@@ -7,7 +7,7 @@ import { emptySnapshot, snapshotDelta, hasSnapshotChanges, videoSnapshotStorage,
 export type { VideoConversation } from './videoSnapshot'
 import { sessionOwnerKey } from './studioSession'
 import {
-  tasks, history, prompt, model, modelGroupId, seconds, resolution, videoSize, klingSettings, defaultKlingSettings,
+  tasks, history, prompt, model, modelGroupId, seconds, resolution, videoSize, klingSettings, defaultKlingSettings, motionDraft, motionEnabled,
   clearKlingReferences, restoreKlingReferences, mode, refImages, removeRefImage, addRefImages, submitBatch, loadHistory, removeTask, archiveVideoTask, resumeVideoTask, registerVideoTaskPersistence,
   deletedVideoAssetIds, isVideoTaskRunning, type VideoTask,
 } from './useVideoStudioEngine'
@@ -35,7 +35,7 @@ function captureSnapshot(): Snapshot {
     activeId: activeConversationId.value,
     tasks: tasks.value.filter(task => task.conversationId).map(task => {
       const { blob: _blob, videoUrl: _url, owner: _owner, sessionEpoch: _epoch, ...saved } = toRaw(task)
-      return { ...saved, dreaminaAssetIds: saved.dreaminaAssetIds?.slice(), references: copyVideoReferences(saved.references), klingSettings: saved.klingSettings ? { ...toRaw(saved.klingSettings) } : undefined, refImage: saved.refImage ? toRaw(saved.refImage) : undefined }
+      return { ...saved, motion: saved.motion ? { ...saved.motion } : undefined, dreaminaAssetIds: saved.dreaminaAssetIds?.slice(), references: copyVideoReferences(saved.references), klingSettings: saved.klingSettings ? { ...toRaw(saved.klingSettings) } : undefined, refImage: saved.refImage ? toRaw(saved.refImage) : undefined }
     }),
   }
 }
@@ -146,7 +146,8 @@ export async function reuseVideoTask(task: VideoTask) {
   while (refImages.value.length) removeRefImage(0)
   if (task.refImage) await addRefImages([task.refImage])
   if (task.references) restoreKlingReferences(task.references)
-  mode.value = task.refImage || task.references ? 'i2v' : 't2v'
+  if (task.motion) { motionDraft.value = { ...task.motion }; motionEnabled.value = true }
+  mode.value = task.motion || task.refImage || task.references ? 'i2v' : 't2v'
 }
 
 export function initVideoConversations(): Promise<void> {
@@ -213,7 +214,7 @@ export function importVideoHistory() {
         taskId: item.taskId || item.id, historyId: item.id, remoteId: item.remoteId || '', canExtend: item.canExtend, conversationId: id,
         draftId: item.draftId, draftExpiresAt: item.draftExpiresAt, upgradeFrom: item.upgradeFrom, outputIndex: item.outputIndex,
         status: 'done', prompt: item.prompt, model: item.model, provider: item.provider, seconds: item.seconds,
-        resolution: item.resolution, klingSettings: item.klingSettings, submittedAt: item.ts, videoUrl: URL.createObjectURL(item.blob),
+        resolution: item.resolution, motion: item.motion, klingSettings: item.klingSettings, submittedAt: item.ts, videoUrl: URL.createObjectURL(item.blob),
         groupId: item.groupId, videoSize: item.videoSize, refImage: item.refImage, mode: item.mode, references: copyVideoReferences(item.references), billableDuration: item.billableDuration, billingNote: item.billingNote,
       })
   }

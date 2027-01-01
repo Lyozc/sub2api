@@ -82,7 +82,7 @@ func TestVideoStudioRequestCapabilities(t *testing.T) {
 		{`{"model":"kling-v4","duration":5,"prompt":"ocean","sound":"on"}`, true},
 		{`{"model":"kling-v4","duration":5,"prompt":"ocean","cfg_scale":0.5}`, false},
 		{`{"model":"kling-v4","duration":5,"prompt":"ocean","negative_prompt":"blur"}`, false},
-		{`{"model":"kling-v4","duration":5,"prompt":"ocean","resolution":"4k"}`, false},
+		{`{"model":"kling-v4","duration":5,"prompt":"ocean","resolution":"4k"}`, true},
 		{`{"model":"kling-v3","duration":15,"prompt":"ocean","resolution":"4k"}`, true},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
@@ -233,7 +233,7 @@ func TestVideoStudioKling45Parameters(t *testing.T) {
 	}
 	// Models without these declarations reject them instead of dropping them.
 	for _, body := range []string{
-		`{"model":"kling-v3","duration":5,"prompt":"ocean","video_count":2}`,
+		`{"model":"kling-v3","duration":5,"prompt":"ocean","video_count":5}`,
 		`{"model":"kling-v4","duration":5,"prompt":"ocean","aspect_ratio":"auto"}`,
 		`{"model":"kling-v2-6","duration":5,"prompt":"","image":{"url":"` + frame + `"}}`,
 		`{"model":"kling-v2-6","duration":5,"prompt":"ocean","image":{"url":"` + frame + `"},"image_tail":"` + frame + `"}`,

@@ -61,6 +61,10 @@ func ValidateVideoStudioRequest(body []byte) error {
 	}
 	model := gjson.GetBytes(body, "model").String()
 	mode := VideoStudioRequestMode(body)
+	if mode == "motion" {
+		_, _, _, err := buildKlingMotionRequest(body)
+		return err
+	}
 	if err := ValidateVideoReferences(body); err != nil {
 		return err
 	}

@@ -32,6 +32,8 @@ func KlingImageCapabilities(model string) *StudioImageCapabilities {
 	case "kling-image-v3_0", "gemini-3.1-flash-image", "gemini-3-pro-image", "gpt-image-2", "gpt-image-2.5":
 		caps.Resolutions = []string{"1k", "2k", "4k"}
 		caps.Ratios = append(caps.Ratios, "4:5", "5:4", "auto")
+	case "kolors-v2-1":
+		caps.Resolutions = []string{"1k"}
 	case "kolors", "kolors-v3", "kolors-v3.0", "kolors-3.0", "kolors-v3-0", "kolors-3.0-omni", "kling-image-o1":
 		caps.Resolutions = []string{"1k", "2k"}
 	default:

@@ -92,9 +92,9 @@ function addURL() { if (addKlingReferenceURL(url.value, kind.value)) url.value =
       <select id="video-reference-kind" v-model="kind" data-testid="video-reference-kind" :disabled="preparingFirstFrame || !options.length">
         <option v-for="option in options" :key="option.value" :value="option.value">{{ t(`videoStudio.${option.label}`) }}</option>
       </select>
-      <label v-if="(usesDreaminaVideo || !['video', 'audio'].includes(kind)) && options.length" class="reference-upload">
-        {{ t(usesDreaminaVideo ? 'videoStudio.dreaminaUploadReference' : 'videoStudio.uploadReferences') }}
-        <input type="file" :accept="usesDreaminaVideo ? dreaminaAssetAccept(kind) : 'image/png,image/jpeg,image/webp'" :multiple="kind !== 'input' && kind !== 'tail_image'" :disabled="preparingFirstFrame" :aria-label="t(usesDreaminaVideo ? 'videoStudio.dreaminaUploadReference' : 'videoStudio.uploadReferences')" @change="upload" />
+      <label v-if="(usesDreaminaVideo || !usesFlowVideo || !['video', 'audio'].includes(kind)) && options.length" class="reference-upload">
+        {{ t(usesDreaminaVideo ? 'videoStudio.dreaminaUploadReference' : ['video','audio'].includes(kind) ? 'videoStudio.klingMediaUpload' : 'videoStudio.uploadReferences') }}
+        <input type="file" :accept="usesDreaminaVideo || ['video','audio'].includes(kind) ? dreaminaAssetAccept(kind) : 'image/png,image/jpeg,image/webp'" :multiple="kind !== 'input' && kind !== 'tail_image'" :disabled="preparingFirstFrame" :aria-label="t(usesDreaminaVideo ? 'videoStudio.dreaminaUploadReference' : ['video','audio'].includes(kind) ? 'videoStudio.klingMediaUpload' : 'videoStudio.uploadReferences')" @change="upload" />
       </label>
       <label v-if="!usesDreaminaVideo && !usesFlowVideo" for="video-reference-url">{{ t('videoStudio.referenceURL') }}</label>
       <div v-if="!usesDreaminaVideo && !usesFlowVideo" class="reference-url-row">
@@ -102,7 +102,8 @@ function addURL() { if (addKlingReferenceURL(url.value, kind.value)) url.value =
         <button type="button" :disabled="!url.trim() || preparingFirstFrame || !options.length" @click="addURL">{{ t('videoStudio.addReference') }}</button>
       </div>
     </div>
-    <p v-if="preparingFirstFrame" class="reference-hint" role="status">{{ t('videoStudio.preparingFrame') }}</p>
+    <p v-if="!usesDreaminaVideo && ['video','audio'].includes(kind)" class="reference-hint" role="status">{{ t(preparingFirstFrame ? 'videoStudio.klingUploading' : 'videoStudio.klingMediaFormat') }}</p>
+    <p v-else-if="preparingFirstFrame" class="reference-hint" role="status">{{ t('videoStudio.preparingFrame') }}</p>
     <p v-if="error && error !== 'referencesRequired'" class="reference-error" role="alert">{{ t(`videoStudio.${error}`) }}</p>
     <label v-if="(limits?.keep_original_sound || klingReferences.keepOriginalSound) && klingReferences.mode === 'reference'" class="reference-check">
       <input v-model="klingReferences.keepOriginalSound" type="checkbox" data-testid="keep-original-sound" :disabled="!canKeepOriginalSound || preparingFirstFrame" />{{ t('videoStudio.keepOriginalSound') }}

@@ -125,7 +125,8 @@
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "i2v": {
       "durations": [
@@ -151,7 +152,8 @@
       "image_min_edge": 300,
       "image_max_edge": 65536,
       "image_min_aspect": 0.4,
-      "image_max_aspect": 2.5
+      "image_max_aspect": 2.5,
+      "max_outputs": 4
     }
   },
   "kling-video-v2-6": {
@@ -180,7 +182,8 @@
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "i2v": {
       "durations": [
@@ -206,7 +209,58 @@
       "image_min_edge": 300,
       "image_max_edge": 65536,
       "image_min_aspect": 0.4,
-      "image_max_aspect": 2.5
+      "image_max_aspect": 2.5,
+      "max_outputs": 4
+    },
+    "motion": {
+      "durations": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ],
+      "resolutions": [
+        "720p",
+        "1080p"
+      ],
+      "default_resolution": "720p",
+      "ratios": [],
+      "modes": [],
+      "sound": false,
+      "audio_resolutions": [],
+      "negative_prompt": false,
+      "cfg_scale": false,
+      "prompt_max": 2500,
+      "image_max_bytes": 10485760,
+      "image_min_edge": 0,
+      "max_outputs": 1,
+      "prompt_optional": true,
+      "motion_library": true
     }
   },
   "kling-video-o1": {
@@ -242,7 +296,8 @@
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "i2v": {
       "durations": [
@@ -276,7 +331,8 @@
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "reference": {
       "durations": [
@@ -332,7 +388,8 @@
         "disable_generated_audio_with_video": false,
         "prefer_multi_shots": false,
         "multi_shots_required": false
-      }
+      },
+      "max_outputs": 4
     }
   },
   "kling-video-v3-0-omni": {
@@ -375,7 +432,8 @@
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "i2v": {
       "durations": [
@@ -416,7 +474,8 @@
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "reference": {
       "durations": [
@@ -482,7 +541,8 @@
         "disable_generated_audio_with_video": true,
         "prefer_multi_shots": true,
         "multi_shots_required": false
-      }
+      },
+      "max_outputs": 4
     }
   },
   "kling-video-v3-0": {
@@ -525,7 +585,8 @@
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "i2v": {
       "durations": [
@@ -564,7 +625,58 @@
       "image_max_bytes": 10485760,
       "image_min_edge": 300,
       "image_min_aspect": 0.4,
-      "image_max_aspect": 2.5
+      "image_max_aspect": 2.5,
+      "max_outputs": 4
+    },
+    "motion": {
+      "durations": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ],
+      "resolutions": [
+        "720p",
+        "1080p"
+      ],
+      "default_resolution": "720p",
+      "ratios": [],
+      "modes": [],
+      "sound": false,
+      "audio_resolutions": [],
+      "negative_prompt": false,
+      "cfg_scale": false,
+      "prompt_max": 2500,
+      "image_max_bytes": 10485760,
+      "image_min_edge": 0,
+      "max_outputs": 1,
+      "prompt_optional": true,
+      "motion_library": true
     }
   },
   "kling-video-v3-0-turbo": {
@@ -585,27 +697,26 @@
         15
       ],
       "resolutions": [
-        "",
         "720p",
         "1080p"
       ],
-      "default_resolution": "1080p",
+      "default_resolution": "720p",
       "ratios": [
         "16:9",
         "9:16",
         "1:1"
       ],
-      "modes": [],
-      "sound": false,
-      "audio_resolutions": [
-        "720p",
-        "1080p"
+      "modes": [
+        "std"
       ],
+      "sound": false,
+      "audio_resolutions": [],
       "negative_prompt": false,
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "i2v": {
       "durations": [
@@ -624,25 +735,39 @@
         15
       ],
       "resolutions": [
-        "",
         "720p",
         "1080p"
       ],
-      "default_resolution": "1080p",
+      "default_resolution": "720p",
       "ratios": [],
-      "modes": [],
-      "sound": false,
-      "audio_resolutions": [
-        "720p",
-        "1080p"
+      "modes": [
+        "std"
       ],
+      "sound": false,
+      "audio_resolutions": [],
       "negative_prompt": false,
       "cfg_scale": false,
       "prompt_max": 2500,
       "image_max_bytes": 10485760,
       "image_min_edge": 300,
       "image_min_aspect": 0.4,
-      "image_max_aspect": 2.5
+      "image_max_aspect": 2.5,
+      "references": {
+        "image_slots": [
+          "input"
+        ],
+        "video_slots": [],
+        "audio_slots": [],
+        "required_slots": [
+          "input"
+        ],
+        "max_images": 1,
+        "max_total": 1,
+        "max_images_with_video": 0,
+        "keep_original_sound": false,
+        "disable_generated_audio_with_video": false
+      },
+      "max_outputs": 4
     }
   },
   "kling-video-v4-0": {
@@ -680,7 +805,8 @@
       "resolutions": [
         "",
         "720p",
-        "1080p"
+        "1080p",
+        "4k"
       ],
       "default_resolution": "720p",
       "ratios": [
@@ -700,7 +826,9 @@
       "cfg_scale": false,
       "prompt_max": 40000,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4,
+      "hdr": true
     },
     "i2v": {
       "durations": [
@@ -736,7 +864,8 @@
       "resolutions": [
         "",
         "720p",
-        "1080p"
+        "1080p",
+        "4k"
       ],
       "default_resolution": "720p",
       "ratios": [
@@ -782,7 +911,9 @@
         "max_images_with_video": 0,
         "keep_original_sound": false,
         "disable_generated_audio_with_video": false
-      }
+      },
+      "max_outputs": 4,
+      "hdr": true
     },
     "reference": {
       "durations": [
@@ -818,7 +949,8 @@
       "resolutions": [
         "",
         "720p",
-        "1080p"
+        "1080p",
+        "4k"
       ],
       "default_resolution": "720p",
       "ratios": [
@@ -874,7 +1006,9 @@
         "disable_generated_audio_with_video": false,
         "prefer_multi_shots": true,
         "multi_shots_required": true
-      }
+      },
+      "max_outputs": 4,
+      "hdr": true
     }
   },
   "kling-video-v4-0-flash": {
@@ -920,7 +1054,8 @@
       "cfg_scale": false,
       "prompt_max": 40000,
       "image_max_bytes": 10485760,
-      "image_min_edge": 300
+      "image_min_edge": 300,
+      "max_outputs": 4
     },
     "i2v": {
       "durations": [
@@ -981,7 +1116,8 @@
         "max_images_with_video": 0,
         "keep_original_sound": false,
         "disable_generated_audio_with_video": false
-      }
+      },
+      "max_outputs": 4
     },
     "reference": {
       "durations": [
@@ -1057,7 +1193,8 @@
         "disable_generated_audio_with_video": false,
         "prefer_multi_shots": true,
         "multi_shots_required": true
-      }
+      },
+      "max_outputs": 4
     }
   },
   "grok-imagine-video": {
@@ -1670,95 +1807,6 @@
         ],
         "max_images": 9,
         "max_total": 9,
-        "max_images_with_video": 0,
-        "keep_original_sound": false,
-        "disable_generated_audio_with_video": false
-      }
-    }
-  },
-  "kling-video-v3-0-turbo": {
-    "t2v": {
-      "durations": [
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14,
-        15
-      ],
-      "resolutions": [
-        "720p",
-        "1080p"
-      ],
-      "default_resolution": "720p",
-      "ratios": [
-        "16:9",
-        "9:16",
-        "1:1"
-      ],
-      "modes": [
-        "std"
-      ],
-      "sound": false,
-      "audio_resolutions": [],
-      "negative_prompt": false,
-      "cfg_scale": false,
-      "prompt_max": 2500,
-      "image_max_bytes": 10485760,
-      "image_min_edge": 300
-    },
-    "i2v": {
-      "durations": [
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14,
-        15
-      ],
-      "resolutions": [
-        "720p",
-        "1080p"
-      ],
-      "default_resolution": "720p",
-      "ratios": [],
-      "modes": [
-        "std"
-      ],
-      "sound": false,
-      "audio_resolutions": [],
-      "negative_prompt": false,
-      "cfg_scale": false,
-      "prompt_max": 2500,
-      "image_max_bytes": 10485760,
-      "image_min_edge": 300,
-      "image_min_aspect": 0.4,
-      "image_max_aspect": 2.5,
-      "references": {
-        "image_slots": [
-          "input"
-        ],
-        "video_slots": [],
-        "audio_slots": [],
-        "required_slots": [
-          "input"
-        ],
-        "max_images": 1,
-        "max_total": 1,
         "max_images_with_video": 0,
         "keep_original_sound": false,
         "disable_generated_audio_with_video": false
